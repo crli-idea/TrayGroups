@@ -23,6 +23,63 @@ static bool AddIcons(HINSTANCE instance){
     return Shell_NotifyIconW(NIM_ADD,&n)&&ok;
 }
 static Hidden Record(const TrayItem& item){Hidden r={item.toolbar,item.owner,item.id,item.command,item.runtime};r.path=item.path;r.ownerClass=item.ownerClass;r.callback=item.callback;r.guid=item.guid;r.usesGuid=item.usesGuid;return r;}
+static void RecreatedIconTest(HINSTANCE instance) {
+    HWND previous = CreateWindowW(ClassOf(owner).c_str(), L"", WS_POPUP, 0, 0, 0, 0, nullptr,
+                                  nullptr, instance, nullptr);
+    NOTIFYICONDATAW icon = {};
+    icon.cbSize = sizeof(icon);
+    icon.hWnd = previous;
+    icon.uID = 8103;
+    icon.uFlags = NIF_ICON | NIF_MESSAGE;
+    icon.hIcon = LoadIconW(nullptr, IDI_INFORMATION);
+    icon.uCallbackMessage = WM_APP + 52;
+    const bool added = previous && Shell_NotifyIconW(NIM_ADD, &icon);
+    TrayItem first;
+    bool registered = added && Until([&] {
+        for (const auto &candidate : ReadTrayLocations())
+            if (candidate.owner == previous && candidate.id == icon.uID && candidate.addressKnown) {
+                first = candidate;
+                return true;
+            }
+        return false;
+    });
+    Check(registered, L"ordinary test icon has a verified registration before recreation");
+    if (registered) {
+        settingsConfig.iconMatch = L"path-guid";
+        settingsConfig.foldIcons = true;
+        auto key = IconKey(first, settingsConfig.iconMatch);
+        settingsConfig.assignments[key] = L"Test";
+        Refresh();
+        Check(hidden.size() == 1 && hidden.front().runtime == first.runtime,
+              L"initial fold records only the first window");
+        Shell_NotifyIconW(NIM_DELETE, &icon);
+        icon.hWnd = owner;
+        bool replaced = Shell_NotifyIconW(NIM_ADD, &icon) &&
+                        Until([] { return FindIcon(8103).addressKnown; });
+        Refresh();
+        Check(replaced && !PresentHidden(8103) && matchState.ruleBindings.count(key) &&
+                  matchState.ruleBindings.at(key) == first.runtime,
+              L"a living owner prevents auto-binding another window with the same key");
+        DestroyWindow(previous);
+        previous = nullptr;
+        MainProc(owner, WM_TIMER, RefreshTimer, 0);
+        auto current = FindIcon(8103);
+        Check(PresentHidden(8103) && hidden.size() == 1 &&
+                  hidden.front().runtime == current.runtime && !SameRuntime(first, current) &&
+                  matchState.ruleBindings.count(key) && matchState.ruleBindings.at(key) == current.runtime,
+              L"refresh rebinds one verified replacement after the previous window exits");
+        RestoreHidden();
+        Check(!PresentHidden(8103) && PresentHidden(8102) && hidden.empty(),
+              L"restore uses the new registration and leaves the originally hidden icon alone");
+        matcher.ForgetRule(key);
+        DeleteNotifications();
+        FreeItems(items);
+    }
+    if (added)
+        Shell_NotifyIconW(NIM_DELETE, &icon);
+    if (previous)
+        DestroyWindow(previous);
+}
 static void JournalTests(){
     auto a=FindIcon(8101),b=FindIcon(8102);a.group=b.group=L"Test";items={a,b};hidden.clear();settingsConfig.foldIcons=true;
     FoldAssigned();Check(PresentHidden(8101)&&PresentHidden(8102)&&hidden.size()==1,L"only the newly hidden icon is journaled; pre-hidden icon is untouched");
@@ -118,6 +175,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,LPWSTR,int){
     if(FindWindowW(AppClass,nullptr)){WriteText(baseDir+L"\\report.txt",L"FAIL: close the production app before lifecycle tests\n");return 2;}
     DebugLog::Initialize(baseDir);testingOwnIcons=true;auto before=ReadTrayLocations();
     Check(AddIcons(instance)&&Until([]{return FindIcon(8101).runtime.Valid()&&PresentHidden(8102);}),L"isolated visible and pre-hidden icons registered");
+    RecreatedIconTest(instance);
     WriteText(configPath,L"[Settings]\nFoldOriginalIcons=1\nCustomSetting=keep\n");JournalTests();PortableTests(instance,binary);
     auto after=ReadTrayLocations();bool unchanged=true;
     for(const auto& first:before)for(const auto& last:after)if(first.runtime==last.runtime&&first.toolbar==last.toolbar)unchanged&=(first.state&TBSTATE_HIDDEN)==(last.state&TBSTATE_HIDDEN);

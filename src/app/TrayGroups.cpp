@@ -27,7 +27,9 @@ using namespace TraySupport;
 using TrayConfig::LabelSize;
 using TrayIdentity::GuidKey;
 using TrayIdentity::IconKey;
+using TrayIdentity::ProcessStart;
 using TrayIdentity::RulePath;
+using TrayIdentity::RuntimeAlive;
 using TrayIdentity::SameRuntime;
 using TrayIdentity::StableClass;
 #include "../common/DebugLog.h"
@@ -140,13 +142,6 @@ struct RemoteTrayData {
     uint64_t icon;
 };
 static_assert(sizeof(RemoteTrayData) == 32, "Unexpected Explorer tray layout");
-static uint64_t ProcessStart(HANDLE process) {
-    FILETIME created, exit, kernel, user;
-    if (!GetProcessTimes(process, &created, &exit, &kernel, &user))
-        return 0;
-    return ((uint64_t)created.dwHighDateTime << 32) | created.dwLowDateTime;
-}
-
 static void FreeItems(std::vector<TrayItem> &list) {
     list.clear();
 }

@@ -10,6 +10,8 @@ std::wstring StableClass(std::wstring name);
 std::wstring GuidKey(const GUID &guid);
 std::wstring IconKey(const TrayItem &item, const std::wstring &mode);
 std::wstring RulePath(const std::wstring &key);
+uint64_t ProcessStart(HANDLE process);
+bool RuntimeAlive(const RuntimeIdentity &identity);
 bool SameRuntime(const TrayItem &first, const TrayItem &second);
 
 // 运行期间的确认结果：不能写入 groups.ini，也不能跨进程重启复用。

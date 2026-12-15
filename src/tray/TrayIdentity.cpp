@@ -5,6 +5,26 @@
 
 namespace TrayIdentity {
 using namespace TraySupport;
+uint64_t ProcessStart(HANDLE process) {
+    FILETIME created, exit, kernel, user;
+    if (!GetProcessTimes(process, &created, &exit, &kernel, &user))
+        return 0;
+    return ((uint64_t)created.dwHighDateTime << 32) | created.dwLowDateTime;
+}
+bool RuntimeAlive(const RuntimeIdentity &identity) {
+    if (!identity.Valid() || !IsWindow(identity.owner))
+        return false;
+    DWORD pid = 0;
+    GetWindowThreadProcessId(identity.owner, &pid);
+    if (pid != identity.pid)
+        return false;
+    // 无法查询旧进程时保留原绑定和恢复记录，避免误操作另一个窗口。
+    NativeHandles::Handle process(OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid));
+    if (!process)
+        return true;
+    uint64_t started = ProcessStart(process);
+    return !started || started == identity.started;
+}
 std::wstring StableClass(std::wstring name) {
     name = Lower(name);
     // ATL/WinForms include process-specific addresses; never persist those.
@@ -83,9 +103,16 @@ MatchResult Matcher::FindGroup(const TrayItem &item,
         auto binding = state.ruleBindings.find(key);
         if (key.find(L"path-guid|") != 0 && item.runtime.Valid() &&
             binding != state.ruleBindings.end() && !(binding->second == item.runtime)) {
-            result.pending = true;
-            result.status = L"待确认：图标已重新创建";
-            return result;
+            // 原窗口消失后，仅允许当前扫描中唯一、已核验的路径＋类别＋编号重新绑定。
+            // 点击和恢复仍核对各自的运行时身份，不能沿用旧窗口的操作记录。
+            bool canRebind = counts && count != counts->end() && count->second == 1 &&
+                             key.find(L"path-class-id|") == 0 && !item.ownerClass.empty() &&
+                             item.addressKnown && !item.usesGuid && !RuntimeAlive(binding->second);
+            if (!canRebind) {
+                result.pending = true;
+                result.status = L"待确认：图标已重新创建";
+                return result;
+            }
         }
         result.group = rule->second;
         result.key = key;

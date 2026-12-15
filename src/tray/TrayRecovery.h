@@ -218,19 +218,6 @@ static bool WriteRecovery(bool reuseUnchanged = false) {
         LogError(L"恢复记录落盘失败，已暂停新的隐藏操作");
     return ok;
 }
-static bool RuntimeAlive(const RuntimeIdentity &identity) {
-    if (!identity.Valid() || !IsWindow(identity.owner))
-        return false;
-    DWORD pid = 0;
-    GetWindowThreadProcessId(identity.owner, &pid);
-    if (pid != identity.pid)
-        return false;
-    NativeHandles::Handle process(OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid));
-    if (!process)
-        return true;
-    uint64_t started = ProcessStart(process);
-    return !started || started == identity.started;
-}
 static bool RecoveryMatches(const Hidden &record, const TrayItem &item) {
     return record.runtime == item.runtime &&
            (record.path.empty() || Lower(record.path) == Lower(item.path)) &&
