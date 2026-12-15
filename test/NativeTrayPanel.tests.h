@@ -69,6 +69,15 @@ static bool PreHiddenPanelRegression(std::wstring &report) {
               !popupIcons[0].usesGuid && popupIcons[0].key == guidKey && !OwnsHidden(guidIcon) &&
               find().group.empty(),
           L"single GUID candidate is display-only and never changes matching or recovery");
+    auto restarted = guidIcon;
+    ++restarted.runtime.started;
+    check(
+        CanReusePanelHint(guidIcon, guidKey, items, E_FAIL, true) &&
+            !CanReusePanelHint(guidIcon, guidKey, items, E_FAIL, false) &&
+            !CanReusePanelHint(guidIcon, guidKey, items, S_OK, true) &&
+            !CanReusePanelHint(guidIcon, guidKey + L"x", items, E_FAIL, true) &&
+            !CanReusePanelHint(restarted, guidKey, items, E_FAIL, true),
+        L"only the same registration can retain a GUID hint during an open overflow query failure");
     ClosePopup();
     auto second = icon;
     second.uID++;

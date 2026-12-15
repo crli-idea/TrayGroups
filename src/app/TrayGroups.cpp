@@ -241,6 +241,8 @@ static bool CommandMatches(const TrayItem &item) {
     return ok;
 }
 
+#include "../ui/PanelIcons.h"
+
 static void RestoreUnassigned() {
     if (!ImportRecovery())
         return;
@@ -505,6 +507,9 @@ static void Refresh(bool restore = false, bool includeImages = false) {
         RestoreHidden();
     auto current = ReadTray(includeImages);
     RefineConflicts(items, current);
+    // 展开向上箭头时，Explorer 可能暂时查不到已隐藏的 GUID。保留上次同一图标的候选。
+    for (const auto &[index, key] : PanelHints(current, settingsConfig, items))
+        current[index].panelHint = key;
     items = std::move(current);
     SyncNotifications();
     RestoreUnassigned();

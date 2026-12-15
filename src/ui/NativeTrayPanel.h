@@ -1,5 +1,4 @@
 #pragma once
-#include "PanelIcons.h"
 #include "UiStyle.h"
 
 // 图像列表持有像素，面板快照保留提示和原图标身份，后台刷新时两者均可继续使用。
@@ -264,7 +263,6 @@ static void OpenTrayPanel() {
             popupGroups.push_back(name);
     std::map<std::wstring, std::vector<TrayItem>> byGroup;
     int iconCount = 0;
-    auto hints = PanelHints(items, settingsConfig);
     std::map<std::wstring, int> perPath;
     std::wstring trace;
     for (size_t n = 0; n < items.size(); ++n) {
@@ -272,12 +270,12 @@ static void OpenTrayPanel() {
         ++perPath[item.path];
         // 先移走 HICON，复制元数据时就无需再次 CopyIcon。
         auto image = std::move(item.image);
-        auto hint = hints.find(n);
-        bool show = PopupEligible(item) || hint != hints.end();
+        bool hint = !item.panelHint.empty() && settingsConfig.assignments.count(item.panelHint);
+        bool show = PopupEligible(item) || hint;
         if (DebugLog::enabled &&
             (show || item.pending || !item.group.empty() || (item.state & TBSTATE_HIDDEN))) {
             trace += L"\r\n  " + item.process + L" id=" + Number(item.id) + L" " +
-                     (hint != hints.end() ? L"show=guid-candidate"
+                     (hint           ? L"show=guid-candidate"
                       : show         ? (item.addressKnown ? L"show=registered" : L"show=callback")
                       : item.pending ? L"skip=pending"
                       : item.group.empty()            ? L"skip=no-rule"
@@ -286,11 +284,10 @@ static void OpenTrayPanel() {
         }
         if (!show)
             continue;
-        auto &group =
-            byGroup[hint == hints.end() ? item.group : settingsConfig.assignments.at(hint->second)];
+        auto &group = byGroup[hint ? settingsConfig.assignments.at(item.panelHint) : item.group];
         group.push_back(item);
-        if (hint != hints.end())
-            ApplyPanelHint(group.back(), hint->second, settingsConfig);
+        if (hint)
+            ApplyPanelHint(group.back(), item.panelHint, settingsConfig);
         group.back().image = std::move(image);
         ++iconCount;
     }

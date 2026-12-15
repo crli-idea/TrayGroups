@@ -33,6 +33,7 @@ struct TrayItem {
     bool addressKnown = false; // 本次 COM 快照或已落盘的隐藏记录确认了寻址方式。
     bool pending = false;
     std::wstring matchStatus;
+    std::wstring panelHint; // 同一运行期内的显示候选，不能作为匹配或恢复地址。
 };
 struct Hidden {
     HWND toolbar = nullptr, owner = nullptr;

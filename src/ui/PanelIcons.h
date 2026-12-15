@@ -11,11 +11,21 @@ static bool PopupEligible(const TrayItem &icon) {
            (icon.addressKnown || HasTrayCallback(icon));
 }
 
+static bool CanReusePanelHint(const TrayItem &icon, const std::wstring &rule,
+                              const std::vector<TrayItem> &previous, HRESULT result,
+                              bool overflowOpen) {
+    if (!overflowOpen || result != E_FAIL)
+        return false;
+    return std::any_of(previous.begin(), previous.end(), [&](const auto &old) {
+        return old.panelHint == rule && SameRuntime(old, icon);
+    });
+}
 // 已隐藏的 GUID 注册可能不再出现在 COM 快照里。仅在同一路径只剩一条未解析规则、
 // 一个未知图标，且 Shell 仍识别该 GUID 而不识别窗口＋编号时，给界面一个候选。
 // GetRect 返回的坐标可能相同，不能据此确认身份，也不能把候选 GUID 写回扫描结果。
 static std::map<size_t, std::wstring> PanelHints(const std::vector<TrayItem> &list,
-                                                 const TrayConfig::Settings &config) {
+                                                 const TrayConfig::Settings &config,
+                                                 const std::vector<TrayItem> &previous) {
     std::map<size_t, std::wstring> hints;
     if (config.iconMatch != L"path-guid")
         return hints;
@@ -42,6 +52,9 @@ static std::map<size_t, std::wstring> PanelHints(const std::vector<TrayItem> &li
             ++uses[guid];
         }
     }
+    if (rules.empty())
+        return hints;
+    bool overflowOpen = IsWindowVisible(FindWindowW(L"NotifyIconOverflowWindow", nullptr));
     for (const auto &[path, indices] : unknown) {
         auto rule = rules.find(path);
         if (indices.size() != 1 || rule == rules.end() || rule->second.size() != 1)
@@ -62,10 +75,13 @@ static std::map<size_t, std::wstring> PanelHints(const std::vector<TrayItem> &li
         auto guid = key.substr(key.rfind(L'|') + 1);
         id.hWnd = nullptr;
         id.uID = 0;
-        if (uses[guid] == 1 && guid.size() == 36 &&
-            SUCCEEDED(CLSIDFromString((L"{" + guid + L"}").c_str(), &id.guidItem)) &&
-            !IsEqualGUID(id.guidItem, GUID_NULL) &&
-            Shell_NotifyIconGetRect(&id, &rect) == S_FALSE && CommandMatches(icon))
+        if (uses[guid] != 1 || guid.size() != 36 ||
+            FAILED(CLSIDFromString((L"{" + guid + L"}").c_str(), &id.guidItem)) ||
+            IsEqualGUID(id.guidItem, GUID_NULL))
+            continue;
+        HRESULT result = Shell_NotifyIconGetRect(&id, &rect);
+        if ((result == S_FALSE || CanReusePanelHint(icon, key, previous, result, overflowOpen)) &&
+            CommandMatches(icon))
             hints[indices.front()] = key;
     }
     return hints;
@@ -77,6 +93,6 @@ static void ApplyPanelHint(TrayItem &copy, const std::wstring &key,
     copy.matchStatus = L"仅供面板显示：同路径唯一候选，未核实 GUID";
 }
 static void AddDisplayHints(std::vector<TrayItem> &list, const TrayConfig::Settings &config) {
-    for (const auto &[index, key] : PanelHints(list, config))
+    for (const auto &[index, key] : PanelHints(list, config, items))
         ApplyPanelHint(list[index], key, config);
 }
