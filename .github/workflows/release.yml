@@ -36,6 +36,10 @@ jobs:
         shell: pwsh
         run: .\test\cli.ps1 -Executable .\test\build\TrayGroups.exe
 
+      - name: Test compact settings and panel with sample icons
+        shell: pwsh
+        run: .\test\run.ps1 -LayoutOnly
+
       - name: Test screenshot module
         shell: pwsh
         run: .\test\capture\run.ps1

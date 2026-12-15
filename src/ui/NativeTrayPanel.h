@@ -4,9 +4,12 @@
 // 图像列表持有像素，面板快照保留提示和原图标身份，后台刷新时两者均可继续使用。
 static HWND popupList = nullptr;
 static HIMAGELIST popupImages = nullptr;
+static HFONT popupFont = nullptr;
+static bool useGroupAccent = false;
 static std::vector<TrayItem> popupIcons;
 static TrayConfig::Panel popupOptions;
 static const UINT CaptureStatusControl = IDC_UI_SUBTITLE, PopupStatusTimer = 2201;
+static constexpr int PanelFooterHeight = 50;
 static int PanelPx(int value) {
     return MulDiv(value, popupWindow ? GetDpiForWindow(popupWindow) : 96, 96);
 }
@@ -127,17 +130,18 @@ static LRESULT CALLBACK PopupProc(HWND window, UINT message, WPARAM w, LPARAM l)
     if (message == WM_ERASEBKGND) {
         RECT client;
         GetClientRect(window, &client);
-        FillRect((HDC)w, &client, GetSysColorBrush(COLOR_BTNFACE));
+        FillRect((HDC)w, &client, GetSysColorBrush(COLOR_WINDOW));
+        if (popupOptions.showCapture) {
+            client.top = client.bottom - PanelPx(PanelFooterHeight);
+            FillRect((HDC)w, &client, GetSysColorBrush(COLOR_BTNFACE));
+        }
         return 1;
     }
     if (message == WM_NOTIFY && ((NMHDR *)l)->hwndFrom == popupList) {
         auto *header = (NMHDR *)l;
-        if (header->code == NM_CUSTOMDRAW) {
+        if (header->code == NM_CUSTOMDRAW && useGroupAccent) {
             auto &custom = *(NMLVCUSTOMDRAW *)l;
             auto &draw = custom.nmcd;
-            DWORD_PTR style = 0;
-            if (!GetWindowSubclass(window, UiStyle::WindowProc, UiStyle::WindowSubclass, &style))
-                return CDRF_DODEFAULT;
             if (draw.dwDrawStage == CDDS_PREPAINT)
                 return CDRF_NOTIFYPOSTPAINT;
             if (draw.dwDrawStage != CDDS_POSTPAINT)
@@ -147,17 +151,16 @@ static LRESULT CALLBACK PopupProc(HWND window, UINT message, WPARAM w, LPARAM l)
                 if (!ListView_GetGroupRect(popupList, group, LVGGR_HEADER, &title) ||
                     !RectVisible(draw.hdc, &title))
                     continue;
-                auto &fonts = *reinterpret_cast<UiStyle::WindowState *>(style);
                 int saved = SaveDC(draw.hdc);
-                UiStyle::Fill(draw.hdc, title, UiStyle::White);
+                FillRect(draw.hdc, &title, GetSysColorBrush(COLOR_WINDOW));
                 int mid = (title.top + title.bottom) / 2;
                 UiStyle::Fill(draw.hdc,
                               {title.left + PanelPx(2), mid - PanelPx(6), title.left + PanelPx(5),
                                mid + PanelPx(6)},
                               UiStyle::Teal);
                 title.left += PanelPx(12);
-                SelectObject(draw.hdc, fonts.font);
-                SetTextColor(draw.hdc, UiStyle::Ink);
+                SelectObject(draw.hdc, popupFont);
+                SetTextColor(draw.hdc, GetSysColor(COLOR_WINDOWTEXT));
                 SetBkMode(draw.hdc, TRANSPARENT);
                 DrawTextW(draw.hdc, popupGroups[group].c_str(), -1, &title,
                           DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS | DT_NOPREFIX);
@@ -236,6 +239,10 @@ static LRESULT CALLBACK PopupProc(HWND window, UINT message, WPARAM w, LPARAM l)
         pendingClick = -1;
         return 0;
     }
+    if (message == WM_NCDESTROY && popupFont) {
+        DeleteObject(popupFont);
+        popupFont = nullptr;
+    }
     return DefWindowProcW(window, message, w, l);
 }
 static void OpenTrayPanel() {
@@ -268,9 +275,18 @@ static void OpenTrayPanel() {
         LogError(L"无法打开分组面板");
         return;
     }
-    UiStyle::Attach(popupWindow);
+    // T 面板可能在与主窗口不同的屏幕上弹出，按所在屏幕获取系统字体。
+    NONCLIENTMETRICSW metrics = {};
+    metrics.cbSize = sizeof(metrics);
+    if (SystemParametersInfoForDpi(SPI_GETNONCLIENTMETRICS, sizeof(metrics), &metrics, 0,
+                                   GetDpiForWindow(popupWindow)))
+        popupFont = CreateFontIndirectW(&metrics.lfMessageFont);
+    HIGHCONTRASTW contrast = {sizeof(contrast)};
+    useGroupAccent = popupFont &&
+                     SystemParametersInfoW(SPI_GETHIGHCONTRAST, sizeof(contrast), &contrast, 0) &&
+                     !(contrast.dwFlags & HCF_HIGHCONTRASTON);
     int width = std::min(PanelPx(popupOptions.width), (int)(work.right - work.left - PanelPx(12)));
-    int gap = PanelPx(12), footer = popupOptions.showCapture ? PanelPx(54) : gap;
+    int gap = PanelPx(12), footer = popupOptions.showCapture ? PanelPx(PanelFooterHeight) : gap;
     int rows = 0;
     for (const auto &group : model.groups)
         rows += ((int)group.indices.size() + popupOptions.columns - 1) / popupOptions.columns;
@@ -300,7 +316,9 @@ static void OpenTrayPanel() {
         return;
     }
     ListView_SetExtendedListViewStyle(popupList, LVS_EX_DOUBLEBUFFER | LVS_EX_INFOTIP);
-    UiStyle::StyleChildren(popupWindow);
+    SetWindowTheme(popupList, L"Explorer", nullptr);
+    auto font = (WPARAM)(popupFont ? popupFont : appFont);
+    SendMessageW(popupList, WM_SETFONT, font, FALSE);
     int size = PanelPx(popupOptions.iconSize);
     UiStyle::IconPainter painter(size, size);
     popupImages = ImageList_Create(size, size, ILC_COLOR24, (int)model.count, 4);
@@ -329,7 +347,7 @@ static void OpenTrayPanel() {
             item.iItem = (int)popupIcons.size();
             item.pszText = label.data();
             ResolveDisplayImage(icon);
-            int index = painter.Add(popupImages, icon.image);
+            int index = painter.Add(popupImages, icon.image, GetSysColor(COLOR_WINDOW));
             item.iImage = index >= 0 ? index : I_IMAGENONE;
             item.iGroupId = group.iGroupId;
             // 图像列表已复制像素，立即释放扫描得到的 HICON。
@@ -374,24 +392,25 @@ static void OpenTrayPanel() {
         int top = height - footer + PanelPx(8), space = PanelPx(6);
         int buttonWidth = std::min(PanelPx(76), (width - gap * 2 - PanelPx(102)) / 3 - space);
         int firstButton = width - gap - 3 * buttonWidth - 2 * space;
-        CreateWindowExW(0, L"STATIC", CaptureTimer::StatusText(true).c_str(),
-                        WS_CHILD | WS_VISIBLE | SS_LEFT | SS_NOPREFIX, gap, top,
-                        firstButton - gap - space, PanelPx(38), popupWindow,
-                        (HMENU)(INT_PTR)CaptureStatusControl, GetModuleHandleW(nullptr), nullptr);
+        HWND status = CreateWindowExW(0, L"STATIC", CaptureTimer::StatusText(true).c_str(),
+                                      WS_CHILD | WS_VISIBLE | SS_LEFT | SS_NOPREFIX, gap, top,
+                                      firstButton - gap - space, PanelPx(38), popupWindow,
+                                      (HMENU)(INT_PTR)CaptureStatusControl,
+                                      GetModuleHandleW(nullptr), nullptr);
+        SendMessageW(status, WM_SETFONT, font, FALSE);
         const wchar_t *labels[] = {L"立即截图", L"截图设置", L"恢复全部"};
         const UINT commands[] = {CaptureTimer::CaptureNowCommand, CaptureTimer::SettingsCommand,
                                  IDC_RESTORE_ALL};
         for (int n = 0; n < 3; ++n) {
             HWND button = CreateWindowExW(
-                0, L"BUTTON", labels[n],
-                WS_CHILD | WS_VISIBLE | WS_TABSTOP | (n == 0 ? BS_DEFPUSHBUTTON : BS_PUSHBUTTON),
-                firstButton + n * (buttonWidth + space), top + PanelPx(1), buttonWidth, PanelPx(32),
+                0, L"BUTTON", labels[n], WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_PUSHBUTTON,
+                firstButton + n * (buttonWidth + space), top + PanelPx(4), buttonWidth, PanelPx(26),
                 popupWindow, (HMENU)(INT_PTR)commands[n], GetModuleHandleW(nullptr), nullptr);
+            SendMessageW(button, WM_SETFONT, font, FALSE);
             SetWindowSubclass(button, PanelControlProc, 1, 0);
         }
         SetTimer(popupWindow, PopupStatusTimer, 1000, nullptr);
     }
-    UiStyle::StyleChildren(popupWindow);
     SetWindowSubclass(popupList, PanelControlProc, 1, 0);
     ShowWindow(popupWindow, SW_SHOWNORMAL);
     SetForegroundWindow(popupWindow);

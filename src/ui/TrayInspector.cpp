@@ -13,7 +13,7 @@ namespace TrayInspector {
 namespace {
 INT_PTR CALLBACK DetailsProc(HWND window, UINT message, WPARAM w, LPARAM l) {
     if (message == WM_INITDIALOG) {
-        UiStyle::Attach(window);
+        UiStyle::InheritIcons(window);
         SetDlgItemTextW(window, IDC_DETAIL_TEXT, reinterpret_cast<const wchar_t *>(l));
         SendDlgItemMessageW(window, IDC_DETAIL_TEXT, EM_SETSEL, 0, 0);
         SendDlgItemMessageW(window, IDC_DETAIL_TEXT, EM_SETMARGINS, EC_LEFTMARGIN | EC_RIGHTMARGIN,
@@ -75,21 +75,11 @@ void RefreshIcons(HWND window, RuleEditor &editor) {
 INT_PTR CALLBACK RulesProc(HWND window, UINT message, WPARAM w, LPARAM l) {
     auto *editor = reinterpret_cast<RuleEditor *>(GetWindowLongPtrW(window, DWLP_USER));
     if (message == WM_INITDIALOG) {
-        UiStyle::Attach(window);
+        UiStyle::InheritIcons(window);
         editor = reinterpret_cast<RuleEditor *>(l);
         SetWindowLongPtrW(window, DWLP_USER, l);
         HWND list = GetDlgItem(window, IDC_RULE_LIST);
-        ListView_SetExtendedListViewStyle(list, LVS_EX_FULLROWSELECT | LVS_EX_DOUBLEBUFFER);
-        int dpi = GetDpiForWindow(window);
-        int widths[] = {245, 95, 450};
-        const wchar_t *titles[] = {L"当前状态", L"分组", L"原规则"};
-        for (int n = 0; n < 3; ++n) {
-            LVCOLUMNW column = {};
-            column.mask = LVCF_TEXT | LVCF_WIDTH;
-            column.pszText = const_cast<wchar_t *>(titles[n]);
-            column.cx = MulDiv(widths[n], dpi, 96);
-            ListView_InsertColumn(list, n, &column);
-        }
+        UiStyle::InitColumns(list, {{L"当前状态", 34}, {L"分组", 17}, {L"原规则", 49}});
         RefreshIcons(window, *editor);
         return TRUE;
     }

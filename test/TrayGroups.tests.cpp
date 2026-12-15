@@ -381,8 +381,9 @@ static bool GuidRegression(std::wstring& report) {
 #include "NativeTrayPanel.tests.h"
 #include "WallpaperPage.tests.h"
 #include "SettingsButtons.tests.h"
+#include "SettingsLayout.tests.h"
 
-static int UiSelfTest() {
+static int UiSelfTest(bool layoutOnly) {
     INITCOMMONCONTROLSEX common={sizeof(common),ICC_LISTVIEW_CLASSES|ICC_TAB_CLASSES};InitCommonControlsEx(&common);
     NONCLIENTMETRICSW metrics={};metrics.cbSize=sizeof(metrics);SystemParametersInfoW(SPI_GETNONCLIENTMETRICS,sizeof(metrics),&metrics,0);appFont=CreateFontIndirectW(&metrics.lfMessageFont);appIcon=MakeAppIcon();
     WNDCLASSW c={};c.hInstance=GetModuleHandleW(nullptr);c.hCursor=LoadCursorW(nullptr,IDC_ARROW);c.hbrBackground=(HBRUSH)(COLOR_WINDOW+1);c.hIcon=appIcon;c.lpfnWndProc=PopupProc;c.lpszClassName=PopupClass;c.style=CS_DBLCLKS;RegisterClassW(&c);
@@ -391,6 +392,23 @@ static int UiSelfTest() {
     CaptureTimer::MakeDirectories(baseDir+L"\\native-ui-capture");
     CaptureTimer::Initialize(mainWindow,GetModuleHandleW(nullptr),baseDir+L"\\native-ui-capture");
     KillTimer(mainWindow,CaptureTimer::TimerId());
+    if (layoutOnly) {
+        configPath = baseDir + L"\\layout-test.ini";
+        std::wstring report;
+        ShowSettings();
+        if (!settingsWindow)
+            return 1;
+        bool ok = CheckLayoutSample(report);
+        ok &= SettingsLayoutRegression(report);
+        SendMessageW(settingsWindow, WM_SYSCOMMAND, SC_CLOSE, 0);
+        ok &= !settingsWindow && !settingsImages;
+        ok &= NativePanelRegression(report);
+        WriteText(baseDir + L"\\layout-test.txt", report);
+        CaptureTimer::Shutdown();
+        DestroyWindow(mainWindow);
+        DeleteObject(appFont);
+        return ok ? 0 : 1;
+    }
     UINT testDpi=GetDpiForWindow(mainWindow);std::wstring report;bool ok=IdentityRegression(report);auto check=[&](bool result,const wchar_t* name){report+=(result?L"PASS: ":L"FAIL: ")+std::wstring(name)+L"\n";if(!result)ok=false;};
     configPath=baseDir+L"\\ui-test-config.ini";settingsConfig.assignments.clear();settingsConfig.programAssignments.clear();settingsConfig.pathAssignments.clear();settingsConfig.groupLabelSizes.clear();settingsConfig.groupLabelWidths.clear();settingsConfig.groupLabelHeights.clear();settingsConfig.iconMatch=L"path-class-id";settingsConfig.haveSettingsPosition=false;
     if(!HiddenPopupRegression(report))ok=false;
@@ -406,13 +424,6 @@ static int UiSelfTest() {
     check((GetWindowLongPtrW(GetDlgItem(settingsWindow,IDC_APPLY),GWL_STYLE)&BS_TYPEMASK)!=BS_OWNERDRAW,
           L"standard property sheet buttons use system painting");
     check(IsAppThemed()&&IsThemeActive(),L"common controls v6 visual styles are enabled");
-    RECT listBounds = {};
-    GetClientRect(listWindow, &listBounds);
-    int columnWidth = 0;
-    for (int column = 0; column < 3; ++column)
-        columnWidth += ListView_GetColumnWidth(listWindow, column);
-    check(Header_GetItemCount(ListView_GetHeader(listWindow)) == 3 && columnWidth <= listBounds.right,
-          L"icon, group and visibility fit without horizontal scrolling");
     HDC fontDc=GetDC(groupEdit);HFONT settingsFont=(HFONT)SendMessageW(groupEdit,WM_GETFONT,0,0);HGDIOBJ oldFont=SelectObject(fontDc,settingsFont);
     wchar_t face[LF_FACESIZE]={};GetTextFaceW(fontDc,LF_FACESIZE,face);SelectObject(fontDc,oldFont);ReleaseDC(groupEdit,fontDc);
     report+=L"SettingsFont="+std::wstring(face)+L"\n";
@@ -456,17 +467,7 @@ static int UiSelfTest() {
     ShowSettings();RECT actual;GetWindowRect(settingsWindow,&actual);
     check(actual.left==expected.left&&actual.top==expected.top,L"settings restores exact previous screen position after reopening");
     check(ImageList_GetImageCount(settingsImages)==ListView_GetItemCount(listWindow),L"one icon image per actual detected row");
-    for(int page=0;page<SettingsPageCount;page++){
-        SelectSettingsPage(page);RedrawWindow(settingsWindow,nullptr,nullptr,RDW_INVALIDATE|RDW_UPDATENOW|RDW_ALLCHILDREN);
-        SaveTestWindow(settingsWindow,baseDir+L"\\settings-"+Number(GetDpiForWindow(settingsWindow))+L"-page-"+Number(page)+L".bmp");
-        RECT client;GetClientRect(settingsPages[page],&client);bool fits=true;
-        for(HWND control=GetWindow(settingsPages[page],GW_CHILD);control;control=GetWindow(control,GW_HWNDNEXT)){
-            RECT bounds;GetWindowRect(control,&bounds);MapWindowPoints(nullptr,settingsPages[page],(POINT*)&bounds,2);
-            if(bounds.left<0||bounds.top<0||bounds.right>client.right||bounds.bottom>client.bottom)fits=false;
-        }
-        check(fits,(L"settings page controls fit at DPI "+Number(GetDpiForWindow(settingsWindow))+L", page "+Number(page)).c_str());
-    }
-    SelectSettingsPage(0);
+    if (!SettingsLayoutRegression(report)) ok = false;
     RECT tabBounds,pageBounds;GetWindowRect(settingsTabs,&tabBounds);GetWindowRect(settingsPages[0],&pageBounds);
     check(pageBounds.top>tabBounds.top+MulDiv(15,GetDpiForWindow(settingsWindow),96),L"tab labels remain above the page content");
     SetFocus(GetDlgItem(settingsWindow,IDC_APPLY));
@@ -543,6 +544,7 @@ int WINAPI wWinMain(HINSTANCE,HINSTANCE,LPWSTR command,int) {
     configPath=baseDir+L"\\groups.ini";recoveryPath=baseDir+L"\\restore-icons.tsv";
     SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
     std::wstring mode=Trim(command?command:L"");
-    if(mode==L"--ui96")SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_UNAWARE);
-    return mode==L"--ui"||mode==L"--ui96"?UiSelfTest():SelfTest();
+    if(mode==L"--ui96"||mode==L"--layout96")SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_UNAWARE);
+    if (mode == L"--layout" || mode == L"--layout96") return UiSelfTest(true);
+    return mode==L"--ui"||mode==L"--ui96"?UiSelfTest(false):SelfTest();
 }

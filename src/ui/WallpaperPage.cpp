@@ -92,12 +92,12 @@ void Select(HWND page, State &state, int index) {
     if (valid) {
         const auto &row = state.rows[index];
         const auto &m = row.monitor;
-        std::wstring details = L"分辨率    " + std::to_wstring(m.rect.right - m.rect.left) +
+        std::wstring details = L"分辨率　    " + std::to_wstring(m.rect.right - m.rect.left) +
                                L" × " + std::to_wstring(m.rect.bottom - m.rect.top) +
                                L"\r\n桌面坐标    " + std::to_wstring(m.rect.left) + L", " +
                                std::to_wstring(m.rect.top) + L"\r\n识别方式    " +
-                               (m.portableIdentity ? L"硬件序列号，更换接口后仍可识别"
-                                                   : L"设备连接路径，更换接口后需重新确认");
+                               (m.portableIdentity ? L"硬件序列号，换接口仍可识别"
+                                                   : L"设备路径，换接口后需重新确认");
         SetDlgItemTextW(page, IDC_WALL_DETAILS, details.c_str());
         SetDlgItemTextW(page, IDC_WALL_IMAGE, row.draft.c_str());
         Preview(page, state, row.draft);

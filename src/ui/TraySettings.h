@@ -76,17 +76,16 @@ static void ShowAssignments() {
                              (LPWSTR)(row.group.empty() ? L"—" : row.group.c_str()));
         ListView_SetItemText(listWindow, n, 2, (LPWSTR)VisibilityLabel(icon, row.status));
     }
-    auto summary = Number(settingsItems.size()) + L" 个图标   ·   T 面板 " + Number(folded);
+    auto summary = L"托盘图标 " + Number(settingsItems.size()) + L"    T 面板 " + Number(folded);
     if (pending)
-        summary += L"   ·   待确认 " + Number(pending);
+        summary += L"    待确认 " + Number(pending);
     SetDlgItemTextW(settingsPages[0], IDC_UI_SUBTITLE, summary.c_str());
 }
-static void FillSettings() {
+static void FillSettings(std::vector<TrayItem> scan = ReadTray()) {
     fillingSettings = true;
     SendMessageW(listWindow, WM_SETREDRAW, FALSE, 0);
     ListView_DeleteAllItems(listWindow);
     FreeItems(settingsItems);
-    auto scan = ReadTray();
     settingsMatcher.ResolveGroups(scan);
     TrayPanel::ResolveHints(scan, settingsDraft, items, ExplorerProbe());
     for (size_t index : TrayPanel::DisplayOrder(TrayPanel::Build(scan, settingsDraft)))
@@ -96,14 +95,14 @@ static void FillSettings() {
         ImageList_Destroy(settingsImages);
     }
     // 系统列表按图像高度排版。将图标居中画入带留白的行，避免相邻图标贴在一起。
-    int cell = UiStyle::Scale(settingsWindow, 36), size = UiStyle::Scale(settingsWindow, 20);
+    int cell = UiStyle::Scale(listWindow, 20), size = UiStyle::Scale(listWindow, 16);
     UiStyle::IconPainter painter(cell, size);
     settingsImages = ImageList_Create(cell, cell, ILC_COLOR24, (int)settingsItems.size() + 1, 4);
     ListView_SetImageList(listWindow, settingsImages, LVSIL_SMALL);
     for (size_t n = 0; n < settingsItems.size(); n++) {
         auto &i = settingsItems[n];
         ResolveDisplayImage(i);
-        int image = painter.Add(settingsImages, i.image, n % 2 ? UiStyle::Subtle : UiStyle::White);
+        int image = painter.Add(settingsImages, i.image, GetSysColor(COLOR_WINDOW));
         i.image.Reset();
         LVITEMW row = {};
         row.mask = LVIF_TEXT | LVIF_IMAGE;
@@ -604,28 +603,10 @@ static void ShowSettings(int page) {
     scopeEdit = GetDlgItem(group, IDC_SCOPE);
     matchEdit = GetDlgItem(advanced, IDC_MATCH);
     foldCheck = GetDlgItem(advanced, IDC_FOLD);
-    ListView_SetExtendedListViewStyle(listWindow,
-                                      LVS_EX_FULLROWSELECT | LVS_EX_DOUBLEBUFFER | LVS_EX_INFOTIP);
-    UiStyle::Attach(settingsWindow);
-    for (auto current : settingsPages)
-        UiStyle::Attach(current);
-    const wchar_t *titles[] = {L"图标", L"分组", L"状态"};
-    RECT listRect;
-    GetClientRect(listWindow, &listRect);
-    int available =
-        listRect.right - GetSystemMetricsForDpi(SM_CXVSCROLL, GetDpiForWindow(listWindow)) - 2;
-    int widths[] = {55, 25, 20};
-    for (int i = 0; i < (int)ARRAYSIZE(titles); i++) {
-        LVCOLUMNW col = {};
-        col.mask = LVCF_TEXT | LVCF_WIDTH;
-        col.pszText = (LPWSTR)titles[i];
-        col.cx = widths[i] * available / 100;
-        ListView_InsertColumn(listWindow, i, &col);
-    }
-    SetWindowTheme(listWindow, L"Explorer", nullptr);
+    UiStyle::InitColumns(listWindow, {{L"图标", 58}, {L"分组", 22}, {L"状态", 20}});
     SendMessageW(groupEdit, CB_LIMITTEXT, 100, 0);
     SendMessageW(groupEdit, CB_SETCUEBANNER, 0, (LPARAM)L"选择或输入组名");
-    for (auto text : {L"仅选中的图标（默认）", L"此完整路径的全部图标", L"此程序名的全部图标"})
+    for (auto text : {L"仅选中的图标", L"同一路径的所有图标", L"同一程序名的所有图标"})
         SendMessageW(scopeEdit, CB_ADDSTRING, 0, (LPARAM)text);
     SendMessageW(scopeEdit, CB_SETCURSEL, 0, 0);
     for (auto text : {L"路径 + 窗口类别 + 图标编号", L"路径 + 图标编号",

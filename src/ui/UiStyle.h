@@ -2,17 +2,37 @@
 #include <windows.h>
 #include <commctrl.h>
 #include <uxtheme.h>
+#include <initializer_list>
 #include "TraySettingsIds.h"
 #include "../common/NativeHandles.h"
 
-// 保留系统控件的键盘、辅助功能和通知行为，只接管视觉样式。
+// 对话框使用系统主题。只为图标和 T 面板提供绘图辅助。
 namespace UiStyle {
-inline constexpr COLORREF Ink = RGB(28, 44, 57), Muted = RGB(83, 102, 118),
-                          Teal = RGB(49, 161, 139), Accent = RGB(17, 118, 102),
-                          Line = RGB(215, 225, 230), White = RGB(255, 255, 255),
-                          Subtle = RGB(244, 248, 249);
+inline constexpr COLORREF Muted = RGB(83, 102, 118), White = RGB(255, 255, 255),
+                          Teal = RGB(49, 161, 139);
 inline int Scale(HWND window, int value) {
     return MulDiv(value, GetDpiForWindow(window), 96);
+}
+struct Column {
+    const wchar_t *title;
+    int percent;
+};
+inline void InitColumns(HWND list, std::initializer_list<Column> columns) {
+    SetWindowTheme(list, L"Explorer", nullptr);
+    ListView_SetExtendedListViewStyle(list,
+                                      LVS_EX_FULLROWSELECT | LVS_EX_DOUBLEBUFFER | LVS_EX_INFOTIP);
+    RECT client = {};
+    GetClientRect(list, &client);
+    // 列表填入数据后可能显示垂直滚动条，预留其宽度，避免同时出现水平滚动条。
+    int width = client.right - GetSystemMetricsForDpi(SM_CXVSCROLL, GetDpiForWindow(list)) - 2;
+    int index = 0;
+    for (auto column : columns) {
+        LVCOLUMNW value = {};
+        value.mask = LVCF_TEXT | LVCF_WIDTH;
+        value.pszText = const_cast<wchar_t *>(column.title);
+        value.cx = column.percent * width / 100;
+        ListView_InsertColumn(list, index++, &value);
+    }
 }
 inline void FitClient(HWND window, int width, int height) {
     RECT rect = {0, 0, Scale(window, width), Scale(window, height)};
@@ -21,18 +41,6 @@ inline void FitClient(HWND window, int width, int height) {
     SetWindowPos(window, nullptr, 0, 0, rect.right - rect.left, rect.bottom - rect.top,
                  SWP_NOMOVE | SWP_NOZORDER);
 }
-inline constexpr UINT_PTR WindowSubclass = 0x54475549;
-struct WindowState {
-    HFONT font = nullptr, title = nullptr, caption = nullptr;
-    ~WindowState() {
-        if (font)
-            DeleteObject(font);
-        if (title)
-            DeleteObject(title);
-        if (caption)
-            DeleteObject(caption);
-    }
-};
 inline void Fill(HDC dc, RECT rect, COLORREF color) {
     SetDCBrushColor(dc, color);
     FillRect(dc, &rect, (HBRUSH)GetStockObject(DC_BRUSH));
@@ -99,219 +107,7 @@ class IconPainter {
         return ImageList_Add(images, (HBITMAP)(HGDIOBJ)bitmap, nullptr);
     }
 };
-inline void DrawButton(const NMCUSTOMDRAW &draw) {
-    HWND button = draw.hdr.hwndFrom;
-    const int command = GetDlgCtrlID(button);
-    const bool primary = command == IDOK || command == IDC_CAPTURE_NOW ||
-                         (GetWindowLongW(GetParent(button), GWL_STYLE) & WS_POPUP &&
-                          (GetWindowLongW(button, GWL_STYLE) & BS_TYPEMASK) == BS_DEFPUSHBUTTON);
-    const bool enabled = IsWindowEnabled(button);
-    const bool pressed = draw.uItemState & CDIS_SELECTED;
-    const bool hover = draw.uItemState & CDIS_HOT;
-    COLORREF surface = pressed ? RGB(219, 238, 235) : hover ? RGB(233, 247, 244) : White;
-    if (primary)
-        surface = pressed ? RGB(12, 88, 76) : hover ? RGB(20, 137, 117) : Accent;
-    if (!enabled)
-        surface = Subtle;
-    HDC dc = draw.hdc;
-    int saved = SaveDC(dc);
-    RECT rect = draw.rc;
-    SelectObject(dc, GetStockObject(DC_BRUSH));
-    SelectObject(dc, GetStockObject(DC_PEN));
-    SetDCBrushColor(dc, surface);
-    SetDCPenColor(dc, enabled && (primary || hover) ? Accent : Line);
-    int radius = Scale(button, 10);
-    RoundRect(dc, rect.left, rect.top, rect.right, rect.bottom, radius, radius);
-    wchar_t caption[128] = {};
-    GetWindowTextW(button, caption, 128);
-    SetBkMode(dc, TRANSPARENT);
-    SetTextColor(dc, !enabled ? RGB(135, 149, 158) : primary ? White : Ink);
-    SelectObject(dc, (HFONT)SendMessageW(button, WM_GETFONT, 0, 0));
-    DrawTextW(dc, caption, -1, &rect, DT_SINGLELINE | DT_CENTER | DT_VCENTER | DT_HIDEPREFIX);
-    if (GetFocus() == button && !(SendMessageW(button, WM_QUERYUISTATE, 0, 0) & UISF_HIDEFOCUS)) {
-        InflateRect(&rect, -3, -3);
-        DrawFocusRect(dc, &rect);
-    }
-    RestoreDC(dc, saved);
-}
-inline LRESULT CALLBACK ListProc(HWND list, UINT message, WPARAM w, LPARAM l, UINT_PTR id,
-                                 DWORD_PTR) {
-    if (message == WM_NCDESTROY)
-        RemoveWindowSubclass(list, ListProc, id);
-    if (message == WM_NOTIFY && l && ((NMHDR *)l)->code == NM_CUSTOMDRAW &&
-        ((NMHDR *)l)->hwndFrom == ListView_GetHeader(list)) {
-        auto &draw = *(NMCUSTOMDRAW *)l;
-        if (draw.dwDrawStage == CDDS_PREPAINT)
-            return CDRF_NOTIFYITEMDRAW;
-        if (draw.dwDrawStage == CDDS_ITEMPREPAINT) {
-            wchar_t label[64] = {};
-            HDITEMW column = {};
-            column.mask = HDI_TEXT;
-            column.pszText = label;
-            column.cchTextMax = ARRAYSIZE(label);
-            Header_GetItem(draw.hdr.hwndFrom, (int)draw.dwItemSpec, &column);
-            RECT rect = draw.rc;
-            Fill(draw.hdc, rect, RGB(236, 244, 243));
-            rect.left += Scale(list, 7);
-            SetBkMode(draw.hdc, TRANSPARENT);
-            SetTextColor(draw.hdc, RGB(48, 77, 81));
-            DrawTextW(draw.hdc, label, -1, &rect, DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS);
-            return CDRF_SKIPDEFAULT;
-        }
-    }
-    return DefSubclassProc(list, message, w, l);
-}
-inline LRESULT CALLBACK TabProc(HWND tab, UINT message, WPARAM w, LPARAM l, UINT_PTR id,
-                                DWORD_PTR) {
-    if (message == WM_NCDESTROY)
-        RemoveWindowSubclass(tab, TabProc, id);
-    if (message != WM_PAINT && message != WM_PRINTCLIENT)
-        return DefSubclassProc(tab, message, w, l);
-    PAINTSTRUCT paint = {};
-    HDC dc = message == WM_PAINT ? BeginPaint(tab, &paint) : (HDC)w;
-    int saved = SaveDC(dc);
-    RECT client;
-    GetClientRect(tab, &client);
-    Fill(dc, client, White);
-    SelectObject(dc, (HFONT)SendMessageW(tab, WM_GETFONT, 0, 0));
-    SetBkMode(dc, TRANSPARENT);
-    int active = TabCtrl_GetCurSel(tab);
-    for (int i = 0; i < TabCtrl_GetItemCount(tab); ++i) {
-        RECT rect = {};
-        TabCtrl_GetItemRect(tab, i, &rect);
-        wchar_t text[64] = {};
-        TCITEMW item = {};
-        item.mask = TCIF_TEXT;
-        item.pszText = text;
-        item.cchTextMax = ARRAYSIZE(text);
-        TabCtrl_GetItem(tab, i, &item);
-        SetTextColor(dc, i == active ? Accent : Muted);
-        DrawTextW(dc, text, -1, &rect, DT_SINGLELINE | DT_CENTER | DT_VCENTER);
-        if (i == active) {
-            int inset = Scale(tab, 14);
-            Fill(dc,
-                 {rect.left + inset, rect.bottom - Scale(tab, 3), rect.right - inset, rect.bottom},
-                 Accent);
-            if (GetFocus() == tab && !(SendMessageW(tab, WM_QUERYUISTATE, 0, 0) & UISF_HIDEFOCUS))
-                DrawFocusRect(dc, &rect);
-        }
-    }
-    RestoreDC(dc, saved);
-    if (message == WM_PAINT)
-        EndPaint(tab, &paint);
-    return 0;
-}
-inline LRESULT CALLBACK WindowProc(HWND window, UINT message, WPARAM w, LPARAM l, UINT_PTR id,
-                                   DWORD_PTR data) {
-    if (message == WM_ERASEBKGND) {
-        RECT client;
-        GetClientRect(window, &client);
-        Fill((HDC)w, client, White);
-        return TRUE;
-    }
-    if (message == WM_CTLCOLORSTATIC || message == WM_CTLCOLORDLG || message == WM_CTLCOLORBTN) {
-        int control = GetDlgCtrlID((HWND)l);
-        bool muted = control == IDC_UI_SUBTITLE || control == IDC_UI_FOOTNOTE;
-        SetTextColor((HDC)w, muted ? Muted : Ink);
-        SetBkColor((HDC)w, White);
-        return (LRESULT)GetStockObject(WHITE_BRUSH);
-    }
-    if (message == WM_NOTIFY && l && ((NMHDR *)l)->code == NM_CUSTOMDRAW) {
-        auto &draw = *(NMCUSTOMDRAW *)l;
-        HWND child = draw.hdr.hwndFrom;
-        wchar_t cls[32] = {};
-        GetClassNameW(child, cls, ARRAYSIZE(cls));
-        if (!wcscmp(cls, L"Button") && draw.dwDrawStage == CDDS_PREPAINT &&
-            (GetWindowLongW(child, GWL_STYLE) & BS_TYPEMASK) <= BS_DEFPUSHBUTTON) {
-            DrawButton(draw);
-            return CDRF_SKIPDEFAULT;
-        }
-        if (draw.hdr.idFrom == IDC_ICON_LIST && !wcscmp(cls, WC_LISTVIEWW)) {
-            auto &row = *(NMLVCUSTOMDRAW *)l;
-            switch (draw.dwDrawStage) {
-            case CDDS_PREPAINT:
-                return CDRF_NOTIFYITEMDRAW;
-            case CDDS_ITEMPREPAINT:
-                return CDRF_NOTIFYSUBITEMDRAW;
-            case CDDS_ITEMPREPAINT | CDDS_SUBITEM: {
-                row.clrTextBk = draw.dwItemSpec % 2 ? Subtle : White;
-                row.clrText = row.iSubItem == 2 ? Muted : Ink;
-                if (row.iSubItem == 2) {
-                    wchar_t value[32] = {};
-                    ListView_GetItemText(child, (int)draw.dwItemSpec, 2, value, ARRAYSIZE(value));
-                    if (!wcscmp(value, L"已折叠") || !wcscmp(value, L"仅在面板"))
-                        row.clrText = Accent;
-                    else if (!wcscmp(value, L"待确认") || !wcscmp(value, L"仍在托盘") ||
-                             !wcscmp(value, L"面板候选") || !wcscmp(value, L"无可用回调"))
-                        row.clrText = RGB(158, 85, 13);
-                }
-                return CDRF_NEWFONT;
-            }
-            }
-        }
-    }
-    if (message == WM_NCDESTROY) {
-        auto *state = reinterpret_cast<WindowState *>(data);
-        RemoveWindowSubclass(window, WindowProc, id);
-        auto result = DefSubclassProc(window, message, w, l);
-        delete state;
-        return result;
-    }
-    return DefSubclassProc(window, message, w, l);
-}
-inline void StyleChildren(HWND window) {
-    DWORD_PTR data = 0;
-    if (!GetWindowSubclass(window, WindowProc, WindowSubclass, &data))
-        return;
-    auto &style = *reinterpret_cast<WindowState *>(data);
-    for (HWND child = GetWindow(window, GW_CHILD); child; child = GetWindow(child, GW_HWNDNEXT)) {
-        int id = GetDlgCtrlID(child);
-        auto font = (id == IDC_UI_TITLE || id == IDC_ABOUT_VERSION) ? style.title : style.font;
-        if (id == IDC_PANEL_ICONS || (id == IDC_UI_SUBTITLE && GetDlgItem(window, IDC_PANEL_ICONS)))
-            font = style.caption;
-        if (font)
-            SendMessageW(child, WM_SETFONT, (WPARAM)font, TRUE);
-        wchar_t cls[64] = {};
-        GetClassNameW(child, cls, 64);
-        if (!wcscmp(cls, WC_LISTVIEWW)) {
-            SetWindowTheme(child, L"Explorer", nullptr);
-            if (id == IDC_ICON_LIST || id == IDC_RULE_LIST)
-                SetWindowSubclass(child, ListProc, WindowSubclass, 0);
-        }
-        if (!wcscmp(cls, WC_TABCONTROLW) &&
-            !GetWindowSubclass(child, TabProc, WindowSubclass, &data)) {
-            SetWindowLongW(child, GWL_STYLE,
-                           GetWindowLongW(child, GWL_STYLE) | TCS_FIXEDWIDTH | WS_CLIPSIBLINGS);
-            TabCtrl_SetItemSize(child, Scale(window, 82), Scale(window, 30));
-            SetWindowSubclass(child, TabProc, WindowSubclass, 0);
-        }
-    }
-}
-inline void Attach(HWND window) {
-    DWORD_PTR previous = 0;
-    if (!window || GetWindowSubclass(window, WindowProc, WindowSubclass, &previous))
-        return;
-    HIGHCONTRASTW contrast = {sizeof(contrast)};
-    if (SystemParametersInfoW(SPI_GETHIGHCONTRAST, sizeof(contrast), &contrast, 0) &&
-        (contrast.dwFlags & HCF_HIGHCONTRASTON))
-        return;
-    auto *state = new WindowState;
-    LOGFONTW font = {};
-    wcscpy_s(font.lfFaceName, L"Microsoft YaHei UI");
-    font.lfHeight = -Scale(window, 14);
-    font.lfWeight = FW_NORMAL;
-    font.lfQuality = CLEARTYPE_QUALITY;
-    font.lfCharSet = DEFAULT_CHARSET;
-    state->font = CreateFontIndirectW(&font);
-    font.lfHeight = -Scale(window, 12);
-    state->caption = CreateFontIndirectW(&font);
-    font.lfHeight = -Scale(window, 20);
-    font.lfWeight = FW_BOLD;
-    state->title = CreateFontIndirectW(&font);
-    if (!SetWindowSubclass(window, WindowProc, WindowSubclass, (DWORD_PTR)state)) {
-        delete state;
-        return;
-    }
+inline void InheritIcons(HWND window) {
     HWND owner = GetWindow(window, GW_OWNER);
     if (owner)
         for (int size : {ICON_BIG, ICON_SMALL}) {
@@ -319,6 +115,5 @@ inline void Attach(HWND window) {
             if (icon)
                 SendMessageW(window, WM_SETICON, size, icon);
         }
-    StyleChildren(window);
 }
 } // namespace UiStyle

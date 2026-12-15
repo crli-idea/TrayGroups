@@ -658,7 +658,7 @@ static void ShowResources() {
     resourceLabel =
         CaptureControl(resourcesWindow, L"STATIC", ResourceText().c_str(), 0, 15, 15, 510, 280, 0);
     UiStyle::FitClient(resourcesWindow, 550, 320);
-    UiStyle::Attach(resourcesWindow);
+    UiStyle::InheritIcons(resourcesWindow);
     SetTimer(resourcesWindow, 1, 1000, nullptr);
     ShowWindow(resourcesWindow, SW_RESTORE);
     SetWindowPos(resourcesWindow, HWND_TOP, 50, 50, 0, 0, SWP_SHOWWINDOW | SWP_NOSIZE);
@@ -743,7 +743,7 @@ static void ShowSettings() {
                    22, 0);
     CaptureControl(settingsWindow, L"BUTTON", L"资源占用", BS_PUSHBUTTON, 24, 306, 110, 32, 2);
     CaptureControl(settingsWindow, L"BUTTON", L"保存设置", BS_DEFPUSHBUTTON, 516, 306, 120, 32, 1);
-    UiStyle::Attach(settingsWindow);
+    UiStyle::InheritIcons(settingsWindow);
     ShowWindow(settingsWindow, SW_RESTORE);
     SetWindowPos(settingsWindow, HWND_TOP, 40, 40, 0, 0, SWP_SHOWWINDOW | SWP_NOSIZE);
     SetForegroundWindow(settingsWindow);
