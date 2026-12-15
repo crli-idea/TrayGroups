@@ -201,7 +201,7 @@ static void OpenTrayPanel() {
     }
     UiStyle::Attach(popupWindow);
     int width = std::min(PanelPx(popupOptions.width), (int)(work.right - work.left - PanelPx(12)));
-    int gap = PanelPx(8), footer = popupOptions.showCapture ? PanelPx(81) : PanelPx(8);
+    int gap = PanelPx(12), footer = popupOptions.showCapture ? PanelPx(88) : gap;
     int rows = 0;
     for (const auto &group : popupGroups) {
         int count = (int)byGroup[group].size();
@@ -234,7 +234,8 @@ static void OpenTrayPanel() {
     ListView_SetExtendedListViewStyle(popupList, LVS_EX_DOUBLEBUFFER | LVS_EX_INFOTIP);
     SetWindowTheme(popupList, L"Explorer", nullptr);
     int size = PanelPx(popupOptions.iconSize);
-    popupImages = ImageList_Create(size, size, ILC_COLOR32 | ILC_MASK, iconCount, 4);
+    UiStyle::IconPainter painter(size, size);
+    popupImages = ImageList_Create(size, size, ILC_COLOR24, iconCount, 4);
     ListView_SetImageList(popupList, popupImages, LVSIL_NORMAL);
     // 预留系统滚动条宽度，避免出现滚动条后每行突然少一个图标。
     int cellWidth =
@@ -258,14 +259,10 @@ static void OpenTrayPanel() {
             item.mask = LVIF_TEXT | LVIF_IMAGE | LVIF_GROUPID;
             item.iItem = (int)popupIcons.size();
             item.pszText = label.data();
-            item.iImage = I_IMAGENONE;
+            int index = painter.Add(popupImages, icon.image);
+            item.iImage = index >= 0 ? index : I_IMAGENONE;
             item.iGroupId = group.iGroupId;
-            if (popupImages && icon.image) {
-                int index = ImageList_AddIcon(popupImages, icon.image);
-                if (index >= 0)
-                    item.iImage = index;
-            }
-            // ImageList_AddIcon 已复制像素，立即释放扫描得到的 HICON。
+            // 图像列表已复制像素，立即释放扫描得到的 HICON。
             icon.image.Reset();
             if (ListView_InsertItem(popupList, &item) >= 0)
                 popupIcons.push_back(std::move(icon));
@@ -297,6 +294,10 @@ static void OpenTrayPanel() {
     SetWindowPos(popupWindow, HWND_TOPMOST, position.x, position.y, outerWidth, outerHeight, 0);
     SetWindowPos(popupList, nullptr, gap, gap, width - gap * 2, height - footer - gap,
                  SWP_NOZORDER);
+    const int corner = PanelPx(28);
+    HRGN region = CreateRoundRectRgn(0, 0, outerWidth + 1, outerHeight + 1, corner, corner);
+    if (region && !SetWindowRgn(popupWindow, region, FALSE))
+        DeleteObject(region);
     if (popupOptions.showCapture) {
         int top = height - footer + gap;
         CreateWindowExW(0, L"STATIC", CaptureTimer::StatusText().c_str(),
@@ -309,8 +310,9 @@ static void OpenTrayPanel() {
                                  IDC_RESTORE_ALL};
         for (int n = 0; n < 3; ++n) {
             HWND button = CreateWindowExW(
-                0, L"BUTTON", labels[n], WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_PUSHBUTTON,
-                gap + n * (buttonWidth + gap), top + PanelPx(27), buttonWidth, PanelPx(27),
+                0, L"BUTTON", labels[n],
+                WS_CHILD | WS_VISIBLE | WS_TABSTOP | (n == 0 ? BS_DEFPUSHBUTTON : BS_PUSHBUTTON),
+                gap + n * (buttonWidth + gap), top + PanelPx(30), buttonWidth, PanelPx(33),
                 popupWindow, (HMENU)(INT_PTR)commands[n], GetModuleHandleW(nullptr), nullptr);
             SetWindowSubclass(button, PanelControlProc, 1, 0);
         }

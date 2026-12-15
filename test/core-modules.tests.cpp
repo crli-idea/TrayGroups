@@ -56,6 +56,40 @@ int main() {
     Check(TrayIdentity::IconKey(another,L"path-class-id")!=key&&TrayIdentity::RulePath(key)==Lower(icon.path),
           "same executable icons stay distinct and escaped paths remain readable");
 
+    auto shortest = TrayIdentity::AssignmentKey(icon, L"path-guid", {icon});
+    auto byClass = TrayIdentity::AssignmentKey(icon, L"path-guid", {icon, another});
+    auto sibling = icon;
+    sibling.id++;
+    sibling.runtime.id++;
+    auto byNumber = TrayIdentity::AssignmentKey(icon, L"path-guid", {icon, sibling});
+    Check(shortest == L"path|c:\\tools%3dlocal\\same.exe" &&
+              TrayIdentity::RulePath(shortest) == Lower(icon.path) &&
+              byClass == L"path-class|c:\\tools%3dlocal\\same.exe|firstclass" &&
+              byNumber == key && TrayIdentity::AssignmentKey(icon, L"path-guid", {icon, icon}).empty(),
+          "automatic keys add class and then ID only when needed and reject true duplicates");
+    TrayConfig::Settings automatic;
+    automatic.assignments[shortest] = L"工具";
+    TrayIdentity::MatchState automaticState;
+    TrayIdentity::Matcher automaticMatcher(automatic, automaticState);
+    std::vector<TrayItem> fresh = {sibling};
+    automaticMatcher.ResolveGroups(fresh);
+    Check(fresh[0].group == L"工具" && fresh[0].key == shortest &&
+              TrayDiagnostics::UnmatchedRules(automatic, fresh).empty(),
+          "a single-icon path survives a changed ID and is recognized in diagnostics");
+    fresh = {icon, another};
+    automaticMatcher.ResolveGroups(fresh);
+    Check(fresh[0].pending && fresh[1].pending && fresh[0].group.empty() && fresh[1].group.empty(),
+          "an ambiguous path never silently becomes a whole-program assignment");
+    auto automaticPath = folder + L"\\refine.ini";
+    WriteText(automaticPath, L"[Icons]\n" + shortest + L"=工具\n; keep\n[Other]\nSetting=custom\n");
+    Check(TrayConfig::RefineIconRule(automaticPath, shortest, byClass, L"工具") &&
+              ReadText(automaticPath) == L"[Icons]\n" + byClass + L"=工具\n; keep\n[Other]\nSetting=custom\n",
+          "conflict refinement updates just the original key and preserves manual settings");
+    auto beforeConflict = ReadText(automaticPath);
+    Check(!TrayConfig::RefineIconRule(automaticPath, byClass, byNumber, L"已改动") &&
+              ReadText(automaticPath) == beforeConflict,
+          "a concurrently changed group cannot be overwritten by refinement");
+
     TrayIdentity::MatchState state;
     TrayIdentity::Matcher matcher(loaded,state);
     loaded.pathAssignments[Lower(icon.path)]=L"整路径";

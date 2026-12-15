@@ -38,4 +38,6 @@ struct Settings {
 
 // 恢复全部后暂停折叠，只修改开关并保留文件内其他设置及未知字段。
 bool PauseFolding(const std::wstring &path);
+bool RefineIconRule(const std::wstring &path, const std::wstring &oldKey,
+                    const std::wstring &newKey, const std::wstring &group);
 } // namespace TrayConfig

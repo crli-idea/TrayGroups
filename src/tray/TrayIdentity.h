@@ -9,6 +9,9 @@ namespace TrayIdentity {
 std::wstring StableClass(std::wstring name);
 std::wstring GuidKey(const GUID &guid);
 std::wstring IconKey(const TrayItem &item, const std::wstring &mode);
+std::vector<std::wstring> CandidateKeys(const TrayItem &item, const std::wstring &mode);
+std::wstring AssignmentKey(const TrayItem &item, const std::wstring &mode,
+                           const std::vector<TrayItem> &icons);
 std::wstring RulePath(const std::wstring &key);
 uint64_t ProcessStart(HANDLE process);
 bool RuntimeAlive(const RuntimeIdentity &identity);
@@ -28,7 +31,6 @@ struct MatchResult {
 class Matcher {
   public:
     Matcher(TrayConfig::Settings &settings, MatchState &state) : settings(settings), state(state) {}
-    std::vector<std::wstring> IconKeys(const TrayItem &item) const;
     MatchResult FindGroup(const TrayItem &item,
                           const std::map<std::wstring, unsigned> *counts = nullptr) const;
     std::wstring GroupFor(const TrayItem &item,

@@ -92,19 +92,17 @@ void Select(HWND page, State &state, int index) {
     if (valid) {
         const auto &row = state.rows[index];
         const auto &m = row.monitor;
-        std::wstring details =
-            Wallpaper::Label(m) + L"\r\n" + std::to_wstring(m.rect.right - m.rect.left) + L" × " +
-            std::to_wstring(m.rect.bottom - m.rect.top) + L" · 坐标 " +
-            std::to_wstring(m.rect.left) + L", " + std::to_wstring(m.rect.top) + L" · " + m.source +
-            L"\r\n标识：" + m.identity + L"\r\n" +
-            (m.portableIdentity ? L"硬件序列号可区分；更换接口后仍可核对同一台屏幕。"
-                                : L"序列号缺失或重复，按设备连接路径区分；更换接口需重新确认。") +
-            L"\r\n设备：" + m.devicePath;
+        std::wstring details = L"分辨率    " + std::to_wstring(m.rect.right - m.rect.left) +
+                               L" × " + std::to_wstring(m.rect.bottom - m.rect.top) +
+                               L"\r\n桌面坐标    " + std::to_wstring(m.rect.left) + L", " +
+                               std::to_wstring(m.rect.top) + L"\r\n识别方式    " +
+                               (m.portableIdentity ? L"硬件序列号，更换接口后仍可识别"
+                                                   : L"设备连接路径，更换接口后需重新确认");
         SetDlgItemTextW(page, IDC_WALL_DETAILS, details.c_str());
         SetDlgItemTextW(page, IDC_WALL_IMAGE, row.draft.c_str());
         Preview(page, state, row.draft);
-        Status(page, connected ? L"选择图片后点击应用；只更改已编辑的显示器。"
-                               : L"此显示器未连接，仅显示 Windows 历史记录，不能设置。");
+        Status(page, connected ? L"点击应用保存所选屏幕的壁纸。显示方式对所有屏幕生效。"
+                               : L"请先连接此显示器再设置壁纸。");
     } else {
         SetDlgItemTextW(page, IDC_WALL_DETAILS, L"未检测到显示器。");
         SetDlgItemTextW(page, IDC_WALL_IMAGE, L"");

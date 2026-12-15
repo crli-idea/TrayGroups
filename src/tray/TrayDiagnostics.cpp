@@ -15,7 +15,8 @@ bool Matches(const Rule &rule, const TrayItem &item, const std::wstring &mode) {
         return Lower(item.path) == rule.key;
     if (rule.scope == Scope::Program)
         return Lower(item.process) == rule.key;
-    return IconKey(item, mode) == rule.key;
+    auto keys = CandidateKeys(item, mode);
+    return std::find(keys.begin(), keys.end(), rule.key) != keys.end();
 }
 std::map<std::wstring, std::wstring> &Rules(TrayConfig::Settings &settings, Scope scope) {
     return scope == Scope::Icon   ? settings.assignments
@@ -45,9 +46,9 @@ std::wstring IconDetails(const TrayItem &item, const std::wstring &mode, bool fo
                                 : L"未取得（可能已隐藏或查询失败）") +
            L"\r\n寻址方式：" +
            (item.addressKnown ? item.usesGuid ? L"GUID" : L"窗口＋编号" : L"未知") +
-           L"\r\n当前匹配键：" + IconKey(item, mode) + L"\r\n分组：" +
-           (item.group.empty() ? L"未分组" : item.group) + L"\r\n匹配结果：" + item.matchStatus +
-           L"\r\n显示状态：" + state + L"\r\n\r\n运行时核验\r\n进程 ID：" +
+           L"\r\n当前匹配键：" + (item.key.empty() ? IconKey(item, mode) : item.key) +
+           L"\r\n分组：" + (item.group.empty() ? L"未分组" : item.group) + L"\r\n匹配结果：" +
+           item.matchStatus + L"\r\n显示状态：" + state + L"\r\n\r\n运行时核验\r\n进程 ID：" +
            Number(item.runtime.pid) + L"\r\n进程创建时间：" + Number(item.runtime.started) +
            L"\r\n窗口：" + Number((ULONG_PTR)item.owner) + L"\r\n回调消息：" +
            Number(item.callback) + L"\r\n图标协议版本：" + Number(item.version);
@@ -69,9 +70,11 @@ std::vector<Rule> UnmatchedRules(const TrayConfig::Settings &settings,
                         pending = &icon;
                 }
             }
+            auto mode = RuleMode(rule.key);
             bool inactive =
-                scope == Scope::Icon && RuleMode(rule.key) != settings.iconMatch &&
-                !(settings.iconMatch == L"path-guid" && RuleMode(rule.key) == L"path-class-id");
+                scope == Scope::Icon && mode != settings.iconMatch &&
+                !(settings.iconMatch == L"path-guid" &&
+                  (mode == L"path-class-id" || mode == L"path" || mode == L"path-class"));
             if (inactive)
                 rule.reason = L"未启用的识别方式";
             else if (rule.matches > 1 && scope == Scope::Icon)
@@ -128,7 +131,11 @@ bool Rebind(TrayConfig::Settings &settings, const Rule &rule, const TrayItem &ta
         error = L"当前图标已变化或无法唯一区分，请刷新后重新选择。";
         return false;
     }
-    if (key != rule.key && source.count(key)) {
+    bool occupied = key != rule.key && source.count(key);
+    if (rule.scope == Scope::Icon)
+        for (const auto &candidate : CandidateKeys(target, settings.iconMatch))
+            occupied |= candidate != rule.key && source.count(candidate);
+    if (occupied) {
         error = L"目标已有规则，请先处理已有规则，避免覆盖。";
         return false;
     }

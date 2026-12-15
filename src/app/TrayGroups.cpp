@@ -464,6 +464,38 @@ static void SyncNotifications() {
     AddNotification(1, L"", appIcon ? CopyIcon(appIcon) : MakeAppIcon());
 }
 
+static void RefineConflicts(const std::vector<TrayItem> &previous, std::vector<TrayItem> &current) {
+    if (settingsConfig.iconMatch != L"path-guid" || matchState.pendingRules.empty())
+        return;
+    bool changed = false;
+    for (const auto &icon : current) {
+        if (!icon.pending || !icon.addressKnown || !matchState.pendingRules.count(icon.key) ||
+            (icon.key.find(L"path|") != 0 && icon.key.find(L"path-class|") != 0))
+            continue;
+        auto bound = matchState.ruleBindings.find(icon.key);
+        if (bound == matchState.ruleBindings.end() || !(bound->second == icon.runtime))
+            continue;
+        // 只升级上一轮仍能识别的原图标。冷启动时已出现冲突则等待用户选择。
+        if (std::none_of(previous.begin(), previous.end(), [&](const TrayItem &old) {
+                return old.key == icon.key && old.addressKnown && SameRuntime(old, icon);
+            }))
+            continue;
+        auto key = TrayIdentity::AssignmentKey(icon, settingsConfig.iconMatch, current);
+        if (key.empty() || key.find(L"path|") == 0 || key == icon.key ||
+            settingsConfig.assignments.count(key))
+            continue;
+        auto group = settingsConfig.assignments.at(icon.key);
+        if (!TrayConfig::RefineIconRule(configPath, icon.key, key, group)) {
+            LogError(L"图标规则发生冲突，无法保存细分规则，请检查配置");
+            continue;
+        }
+        matcher.ForgetRule(icon.key);
+        settingsConfig.assignments[key] = group;
+        changed = true;
+    }
+    if (changed)
+        matcher.ResolveGroups(current);
+}
 static void Refresh(bool restore = false, bool includeImages = false) {
     // 常驻刷新只扫描元数据。用户打开界面时再取图标副本，减少句柄和内存开销。
     if (refreshing)
@@ -471,8 +503,9 @@ static void Refresh(bool restore = false, bool includeImages = false) {
     refreshing = true;
     if (restore)
         RestoreHidden();
-    FreeItems(items);
-    items = ReadTray(includeImages);
+    auto current = ReadTray(includeImages);
+    RefineConflicts(items, current);
+    items = std::move(current);
     SyncNotifications();
     RestoreUnassigned();
     FoldAssigned();

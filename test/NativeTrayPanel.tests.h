@@ -1,11 +1,35 @@
 #pragma once
 
+static bool WhiteIconContrast() {
+    // 模拟透明底白色托盘图标，核对边缘留白、衬底和图案本身三处像素。
+    BYTE mask[32], white[32] = {};
+    memset(mask, 0xff, sizeof(mask));
+    for (int y = 4; y < 12; ++y) {
+        mask[y * 2] = white[y * 2 + 1] = 0xf0;
+        mask[y * 2 + 1] = white[y * 2] = 0x0f;
+    }
+    NativeHandles::Icon icon(CreateIcon(nullptr, 16, 16, 1, 1, mask, white));
+    UiStyle::IconPainter painter(32, 16);
+    auto images = ImageList_Create(32, 32, ILC_COLOR24, 1, 1);
+    NativeHandles::ScreenDC screen;
+    NativeHandles::MemoryDC dc(screen);
+    NativeHandles::GdiObject bitmap(CreateCompatibleBitmap(screen, 32, 32));
+    NativeHandles::Selection selected(dc, bitmap);
+    bool visible = painter.Add(images, icon) == 0 &&
+                   ImageList_Draw(images, 0, dc, 0, 0, ILD_NORMAL) &&
+                   GetPixel(dc, 1, 1) == UiStyle::White && GetPixel(dc, 6, 6) == UiStyle::Muted &&
+                   GetPixel(dc, 16, 16) == UiStyle::White;
+    ImageList_Destroy(images);
+    return visible;
+}
+
 static bool NativePanelRegression(std::wstring &report) {
     bool ok = true;
     auto check = [&](bool value, const wchar_t *name) {
         report += (value ? L"PASS: " : L"FAIL: ") + std::wstring(name) + L"\n";
         ok &= value;
     };
+    check(WhiteIconContrast(), L"white icon remains visible on a light list with padded edges");
     auto previous = settingsConfig;
     auto previousState = matchState;
     FreeItems(items);

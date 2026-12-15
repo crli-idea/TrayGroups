@@ -405,8 +405,13 @@ static int UiSelfTest() {
     check((GetWindowLongPtrW(GetDlgItem(settingsWindow,IDC_APPLY),GWL_STYLE)&BS_TYPEMASK)!=BS_OWNERDRAW,
           L"standard property sheet buttons use system painting");
     check(IsAppThemed()&&IsThemeActive(),L"common controls v6 visual styles are enabled");
-    int order[6]={};ListView_GetColumnOrderArray(listWindow,6,order);
-    check(order[0]==0&&order[3]==5&&order[4]==3,L"matching and hidden status appear before full executable paths");
+    RECT listBounds = {};
+    GetClientRect(listWindow, &listBounds);
+    int columnWidth = 0;
+    for (int column = 0; column < 5; ++column)
+        columnWidth += ListView_GetColumnWidth(listWindow, column);
+    check(Header_GetItemCount(ListView_GetHeader(listWindow)) == 5 && columnWidth <= listBounds.right,
+          L"group, match strategy and visibility fit without horizontal scrolling");
     HDC fontDc=GetDC(groupEdit);HFONT settingsFont=(HFONT)SendMessageW(groupEdit,WM_GETFONT,0,0);HGDIOBJ oldFont=SelectObject(fontDc,settingsFont);
     wchar_t face[LF_FACESIZE]={};GetTextFaceW(fontDc,LF_FACESIZE,face);SelectObject(fontDc,oldFont);ReleaseDC(groupEdit,fontDc);
     report+=L"SettingsFont="+std::wstring(face)+L"\n";

@@ -43,6 +43,52 @@ static void SelectComboText(HWND combo) {
         SetWindowTextW(combo, text);
     }
 }
+static const wchar_t *MatchLabel(const TrayItem &item) {
+    if (item.matchStatus == L"按程序名分组")
+        return L"全部同名程序";
+    if (item.matchStatus == L"按完整路径分组")
+        return L"该路径全部图标";
+    if (item.key.find(L"path|") == 0)
+        return L"完整路径";
+    if (item.key.find(L"path-guid|") == 0)
+        return L"路径 + GUID";
+    if (item.key.find(L"path-class|") == 0)
+        return L"路径 + 类别";
+    if (item.key.find(L"path-class-id|") == 0)
+        return L"路径 + 类别 + 编号";
+    if (item.key.find(L"path-class-tip|") == 0)
+        return L"路径 + 类别 + 提示";
+    if (item.key.find(L"path-id|") == 0)
+        return L"路径 + 编号";
+    return L"—";
+}
+static const wchar_t *VisibilityLabel(const TrayItem &item) {
+    if (item.pending)
+        return L"待确认";
+    if (item.state & TBSTATE_HIDDEN)
+        return item.addressKnown && !item.group.empty() ? L"已折叠" : L"系统已隐藏";
+    if (item.group.empty())
+        return L"未分组";
+    if (!settingsDraft.foldIcons)
+        return L"已暂停";
+    return item.addressKnown ? L"仍在托盘" : L"待核验";
+}
+static void ShowAssignments() {
+    size_t folded = 0, pending = 0;
+    for (size_t n = 0; n < settingsItems.size(); ++n) {
+        const auto &icon = settingsItems[n];
+        folded += PopupEligible(icon);
+        pending += icon.pending;
+        ListView_SetItemText(listWindow, n, 2,
+                             (LPWSTR)(icon.group.empty() ? L"—" : icon.group.c_str()));
+        ListView_SetItemText(listWindow, n, 3, (LPWSTR)MatchLabel(icon));
+        ListView_SetItemText(listWindow, n, 4, (LPWSTR)VisibilityLabel(icon));
+    }
+    auto summary = Number(settingsItems.size()) + L" 个图标   ·   已折叠 " + Number(folded);
+    if (pending)
+        summary += L"   ·   待确认 " + Number(pending);
+    SetDlgItemTextW(settingsPages[0], IDC_UI_SUBTITLE, summary.c_str());
+}
 static void FillSettings() {
     fillingSettings = true;
     SendMessageW(listWindow, WM_SETREDRAW, FALSE, 0);
@@ -54,9 +100,10 @@ static void FillSettings() {
         ListView_SetImageList(listWindow, nullptr, LVSIL_SMALL);
         ImageList_Destroy(settingsImages);
     }
-    int iconSize = MulDiv(20, GetDpiForWindow(settingsWindow), 96);
-    settingsImages = ImageList_Create(iconSize, iconSize, ILC_COLOR32 | ILC_MASK,
-                                      (int)settingsItems.size() + 1, 4);
+    // 系统列表按图像高度排版。将图标居中画入带留白的行，避免相邻图标贴在一起。
+    int cell = UiStyle::Scale(settingsWindow, 32), size = UiStyle::Scale(settingsWindow, 20);
+    UiStyle::IconPainter painter(cell, size);
+    settingsImages = ImageList_Create(cell, cell, ILC_COLOR24, (int)settingsItems.size() + 1, 4);
     ListView_SetImageList(listWindow, settingsImages, LVSIL_SMALL);
     for (size_t n = 0; n < settingsItems.size(); n++) {
         auto &i = settingsItems[n];
@@ -67,27 +114,18 @@ static void FillSettings() {
                 i.fallbackImage = false;
             }
         }
-        int image = ImageList_AddIcon(settingsImages, i.image);
+        int image = painter.Add(settingsImages, i.image, n % 2 ? UiStyle::Subtle : UiStyle::White);
+        i.image.Reset();
         LVITEMW row = {};
         row.mask = LVIF_TEXT | LVIF_IMAGE;
         row.iItem = (int)n;
         row.iImage = image;
-        std::wstring displayName = i.process + (i.pending ? L"（待确认）" : L"");
-        row.pszText = (LPWSTR)displayName.c_str();
+        row.pszText = i.process.data();
         ListView_InsertItem(listWindow, &row);
-        ListView_SetItemText(listWindow, n, 1, (LPWSTR)i.tip.c_str());
-        ListView_SetItemText(listWindow, n, 2, (LPWSTR)i.group.c_str());
-        ListView_SetItemText(listWindow, n, 3, (LPWSTR)i.path.c_str());
-        std::wstring status = i.matchStatus;
-        if (!i.group.empty() && !i.pending)
-            status += !settingsDraft.foldIcons     ? L"；折叠已暂停"
-                      : !i.addressKnown            ? L"；未取得注册信息，保持原状"
-                      : (i.state & TBSTATE_HIDDEN) ? L"；已隐藏"
-                                                   : L"；仍显示在 Windows";
-        ListView_SetItemText(listWindow, n, 5, (LPWSTR)status.c_str());
-        std::wstring identity = FriendlyIconName(i);
-        ListView_SetItemText(listWindow, n, 4, (LPWSTR)identity.c_str());
+        auto label = i.tip.empty() ? L"—" : ItemLabel(i);
+        ListView_SetItemText(listWindow, n, 1, label.data());
     }
+    ShowAssignments();
     SendMessageW(listWindow, WM_SETREDRAW, TRUE, 0);
     InvalidateRect(listWindow, nullptr, TRUE);
     FillGroupChoices();
@@ -123,53 +161,37 @@ static bool ApplyGroupEdit() {
                             MB_ICONWARNING);
                 return false;
             }
-    if (scope <= 0)
+    std::map<int, std::wstring> keys;
+    if (scope <= 0 && !selected.empty()) {
+        auto live = ReadTray(false);
         for (int n : selected) {
-            auto key = IconKey(settingsItems[n], settingsDraft.iconMatch);
-            unsigned count = 0;
-            for (const auto &i : settingsItems)
-                if (IconKey(i, settingsDraft.iconMatch) == key)
-                    count++;
-            if (key.empty() || count > 1) {
-                MessageBoxW(settingsWindow,
-                            L"当前规则不能唯一区分所选图标。请更换识别方式，或明确选择按路径/"
-                            L"程序整体分组。",
+            const auto &old = settingsItems[n];
+            const auto &mode = settingsDraft.iconMatch;
+            keys[n] = TrayIdentity::AssignmentKey(old, mode, settingsItems);
+            if (old.owner && (keys[n] != TrayIdentity::AssignmentKey(old, mode, live) ||
+                              std::none_of(live.begin(), live.end(), [&](const TrayItem &item) {
+                                  return SameRuntime(old, item) &&
+                                         IconKey(item, mode) == IconKey(old, mode);
+                              }))) {
+                MessageBoxW(settingsWindow, L"图标已变化，请重新打开设置后再选择。", L"请重新选择",
+                            MB_ICONWARNING);
+                return false;
+            }
+            if (keys[n].empty()) {
+                MessageBoxW(settingsWindow, L"无法唯一区分图标，请更换识别方式或选择其他作用范围。",
                             L"无法单独匹配", MB_ICONWARNING);
                 return false;
             }
-        }
-    if (scope <= 0 && std::any_of(selected.begin(), selected.end(),
-                                  [&](int n) { return settingsItems[n].owner != nullptr; })) {
-        auto live = ReadTray(false);
-        bool valid = true;
-        for (int n : selected) {
-            const auto &old = settingsItems[n];
-            auto key = IconKey(old, settingsDraft.iconMatch);
-            unsigned matches = 0;
-            bool same = false;
-            for (const auto &item : live) {
-                if (IconKey(item, settingsDraft.iconMatch) == key)
-                    matches++;
-                if (SameRuntime(old, item))
-                    same = true;
-            }
-            if (matches != 1 || !same)
-                valid = false;
-        }
-        FreeItems(live);
-        if (!valid) {
-            MessageBoxW(settingsWindow, L"图标列表已变化，请关闭并重新打开设置后再选择。",
-                        L"请重新选择", MB_ICONWARNING);
-            return false;
         }
     }
     for (int n : selected) {
         auto &selectedItem = settingsItems[n];
         std::wstring path = Lower(selectedItem.path), program = Lower(selectedItem.process);
         if (scope <= 0) {
-            for (const auto &key : settingsMatcher.IconKeys(selectedItem))
-                settingsMatcher.ForgetRule(key);
-            auto key = IconKey(selectedItem, settingsDraft.iconMatch);
+            for (const auto &old :
+                 TrayIdentity::CandidateKeys(selectedItem, settingsDraft.iconMatch))
+                settingsMatcher.ForgetRule(old);
+            const auto &key = keys.at(n);
             settingsDraft.assignments[key] = group;
             if (selectedItem.runtime.Valid())
                 settingsMatchState.ruleBindings[key] = selectedItem.runtime;
@@ -198,8 +220,7 @@ static bool ApplyGroupEdit() {
         }
     }
     settingsMatcher.ResolveGroups(settingsItems);
-    for (size_t n = 0; n < settingsItems.size(); n++)
-        ListView_SetItemText(listWindow, n, 2, (LPWSTR)settingsItems[n].group.c_str());
+    ShowAssignments();
     groupEditing = false;
     return true;
 }
@@ -583,26 +604,30 @@ static void ShowSettings(int page) {
     foldCheck = GetDlgItem(advanced, IDC_FOLD);
     ListView_SetExtendedListViewStyle(listWindow,
                                       LVS_EX_FULLROWSELECT | LVS_EX_DOUBLEBUFFER | LVS_EX_INFOTIP);
-    const wchar_t *titles[] = {L"程序", L"提示", L"组名", L"完整路径", L"图标名称", L"匹配状态"};
-    int widths[] = {125, 165, 80, 280, 180, 180}, dpi = GetDpiForWindow(settingsWindow);
-    for (int i = 0; i < 6; i++) {
+    UiStyle::Attach(settingsWindow);
+    for (auto current : settingsPages)
+        UiStyle::Attach(current);
+    const wchar_t *titles[] = {L"程序", L"图标名称", L"分组", L"识别依据", L"状态"};
+    RECT listRect;
+    GetClientRect(listWindow, &listRect);
+    int available =
+        listRect.right - GetSystemMetricsForDpi(SM_CXVSCROLL, GetDpiForWindow(listWindow)) - 2;
+    int widths[] = {25, 26, 13, 21, 15};
+    for (int i = 0; i < 5; i++) {
         LVCOLUMNW col = {};
         col.mask = LVCF_TEXT | LVCF_WIDTH;
         col.pszText = (LPWSTR)titles[i];
-        col.cx = MulDiv(widths[i], dpi, 96);
+        col.cx = widths[i] * available / 100;
         ListView_InsertColumn(listWindow, i, &col);
     }
-    int columnOrder[] = {0, 1, 2, 5, 3, 4};
-    ListView_SetColumnOrderArray(listWindow, 6, columnOrder);
     SetWindowTheme(listWindow, L"Explorer", nullptr);
-    for (HWND combo : {groupEdit})
-        SendMessageW(combo, CB_LIMITTEXT, 100, 0);
+    SendMessageW(groupEdit, CB_LIMITTEXT, 100, 0);
+    SendMessageW(groupEdit, CB_SETCUEBANNER, 0, (LPARAM)L"选择或输入组名");
     for (auto text : {L"仅选中的图标（默认）", L"此完整路径的全部图标", L"此程序名的全部图标"})
         SendMessageW(scopeEdit, CB_ADDSTRING, 0, (LPARAM)text);
     SendMessageW(scopeEdit, CB_SETCURSEL, 0, 0);
-    for (auto text :
-         {L"路径 + 窗口类别 + 图标编号", L"路径 + 图标编号", L"路径 + 窗口类别 + 提示文字",
-          L"路径 + GUID 优先（推荐；无 GUID 时自动回退）"})
+    for (auto text : {L"路径 + 窗口类别 + 图标编号", L"路径 + 图标编号",
+                      L"路径 + 窗口类别 + 提示文字", L"自动 · 优先使用完整路径，冲突时细分"})
         SendMessageW(matchEdit, CB_ADDSTRING, 0, (LPARAM)text);
     if (!appIcon)
         appIcon = MakeAppIcon();

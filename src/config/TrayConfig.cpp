@@ -122,6 +122,39 @@ static bool AtomicConfig(const std::wstring &configPath, const std::wstring &tex
     return WriteText(tmp, text) && MoveFileExW(tmp.c_str(), configPath.c_str(),
                                                MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH);
 }
+// 后台细分规则时只替换目标键，保留手写注释、组名和其他设置。
+bool RefineIconRule(const std::wstring &path, const std::wstring &oldKey,
+                    const std::wstring &newKey, const std::wstring &group) {
+    auto text = ReadText(path);
+    bool icons = false;
+    size_t offset = std::wstring::npos, length = 0;
+    for (size_t at = 0; at < text.size();) {
+        auto end = text.find(L'\n', at);
+        if (end == std::wstring::npos)
+            end = text.size();
+        auto line = Trim(text.substr(at, end - at));
+        if (line.size() >= 2 && line.front() == L'[' && line.back() == L']')
+            icons = Lower(line) == L"[icons]";
+        else if (icons) {
+            auto equals = line.find(L'=');
+            if (equals != std::wstring::npos) {
+                auto key = Trim(line.substr(0, equals));
+                if (Lower(key) == newKey)
+                    return false;
+                if (Lower(key) == oldKey) {
+                    if (offset != std::wstring::npos || Trim(line.substr(equals + 1)) != group)
+                        return false;
+                    offset = text.find(key, at);
+                    length = key.size();
+                }
+            }
+        }
+        at = end + 1;
+    }
+    if (offset == std::wstring::npos || ReadText(path) != text)
+        return false;
+    return AtomicConfig(path, text.replace(offset, length, newKey));
+}
 bool Settings::Save(const std::wstring &configPath) const {
     std::wstring text =
         L"; TrayGroups UTF-8. Right-click T -> Reload configuration after manual "

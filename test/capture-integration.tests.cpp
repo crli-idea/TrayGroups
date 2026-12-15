@@ -71,6 +71,47 @@ template<class Check> static void CheckRecoveryJournal(Check check){
     WriteText(recoveryPath,old);parsed.clear();check(ReadRecoveryFile(recoveryPath,parsed)&&parsed.size()==1&&parsed[0].runtime==record.runtime,L"legacy TSV ownership journals remain readable");
     DeleteFileW(recoveryPath.c_str());hidden.clear();recoveryPath=previous;
 }
+template<class Check> static void CheckRuleRefinement(Check check) {
+    auto originalPath = configPath;
+    configPath = baseDir + L"\\auto-keys.ini";
+    TrayItem first;
+    first.path = ExePath();
+    first.owner = mainWindow;
+    first.id = 7;
+    first.ownerClass = L"Primary";
+    first.addressKnown = true;
+    first.runtime = {GetCurrentProcessId(), ProcessStart(GetCurrentProcess()), mainWindow, first.id};
+    auto second = first;
+    second.id = second.runtime.id = 8;
+    second.ownerClass = L"Secondary";
+    auto third = first;
+    third.id = third.runtime.id = 9;
+    std::vector<TrayItem> previous{first};
+    auto shortKey = TrayIdentity::AssignmentKey(first, L"path-guid", previous);
+    settingsConfig.assignments[shortKey] = L"Tools";
+    settingsConfig.Save(configPath);
+    matcher.ResolveGroups(previous);
+    std::vector<TrayItem> current{second, first};
+    matcher.ResolveGroups(current);
+    RefineConflicts(previous, current);
+    check(current[0].group.empty() && current[1].group == L"Tools" &&
+              current[1].key == IconKey(first, L"path-class"),
+          L"adding a second icon refines the original path without grouping the newcomer");
+    previous = current;
+    current.push_back(third);
+    matcher.ResolveGroups(current);
+    RefineConflicts(previous, current);
+    matchState = {};
+    LoadSettings();
+    matcher.ResolveGroups(current);
+    check(settingsConfig.assignments.size() == 1 && current[0].group.empty() &&
+              current[1].group == L"Tools" && current[1].key == IconKey(first, L"path-class-id") &&
+              current[2].group.empty(),
+          L"same-class collision adds the number and survives reload without widening the rule");
+    settingsConfig.assignments.clear();
+    matchState = {};
+    configPath = originalPath;
+}
 int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,LPWSTR,int){
     baseDir=ExePath();baseDir.resize(baseDir.find_last_of(L'\\'));baseDir+=L"\\capture-integration";
     CaptureTimer::MakeDirectories(baseDir);configPath=baseDir+L"\\groups.ini";recoveryPath=baseDir+L"\\restore-icons.tsv";
@@ -80,6 +121,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,LPWSTR,int){
     WNDCLASSW wc={};wc.hInstance=instance;wc.lpfnWndProc=Receiver;wc.lpszClassName=L"Crli.Capture.IntegrationTest";RegisterClassW(&wc);
     mainWindow=CreateWindowW(wc.lpszClassName,L"",WS_POPUP,0,0,0,0,nullptr,nullptr,instance,nullptr);
     CheckTrayScanning(check,report);
+    CheckRuleRefinement(check);
     CheckRecoveryJournal(check);
     std::wstring originalConfig=configPath;configPath=baseDir+L"\\..\\..\\..\\defaults\\groups.ini";LoadSettings();
     check(!ReadText(configPath).empty()&&settingsConfig.assignments.empty()&&settingsConfig.pathAssignments.empty()&&settingsConfig.programAssignments.empty()&&settingsConfig.iconMatch==L"path-guid"&&settingsConfig.foldIcons,L"shipped INI loads portable defaults without personal grouping rules");configPath=originalConfig;
