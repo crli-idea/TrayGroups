@@ -409,10 +409,10 @@ static int UiSelfTest() {
     RECT listBounds = {};
     GetClientRect(listWindow, &listBounds);
     int columnWidth = 0;
-    for (int column = 0; column < 4; ++column)
+    for (int column = 0; column < 3; ++column)
         columnWidth += ListView_GetColumnWidth(listWindow, column);
-    check(Header_GetItemCount(ListView_GetHeader(listWindow)) == 4 && columnWidth <= listBounds.right,
-          L"program, icon, group and visibility fit without horizontal scrolling");
+    check(Header_GetItemCount(ListView_GetHeader(listWindow)) == 3 && columnWidth <= listBounds.right,
+          L"icon, group and visibility fit without horizontal scrolling");
     HDC fontDc=GetDC(groupEdit);HFONT settingsFont=(HFONT)SendMessageW(groupEdit,WM_GETFONT,0,0);HGDIOBJ oldFont=SelectObject(fontDc,settingsFont);
     wchar_t face[LF_FACESIZE]={};GetTextFaceW(fontDc,LF_FACESIZE,face);SelectObject(fontDc,oldFont);ReleaseDC(groupEdit,fontDc);
     report+=L"SettingsFont="+std::wstring(face)+L"\n";

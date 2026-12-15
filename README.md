@@ -4,6 +4,41 @@
 
 SSH 地址：`git@github.com:crli-idea/TrayGroups.git`
 
+1.9.0 分组页只显示图标、分组、状态，悬停可查看程序名和完整提示。T 面板底部的截图状态和三个按钮收在同一排。命令行、分组页和 T 面板共用同一套显示判断。缺少点击回调的图标不再自动折叠。
+
+## 命令行
+
+在程序所在目录打开 PowerShell。第一条命令只列出 T 面板里的图标，第二条也列出留在 Windows 托盘里的图标和原因。
+
+```powershell
+(.\TrayGroups.exe --panel | ConvertFrom-Json).icons | Format-Table name, group, process, id
+(.\TrayGroups.exe --list | ConvertFrom-Json).icons | Format-Table name, group, panel, reason
+```
+
+两条命令输出 JSON，`total` 是扫描总数，`panelCount` 是面板图标数。查询读取程序目录的配置与恢复记录，不打开窗口、不改变托盘、不写配置。读取恢复记录失败时退出码为 2。查询是独立进程，不继承常驻进程的临时身份和候选记录。核对 GUID 候选时请先收起任务栏向上箭头。`reason` 的取值见下方调试日志说明。
+
+## 测试样例
+
+从仓库根目录运行 `.\test\cli.ps1`。需要 MinGW g++，不需要退出常驻程序或打开桌面窗口。该脚本编译独立的命令行测试程序，用 [样例配置](test/fixtures/panel.ini) 和 [模拟托盘数据](test/tray-cli.tests.cpp) 复现图标状态变化。失败会列出具体场景并返回非零退出码。
+
+| 样例 | 应有结果 |
+|---|---|
+| 18 个图标，先收起再展开向上箭头 | 同样的 14 个图标进入 T，按工具、系统、常用排列 |
+| 重排工具栏，重复显示同一项，应用自行恢复图标 | 分组跟随身份，Windows 仍显示的图标不在 T 重复出现 |
+| 同路径冲突、取消分组、回调失效 | 不扩大规则，不把无法操作的图标藏起来 |
+| 窗口复用、进程重启、回调改变 | 旧点击不能转给新图标 |
+| 普通和 v4 托盘协议 | 单击、双击、右键消息顺序正确，保留副屏负坐标 |
+
+可在测试后直接查看样例输出。
+
+```powershell
+(.\test\build\cli\tray-cli.tests.exe .\test\fixtures\panel.ini --list | ConvertFrom-Json).icons | Format-Table
+```
+
+运行 `.\build.ps1` 后，`.\test\cli.ps1 -Executable .\test\build\TrayGroups.exe` 还会验证发布程序的两个命令，检查它们能返回有效 JSON，且不修改隔离目录中的配置。`.\test\run-all.ps1` 包含上述测试和真实 Explorer、窗口、截图、壁纸、恢复测试。后续修复先添加能重现故障的样例，再改生产代码。分组、身份和点击判断优先放在命令行测试，控件、焦点、缩放和系统集成保留桌面测试。
+
+## 版本记录
+
 1.8.2 修复从 Windows 向上箭头内点击 T 时面板候选消失的问题。展开箭头后系统可能暂时查不到已隐藏的 GUID。程序只在同一图标、同一规则且回调仍有效时沿用上次候选，退出后清空。
 
 1.8.1 修复单击 T 时漏掉已分组、但在程序启动前就已隐藏的图标。分组页优先列出已分组应用，保留程序、图标名称、分组和状态四列。T 面板按实际内容调整高度，名称限制在一行，悬停可看完整提示。
@@ -167,6 +202,8 @@ Top=100
 | `src/app/` | 主窗口消息调度、启动退出、版本号；`AppLifecycle.h` 集中管理运行/退出/销毁状态 |
 | `src/config/TrayConfig.h` / `.cpp` | 独立配置对象及 INI 读写，窗口位置和暂停开关采用局部合并 |
 | `src/tray/TrayIdentity.h` / `.cpp` | 独立身份与分组匹配模块，显式接收配置和本次运行的确认状态 |
+| `src/tray/TrayPanel.h` / `.cpp` | 托盘去重、显示候选、分组排序、折叠条件和点击回调判断 |
+| `src/app/TrayCli.h` | 只读命令行输出，复用面板数据 |
 | `src/tray/TrayGuid.h` / `.cpp` | 独立 COM 快照与真实 GUID/普通注册地址核验，无图标专用表 |
 | `src/tray/TrayTypes.h` | 图标信息、进程生命周期和恢复记录的数据类型 |
 | `src/tray/TrayDiagnostics.h` / `.cpp` | 图标详情文本、失效规则诊断及重新绑定校验 |
@@ -234,9 +271,9 @@ Windows 保存实际桌面背景。你自行浏览选择的图片保留原路径
 
 运行 `build.ps1` 构建 TrayGroups 单一程序。截图源码在 `src/capture/`，截图测试在 `test/capture/`，所有新编译产物写入 `test/build/`。运行 `test/run-all.ps1` 执行全部测试。
 
-运行 `.\package.ps1 -Version v1.8.2` 生成 `.\TrayGroups-v1.8.2-windows-x64.zip`。便携包包含 `TrayGroups.exe`、干净的默认 `groups.ini`、`wallpapers.ini`、README 和两张 `resources/` 壁纸。INI 模板位于 `defaults/`，不包含个人分组或恢复记录。`config.json` 首次启动时生成。升级时保留自己已有的配置和恢复文件。打包脚本检查文件是否齐全，并校验版本标签与 EXE 版本一致。
+运行 `.\package.ps1 -Version v1.9.0` 生成 `.\TrayGroups-v1.9.0-windows-x64.zip`。便携包包含 `TrayGroups.exe`、干净的默认 `groups.ini`、`wallpapers.ini`、README 和两张 `resources/` 壁纸。INI 模板位于 `defaults/`，不包含个人分组或恢复记录。`config.json` 首次启动时生成。升级时保留自己已有的配置和恢复文件。打包脚本检查文件是否齐全，并校验版本标签与 EXE 版本一致。
 
-每次推送到 `main` 都会通过 GitHub Actions 自动构建、测试并打包，在对应运行页面的 Artifacts 中提供 Windows 便携包；也支持在 Actions 页面手动运行。推送 `v*` 标签时会额外自动创建 Release 并上传便携包。Release 需要仓库允许 Actions 的 `GITHUB_TOKEN` 写入内容。
+提交到 `main` 的 PR、推送到 `main` 和推送 `v*` 标签都会通过 GitHub Actions 先构建和测试，通过后才打包。在对应运行页面的 Artifacts 中可下载 Windows 便携包。推送 `v*` 标签时会额外自动创建 Release 并上传便携包。Release 需要仓库允许 Actions 的 `GITHUB_TOKEN` 写入内容。
 
 发布约定：每次完成 bug 修复或新增功能，都必须递增版本号、验证后提交，并为该提交创建及推送 `v版本号` 标签，触发自动构建和 Release。bug 修复递增补丁版本（例如 `v1.1.2`），新增功能递增次版本（例如 `v1.7.2`）；修改 `src/app/AppVersion.h` 中的数字与文本版本即可同步 EXE 资源、启动日志和托盘提示。标签发布后不覆盖或复用，后续修复使用新版本。仅推送 `main` 不算完成上述发布流程。
 
@@ -244,7 +281,7 @@ Windows 保存实际桌面背景。你自行浏览选择的图片保留原路径
 
 本机发布版构建并验证通过后，更新 `C:\Small Soft\Tiny\TrayGroups\`。先用旧版 `TrayGroups.exe --stop` 正常退出，等待托盘图标恢复及主进程、恢复看护进程退出，再用 `test\build\TrayGroups.exe` 替换安装目录里的 EXE，最后运行安装目录里的 `TrayGroups.exe --background` 并确认新版本已启动。沿用安装目录中的 `groups.ini`、`config.json`、`wallpapers.ini`、恢复记录、截图及壁纸资源，发布 ZIP 里的默认配置仅供首次安装。更新前后核对三个配置文件的哈希。
 
-以本次版本为例，提交后执行 `git tag -a v1.8.2 -m "TrayGroups v1.8.2"`，再执行 `git push origin main v1.8.2`，最后确认 Actions 成功且 Release 的便携包可下载。
+以本次版本为例，提交后执行 `git tag -a v1.9.0 -m "TrayGroups v1.9.0"`，再执行 `git push origin main v1.9.0`，最后确认 Actions 成功且 Release 的便携包可下载。
 
 ## 本地调试日志
 

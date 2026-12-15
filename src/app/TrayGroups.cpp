@@ -22,7 +22,9 @@
 #include "../config/TrayConfig.h"
 #include "../tray/TrayIdentity.h"
 #include "../tray/TrayGuid.h"
+#include "../tray/TrayPanel.h"
 #include "AppLifecycle.h"
+#include "TrayCli.h"
 using namespace TraySupport;
 using TrayConfig::LabelSize;
 using TrayIdentity::GuidKey;
@@ -32,6 +34,8 @@ using TrayIdentity::RulePath;
 using TrayIdentity::RuntimeAlive;
 using TrayIdentity::SameRuntime;
 using TrayIdentity::StableClass;
+using TrayPanel::CallbackSequence;
+using TrayPanel::FriendlyIconName;
 #include "../common/DebugLog.h"
 #include "AppVersion.h"
 #include "../ui/TraySettingsIds.h"
@@ -241,7 +245,15 @@ static bool CommandMatches(const TrayItem &item) {
     return ok;
 }
 
-#include "../ui/PanelIcons.h"
+static TrayPanel::Probe ExplorerProbe() {
+    return {IsWindowVisible(FindWindowW(L"NotifyIconOverflowWindow", nullptr)) != FALSE,
+            [](HWND owner, UINT id, const GUID &guid) {
+                NOTIFYICONIDENTIFIER address = {sizeof(address), owner, id, guid};
+                RECT rect = {};
+                return Shell_NotifyIconGetRect(&address, &rect);
+            },
+            CommandMatches};
+}
 
 static void RestoreUnassigned() {
     if (!ImportRecovery())
@@ -283,8 +295,7 @@ static void FoldAssigned() {
     const auto previous = hidden;
     for (size_t n = 0; n < items.size(); n++) {
         auto &item = items[n];
-        if (item.group.empty() || item.pending || !item.addressKnown ||
-            (item.state & TBSTATE_HIDDEN) || !CommandMatches(item))
+        if (!TrayPanel::CanFold(item) || !CommandMatches(item))
             continue;
         // Applications can reveal their icon again after a click or state update.
         // Reapply the fold even when this runtime already has a recovery record.
@@ -508,37 +519,12 @@ static void Refresh(bool restore = false, bool includeImages = false) {
     auto current = ReadTray(includeImages);
     RefineConflicts(items, current);
     // 展开向上箭头时，Explorer 可能暂时查不到已隐藏的 GUID。保留上次同一图标的候选。
-    for (const auto &[index, key] : PanelHints(current, settingsConfig, items))
-        current[index].panelHint = key;
+    TrayPanel::ResolveHints(current, settingsConfig, items, ExplorerProbe());
     items = std::move(current);
     SyncNotifications();
     RestoreUnassigned();
     FoldAssigned();
     refreshing = false;
-}
-static std::vector<std::pair<WPARAM, LPARAM>> CallbackSequence(UINT id, UINT version, int action,
-                                                               POINT pos) {
-    std::vector<std::pair<WPARAM, LPARAM>> result;
-    auto add = [&](UINT event) {
-        if (version >= 4)
-            result.push_back({MAKEWPARAM((short)pos.x, (short)pos.y), MAKELPARAM(event, (WORD)id)});
-        else
-            result.push_back({id, event});
-    };
-    add(WM_MOUSEMOVE);
-    if (action == 2) {
-        add(WM_RBUTTONDOWN);
-        add(version >= 4 ? WM_CONTEXTMENU : WM_RBUTTONUP);
-    } else if (action == 1) {
-        add(WM_LBUTTONDOWN);
-        add(version >= 4 ? NIN_SELECT : WM_LBUTTONUP);
-        add(WM_LBUTTONDBLCLK);
-        add(version >= 4 ? NIN_SELECT : WM_LBUTTONUP);
-    } else {
-        add(WM_LBUTTONDOWN);
-        add(version >= 4 ? NIN_SELECT : WM_LBUTTONUP);
-    }
-    return result;
 }
 static bool Dispatch(const TrayItem &item, int action, POINT pos) {
     if (!IsWindow(item.owner)) {
@@ -570,10 +556,9 @@ static bool Forward(const TrayItem &identity, int action, POINT pos) {
     // 点击前重找同一生命周期的原图标，沿用它最新的回调和协议版本。
     // Resolve latest callback/version after an application changes its icon.
     auto current = ReadTray(false);
-    auto match = std::find_if(current.begin(), current.end(),
-                              [&](const TrayItem &t) { return SameRuntime(t, identity); });
+    auto match = TrayPanel::ClickTarget(identity, current);
     bool ok = false;
-    if (match != current.end() && match->callback && CommandMatches(*match))
+    if (match && CommandMatches(*match))
         ok = Dispatch(*match, action, pos);
     else
         LogError(L"原图标已退出或回调已变化，请刷新");
@@ -960,7 +945,8 @@ static LRESULT CALLBACK MainProc(HWND h, UINT msg, WPARAM w, LPARAM l) {
     if (msg == CaptureTimer::CompletionMessage()) {
         CaptureTimer::OnCompletion(w != 0);
         if (popupWindow)
-            SetDlgItemTextW(popupWindow, CaptureStatusControl, CaptureTimer::StatusText().c_str());
+            SetDlgItemTextW(popupWindow, CaptureStatusControl,
+                            CaptureTimer::StatusText(true).c_str());
         if (lifecycle.IsStopping())
             PostMessageW(h, StopApp, 0, 0);
         return 0;
@@ -979,6 +965,18 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, LPWSTR cmd, int) {
     if (args.find(L"--recovery-watch ") == 0)
         return RunRecoveryWatch(args.substr(17));
     HWND existing = FindWindowW(AppClass, nullptr);
+    if (args == L"--list" || args == L"--panel") {
+        // 独立只读快照：不调用 Refresh，避免注册 T、折叠、恢复或写入配置。
+        settingsConfig.Load(configPath);
+        if (!ReadRecoveryFile(recoveryPath, hidden)) {
+            TrayCli::Output("Cannot read restore-icons.ini\r\n", STD_ERROR_HANDLE);
+            return 2;
+        }
+        auto snapshot = TrayPanel::UniqueIcons(ReadTrayLocations(), existing);
+        matcher.ResolveGroups(snapshot);
+        TrayPanel::ResolveHints(snapshot, settingsConfig, {}, ExplorerProbe());
+        return TrayCli::Output(TrayCli::Report(snapshot, settingsConfig, args == L"--panel"));
+    }
     if (args == L"--stop") {
         if (existing)
             PostMessageW(existing, StopApp, 0, 0);

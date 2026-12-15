@@ -27,7 +27,7 @@ void OnSessionChange(WPARAM event);
 void OnCompletion(bool success);
 // 先阻止新任务，再等待 IsBusy() 为 false，最后才可 Shutdown；不会强杀正在写图的线程。
 void PrepareStop();
-std::wstring StatusText();
+std::wstring StatusText(bool compact = false);
 // 菜单仅添加在宿主的 T 图标下，不注册额外截图托盘图标。
 void AddMenu(HMENU parent);
 bool HandleMenu(UINT command);

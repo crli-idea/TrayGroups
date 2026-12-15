@@ -43,31 +43,38 @@ static void SelectComboText(HWND combo) {
         SetWindowTextW(combo, text);
     }
 }
-static const wchar_t *VisibilityLabel(const TrayItem &item) {
-    if (item.pending)
+static const wchar_t *VisibilityLabel(const TrayItem &item, TrayPanel::Status status) {
+    using TrayPanel::Status;
+    switch (status) {
+    case Status::Registered:
+        return L"已折叠";
+    case Status::Callback:
+        return L"仅在面板";
+    case Status::Candidate:
+        return L"面板候选";
+    case Status::Pending:
         return L"待确认";
-    if (PopupEligible(item)) {
-        if (item.addressKnown)
-            return L"已折叠";
-        return item.key.find(L"path-guid|") == 0 ? L"面板候选" : L"仅在面板";
+    case Status::NoCallback:
+        return L"无可用回调";
+    case Status::NoRule:
+        return item.state & TBSTATE_HIDDEN ? L"系统已隐藏" : L"未分组";
+    case Status::Visible:
+        if (!settingsDraft.foldIcons)
+            return L"已暂停";
+        return item.addressKnown ? L"仍在托盘" : L"待核验";
     }
-    if (item.state & TBSTATE_HIDDEN)
-        return item.group.empty() ? L"系统已隐藏" : L"无可用回调";
-    if (item.group.empty())
-        return L"未分组";
-    if (!settingsDraft.foldIcons)
-        return L"已暂停";
-    return item.addressKnown ? L"仍在托盘" : L"待核验";
+    return L"";
 }
 static void ShowAssignments() {
     size_t folded = 0, pending = 0;
     for (size_t n = 0; n < settingsItems.size(); ++n) {
         const auto &icon = settingsItems[n];
-        folded += PopupEligible(icon);
+        auto row = TrayPanel::Decide(icon, settingsDraft);
+        folded += row.Shown();
         pending += icon.pending;
-        ListView_SetItemText(listWindow, n, 2,
-                             (LPWSTR)(icon.group.empty() ? L"—" : icon.group.c_str()));
-        ListView_SetItemText(listWindow, n, 3, (LPWSTR)VisibilityLabel(icon));
+        ListView_SetItemText(listWindow, n, 1,
+                             (LPWSTR)(row.group.empty() ? L"—" : row.group.c_str()));
+        ListView_SetItemText(listWindow, n, 2, (LPWSTR)VisibilityLabel(icon, row.status));
     }
     auto summary = Number(settingsItems.size()) + L" 个图标   ·   T 面板 " + Number(folded);
     if (pending)
@@ -79,14 +86,11 @@ static void FillSettings() {
     SendMessageW(listWindow, WM_SETREDRAW, FALSE, 0);
     ListView_DeleteAllItems(listWindow);
     FreeItems(settingsItems);
-    settingsItems = ReadTray();
-    settingsMatcher.ResolveGroups(settingsItems);
-    AddDisplayHints(settingsItems, settingsDraft);
-    std::stable_sort(settingsItems.begin(), settingsItems.end(), [](const auto &a, const auto &b) {
-        if (a.group.empty() != b.group.empty())
-            return !a.group.empty();
-        return a.group < b.group;
-    });
+    auto scan = ReadTray();
+    settingsMatcher.ResolveGroups(scan);
+    TrayPanel::ResolveHints(scan, settingsDraft, items, ExplorerProbe());
+    for (size_t index : TrayPanel::DisplayOrder(TrayPanel::Build(scan, settingsDraft)))
+        settingsItems.push_back(std::move(scan[index]));
     if (settingsImages) {
         ListView_SetImageList(listWindow, nullptr, LVSIL_SMALL);
         ImageList_Destroy(settingsImages);
@@ -105,10 +109,9 @@ static void FillSettings() {
         row.mask = LVIF_TEXT | LVIF_IMAGE;
         row.iItem = (int)n;
         row.iImage = image;
-        row.pszText = i.process.data();
+        auto label = FriendlyIconName(i);
+        row.pszText = label.data();
         ListView_InsertItem(listWindow, &row);
-        auto label = i.tip.empty() ? L"—" : ItemLabel(i);
-        ListView_SetItemText(listWindow, n, 1, label.data());
     }
     ShowAssignments();
     SendMessageW(listWindow, WM_SETREDRAW, TRUE, 0);
@@ -205,7 +208,7 @@ static bool ApplyGroupEdit() {
         }
     }
     settingsMatcher.ResolveGroups(settingsItems);
-    AddDisplayHints(settingsItems, settingsDraft);
+    TrayPanel::ResolveHints(settingsItems, settingsDraft, items, ExplorerProbe());
     ShowAssignments();
     groupEditing = false;
     return true;
@@ -332,14 +335,15 @@ static INT_PTR SettingsCommands(HWND h, UINT msg, WPARAM w, LPARAM l) {
             int row = ListView_GetNextItem(listWindow, -1, LVNI_SELECTED);
             if (row >= 0 && row < (int)settingsItems.size()) {
                 auto live = ReadTray(false);
-                AddDisplayHints(live, settingsConfig);
+                TrayPanel::ResolveHints(live, settingsConfig, items, ExplorerProbe());
                 auto current = std::find_if(live.begin(), live.end(), [&](const TrayItem &i) {
                     return SameRuntime(i, settingsItems[row]);
                 });
-                if (current != live.end())
+                if (current != live.end()) {
+                    TrayPanel::ApplyHint(*current, settingsConfig);
                     TrayInspector::ShowIcon(h, *current, settingsConfig.iconMatch,
                                             settingsConfig.foldIcons);
-                else
+                } else
                     MessageBoxW(h, L"图标已退出或重建，请重新打开设置刷新列表。", L"图标详情",
                                 MB_ICONINFORMATION);
             } else
@@ -384,6 +388,15 @@ static INT_PTR SettingsCommands(HWND h, UINT msg, WPARAM w, LPARAM l) {
     }
     if (msg == WM_NOTIFY) {
         NMHDR *n = (NMHDR *)l;
+        if (n->hwndFrom == listWindow && n->code == LVN_GETINFOTIPW) {
+            auto *tip = (NMLVGETINFOTIPW *)l;
+            if (tip->iItem >= 0 && tip->iItem < (int)settingsItems.size()) {
+                const auto &icon = settingsItems[tip->iItem];
+                auto text = icon.tip.empty() ? icon.process : icon.process + L"\r\n" + icon.tip;
+                wcsncpy_s(tip->pszText, tip->cchTextMax, text.c_str(), _TRUNCATE);
+            }
+            return TRUE;
+        }
         if (n->hwndFrom == listWindow && n->code == LVN_ITEMCHANGED && !fillingSettings &&
             !groupEditing) {
             auto change = (NMLISTVIEW *)l;
@@ -392,7 +405,9 @@ static INT_PTR SettingsCommands(HWND h, UINT msg, WPARAM w, LPARAM l) {
                 (change->uNewState & LVIS_SELECTED)) {
                 int row = change->iItem;
                 if (row >= 0 && row < (int)settingsItems.size())
-                    SetWindowTextW(groupEdit, settingsItems[row].group.c_str());
+                    SetWindowTextW(
+                        groupEdit,
+                        TrayPanel::Decide(settingsItems[row], settingsDraft).group.c_str());
             }
         }
         return n->hwndFrom == listWindow;
@@ -594,12 +609,12 @@ static void ShowSettings(int page) {
     UiStyle::Attach(settingsWindow);
     for (auto current : settingsPages)
         UiStyle::Attach(current);
-    const wchar_t *titles[] = {L"程序", L"图标名称", L"分组", L"状态"};
+    const wchar_t *titles[] = {L"图标", L"分组", L"状态"};
     RECT listRect;
     GetClientRect(listWindow, &listRect);
     int available =
         listRect.right - GetSystemMetricsForDpi(SM_CXVSCROLL, GetDpiForWindow(listWindow)) - 2;
-    int widths[] = {31, 35, 17, 17};
+    int widths[] = {55, 25, 20};
     for (int i = 0; i < (int)ARRAYSIZE(titles); i++) {
         LVCOLUMNW col = {};
         col.mask = LVCF_TEXT | LVCF_WIDTH;

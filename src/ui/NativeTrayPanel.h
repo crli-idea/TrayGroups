@@ -10,18 +10,6 @@ static const UINT CaptureStatusControl = IDC_UI_SUBTITLE, PopupStatusTimer = 220
 static int PanelPx(int value) {
     return MulDiv(value, popupWindow ? GetDpiForWindow(popupWindow) : 96, 96);
 }
-static std::wstring ItemLabel(const TrayItem &item) {
-    return item.tip.empty() ? item.process : item.tip.substr(0, item.tip.find_first_of(L"\r\n"));
-}
-static std::wstring WithoutExtension(std::wstring label) {
-    if (label.size() > 4 && Lower(label.substr(label.size() - 4)) == L".exe")
-        label.resize(label.size() - 4);
-    return label;
-}
-static std::wstring FriendlyIconName(const TrayItem &item) {
-    auto label = WithoutExtension(ItemLabel(item));
-    return label.empty() ? L"程序图标" : label;
-}
 static std::wstring PanelCaption(const TrayItem &item, int cellWidth, bool unique) {
     auto label = FriendlyIconName(item);
     auto fits = [&](const std::wstring &text) {
@@ -36,7 +24,7 @@ static std::wstring PanelCaption(const TrayItem &item, int cellWidth, bool uniqu
     if (fits(label))
         return label;
     if (unique && !item.process.empty()) {
-        auto name = WithoutExtension(item.process);
+        auto name = TrayPanel::ProcessName(item);
         if (name.size() >= 4 && fits(name))
             return name;
     }
@@ -214,7 +202,7 @@ static LRESULT CALLBACK PopupProc(HWND window, UINT message, WPARAM w, LPARAM l)
             pendingClick = -1;
             PerformTile(tile, 0);
         } else if (w == PopupStatusTimer)
-            SetDlgItemTextW(window, CaptureStatusControl, CaptureTimer::StatusText().c_str());
+            SetDlgItemTextW(window, CaptureStatusControl, CaptureTimer::StatusText(true).c_str());
         return 0;
     }
     if (message == WM_COMMAND) {
@@ -254,46 +242,23 @@ static void OpenTrayPanel() {
     ClosePopup();
     popupOptions = settingsConfig.panel;
     popupGroups.clear();
-    auto names = GroupNames();
-    for (const auto &name : popupOptions.groupOrder)
-        if (!name.empty() && names.erase(name))
-            popupGroups.push_back(name);
-    for (const auto &name : names)
-        if (!name.empty())
-            popupGroups.push_back(name);
-    std::map<std::wstring, std::vector<TrayItem>> byGroup;
-    int iconCount = 0;
+    auto model = TrayPanel::Build(items, settingsConfig);
+    for (const auto &group : model.groups)
+        popupGroups.push_back(group.name);
     std::map<std::wstring, int> perPath;
     std::wstring trace;
     for (size_t n = 0; n < items.size(); ++n) {
         auto &item = items[n];
         ++perPath[item.path];
-        // 先移走 HICON，复制元数据时就无需再次 CopyIcon。
-        auto image = std::move(item.image);
-        bool hint = !item.panelHint.empty() && settingsConfig.assignments.count(item.panelHint);
-        bool show = PopupEligible(item) || hint;
+        const auto &row = model.rows[n];
+        if (!row.Shown())
+            item.image.Reset();
         if (DebugLog::enabled &&
-            (show || item.pending || !item.group.empty() || (item.state & TBSTATE_HIDDEN))) {
-            trace += L"\r\n  " + item.process + L" id=" + Number(item.id) + L" " +
-                     (hint           ? L"show=guid-candidate"
-                      : show         ? (item.addressKnown ? L"show=registered" : L"show=callback")
-                      : item.pending ? L"skip=pending"
-                      : item.group.empty()            ? L"skip=no-rule"
-                      : (item.state & TBSTATE_HIDDEN) ? L"skip=no-callback"
-                                                      : L"skip=visible");
+            (row.Shown() || item.pending || !item.group.empty() || (item.state & TBSTATE_HIDDEN))) {
+            trace += L"\r\n  " + item.process + L" id=" + Number(item.id) +
+                     (row.Shown() ? L" show=" : L" skip=") + TrayPanel::Reason(row.status);
         }
-        if (!show)
-            continue;
-        auto &group = byGroup[hint ? settingsConfig.assignments.at(item.panelHint) : item.group];
-        group.push_back(item);
-        if (hint)
-            ApplyPanelHint(group.back(), item.panelHint, settingsConfig);
-        group.back().image = std::move(image);
-        ++iconCount;
     }
-    popupGroups.erase(std::remove_if(popupGroups.begin(), popupGroups.end(),
-                                     [&](const auto &name) { return !byGroup.count(name); }),
-                      popupGroups.end());
     RECT work = CursorWorkArea();
     popupWindow =
         CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_TOPMOST, PopupClass, L"托盘分组",
@@ -305,12 +270,10 @@ static void OpenTrayPanel() {
     }
     UiStyle::Attach(popupWindow);
     int width = std::min(PanelPx(popupOptions.width), (int)(work.right - work.left - PanelPx(12)));
-    int gap = PanelPx(12), footer = popupOptions.showCapture ? PanelPx(88) : gap;
+    int gap = PanelPx(12), footer = popupOptions.showCapture ? PanelPx(54) : gap;
     int rows = 0;
-    for (const auto &group : popupGroups) {
-        int count = (int)byGroup[group].size();
-        rows += std::max(1, (count + popupOptions.columns - 1) / popupOptions.columns);
-    }
+    for (const auto &group : model.groups)
+        rows += ((int)group.indices.size() + popupOptions.columns - 1) / popupOptions.columns;
     int rowHeight = PanelPx(popupOptions.iconSize + (popupOptions.showNames ? 36 : 25));
     int desired = rows * rowHeight + (int)popupGroups.size() * PanelPx(42);
     int height = std::min(std::max(PanelPx(130), desired) + footer + gap,
@@ -340,7 +303,7 @@ static void OpenTrayPanel() {
     UiStyle::StyleChildren(popupWindow);
     int size = PanelPx(popupOptions.iconSize);
     UiStyle::IconPainter painter(size, size);
-    popupImages = ImageList_Create(size, size, ILC_COLOR24, iconCount, 4);
+    popupImages = ImageList_Create(size, size, ILC_COLOR24, (int)model.count, 4);
     ListView_SetImageList(popupList, popupImages, LVSIL_NORMAL);
     int maxHeight = work.bottom - work.top - PanelPx(12);
     // 系统组视图会在首尾留边，同时为滚动条留位，避免最后一列被挤到下一行。
@@ -348,7 +311,7 @@ static void OpenTrayPanel() {
     int cellWidth = (width - gap * 2 - scroll - PanelPx(4)) / popupOptions.columns;
     ListView_SetIconSpacing(popupList, cellWidth, rowHeight);
     ListView_EnableGroupView(popupList, TRUE);
-    popupIcons.reserve(iconCount);
+    popupIcons.reserve(model.count);
     for (size_t n = 0; n < popupGroups.size(); ++n) {
         LVGROUP group = {};
         group.cbSize = sizeof(group);
@@ -356,7 +319,8 @@ static void OpenTrayPanel() {
         group.iGroupId = (int)n;
         group.pszHeader = (LPWSTR)popupGroups[n].c_str();
         ListView_InsertGroup(popupList, -1, &group);
-        for (auto &icon : byGroup[popupGroups[n]]) {
+        for (size_t source : model.groups[n].indices) {
+            auto &icon = items[source];
             auto label = popupOptions.showNames
                              ? PanelCaption(icon, cellWidth, perPath[icon.path] == 1)
                              : L"";
@@ -370,8 +334,11 @@ static void OpenTrayPanel() {
             item.iGroupId = group.iGroupId;
             // 图像列表已复制像素，立即释放扫描得到的 HICON。
             icon.image.Reset();
-            if (ListView_InsertItem(popupList, &item) >= 0)
-                popupIcons.push_back(std::move(icon));
+            if (ListView_InsertItem(popupList, &item) >= 0) {
+                popupIcons.push_back(icon);
+                if (model.rows[source].status == TrayPanel::Status::Candidate)
+                    TrayPanel::ApplyHint(popupIcons.back(), settingsConfig);
+            }
         }
     }
     // 使用系统实际排版尺寸收紧面板，不用手工估算字体和组标题高度。
@@ -404,15 +371,13 @@ static void OpenTrayPanel() {
     if (region && !SetWindowRgn(popupWindow, region, FALSE))
         DeleteObject(region);
     if (popupOptions.showCapture) {
-        int top = height - footer + gap;
-        CreateWindowExW(0, L"STATIC", nullptr, WS_CHILD | WS_VISIBLE | SS_ETCHEDHORZ, gap,
-                        top - gap, width - gap * 2, 1, popupWindow, nullptr,
-                        GetModuleHandleW(nullptr), nullptr);
-        CreateWindowExW(0, L"STATIC", CaptureTimer::StatusText().c_str(),
-                        WS_CHILD | WS_VISIBLE | SS_ENDELLIPSIS, gap, top, width - gap * 2,
-                        PanelPx(19), popupWindow, (HMENU)(INT_PTR)CaptureStatusControl,
-                        GetModuleHandleW(nullptr), nullptr);
-        int buttonWidth = (width - gap * 4) / 3;
+        int top = height - footer + PanelPx(8), space = PanelPx(6);
+        int buttonWidth = std::min(PanelPx(76), (width - gap * 2 - PanelPx(102)) / 3 - space);
+        int firstButton = width - gap - 3 * buttonWidth - 2 * space;
+        CreateWindowExW(0, L"STATIC", CaptureTimer::StatusText(true).c_str(),
+                        WS_CHILD | WS_VISIBLE | SS_LEFT | SS_NOPREFIX, gap, top,
+                        firstButton - gap - space, PanelPx(38), popupWindow,
+                        (HMENU)(INT_PTR)CaptureStatusControl, GetModuleHandleW(nullptr), nullptr);
         const wchar_t *labels[] = {L"立即截图", L"截图设置", L"恢复全部"};
         const UINT commands[] = {CaptureTimer::CaptureNowCommand, CaptureTimer::SettingsCommand,
                                  IDC_RESTORE_ALL};
@@ -420,7 +385,7 @@ static void OpenTrayPanel() {
             HWND button = CreateWindowExW(
                 0, L"BUTTON", labels[n],
                 WS_CHILD | WS_VISIBLE | WS_TABSTOP | (n == 0 ? BS_DEFPUSHBUTTON : BS_PUSHBUTTON),
-                gap + n * (buttonWidth + gap), top + PanelPx(30), buttonWidth, PanelPx(33),
+                firstButton + n * (buttonWidth + space), top + PanelPx(1), buttonWidth, PanelPx(32),
                 popupWindow, (HMENU)(INT_PTR)commands[n], GetModuleHandleW(nullptr), nullptr);
             SetWindowSubclass(button, PanelControlProc, 1, 0);
         }

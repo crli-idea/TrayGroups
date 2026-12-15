@@ -120,19 +120,7 @@ static std::vector<TrayItem> ReadTrayLocations(bool includeImages = false) {
     return result;
 }
 static std::vector<TrayItem> ReadTray(bool includeImages = true) {
-    auto locations = ReadTrayLocations(includeImages);
-    std::vector<TrayItem> result;
-    for (auto &item : locations) {
-        auto match = std::find_if(result.begin(), result.end(), [&](const TrayItem &existing) {
-            return existing.owner == item.owner && existing.id == item.id;
-        });
-        if (match == result.end()) {
-            result.push_back(std::move(item));
-        } else if ((match->state & TBSTATE_HIDDEN) && !(item.state & TBSTATE_HIDDEN)) {
-            *match = std::move(item);
-        }
-    }
-    FreeItems(locations);
+    auto result = TrayPanel::UniqueIcons(ReadTrayLocations(includeImages));
     matcher.ResolveGroups(result);
     return result;
 }

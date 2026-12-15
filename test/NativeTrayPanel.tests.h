@@ -69,15 +69,6 @@ static bool PreHiddenPanelRegression(std::wstring &report) {
               !popupIcons[0].usesGuid && popupIcons[0].key == guidKey && !OwnsHidden(guidIcon) &&
               find().group.empty(),
           L"single GUID candidate is display-only and never changes matching or recovery");
-    auto restarted = guidIcon;
-    ++restarted.runtime.started;
-    check(
-        CanReusePanelHint(guidIcon, guidKey, items, E_FAIL, true) &&
-            !CanReusePanelHint(guidIcon, guidKey, items, E_FAIL, false) &&
-            !CanReusePanelHint(guidIcon, guidKey, items, S_OK, true) &&
-            !CanReusePanelHint(guidIcon, guidKey + L"x", items, E_FAIL, true) &&
-            !CanReusePanelHint(restarted, guidKey, items, E_FAIL, true),
-        L"only the same registration can retain a GUID hint during an open overflow query failure");
     ClosePopup();
     auto second = icon;
     second.uID++;
@@ -148,15 +139,12 @@ static bool NativePanelRegression(std::wstring &report) {
     eligible.state = TBSTATE_HIDDEN;
     eligible.addressKnown = true;
     eligible.group = L"效率工具";
-    auto pending = eligible;
-    pending.pending = true;
+    eligible.owner = mainWindow;
+    eligible.runtime = {GetCurrentProcessId(), ProcessStart(GetCurrentProcess()), mainWindow, 0};
+    eligible.path = ExePath();
+    eligible.callback = ActCallback;
     auto ungrouped = eligible;
     ungrouped.group.clear();
-    auto visible = eligible;
-    visible.state = 0;
-    check(PopupEligible(eligible) && !PopupEligible(pending) && !PopupEligible(ungrouped) &&
-              !PopupEligible(visible),
-          L"native panel only includes confirmed hidden grouped icons");
     const wchar_t *groups[] = {L"效率工具", L"影音娱乐", L"连接服务"};
     for (int n = 0; n < 12; ++n) {
         auto item = eligible;
@@ -247,6 +235,21 @@ static bool NativePanelRegression(std::wstring &report) {
                  0);
     check(!popupWindow && !popupList && !popupImages && popupIcons.empty(),
           L"Escape from footer releases the panel, image list and snapshots");
+    settingsConfig.panel.width = 340;
+    OpenTrayPanel();
+    RECT previousControl = {}, bounds = {};
+    GetWindowRect(popupWindow, &bounds);
+    bool fits = GetWindowRect(GetDlgItem(popupWindow, CaptureStatusControl), &previousControl);
+    for (int id : {int(CaptureTimer::CaptureNowCommand), int(CaptureTimer::SettingsCommand),
+                   IDC_RESTORE_ALL}) {
+        RECT control = {};
+        fits &= GetWindowRect(GetDlgItem(popupWindow, id), &control) &&
+                control.left > previousControl.right && control.right < bounds.right &&
+                control.top < previousControl.bottom && control.bottom < bounds.bottom;
+        previousControl = control;
+    }
+    check(fits, L"status and all actions fit on one row at minimum panel width");
+    ClosePopup();
     settingsConfig.panel.showCapture = false;
     OpenTrayPanel();
     check(!GetDlgItem(popupWindow, CaptureTimer::CaptureNowCommand),

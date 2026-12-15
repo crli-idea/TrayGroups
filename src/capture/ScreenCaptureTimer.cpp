@@ -1072,7 +1072,7 @@ void OnCompletion(bool success) {
 void PrepareStop() {
     stopRequested = true;
 }
-std::wstring StatusText() {
+std::wstring StatusText(bool compact) {
     if (!initialized)
         return L"定时截图尚未初始化";
     SYSTEMTIME t = FromTicks(nextTime);
@@ -1082,6 +1082,9 @@ std::wstring StatusText() {
                          : paused ? L"定时截图已暂停"
                          : locked ? L"锁屏暂停截图"
                                   : L"下次截图 " + std::wstring(stamp);
+    if (compact)
+        return state + L"\r\n" + (completionStatus.find(L"失败") != std::wstring::npos
+                                     ? L"截图失败" : completionStatus);
     return state + L" · " + completionStatus;
 }
 void ShowCaptureSettings() {

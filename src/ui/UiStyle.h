@@ -235,10 +235,10 @@ inline LRESULT CALLBACK WindowProc(HWND window, UINT message, WPARAM w, LPARAM l
                 return CDRF_NOTIFYSUBITEMDRAW;
             case CDDS_ITEMPREPAINT | CDDS_SUBITEM: {
                 row.clrTextBk = draw.dwItemSpec % 2 ? Subtle : White;
-                row.clrText = row.iSubItem == 0 || row.iSubItem == 2 ? Ink : Muted;
-                if (row.iSubItem == 3) {
+                row.clrText = row.iSubItem == 2 ? Muted : Ink;
+                if (row.iSubItem == 2) {
                     wchar_t value[32] = {};
-                    ListView_GetItemText(child, (int)draw.dwItemSpec, 3, value, ARRAYSIZE(value));
+                    ListView_GetItemText(child, (int)draw.dwItemSpec, 2, value, ARRAYSIZE(value));
                     if (!wcscmp(value, L"已折叠") || !wcscmp(value, L"仅在面板"))
                         row.clrText = Accent;
                     else if (!wcscmp(value, L"待确认") || !wcscmp(value, L"仍在托盘") ||
@@ -267,7 +267,7 @@ inline void StyleChildren(HWND window) {
     for (HWND child = GetWindow(window, GW_CHILD); child; child = GetWindow(child, GW_HWNDNEXT)) {
         int id = GetDlgCtrlID(child);
         auto font = (id == IDC_UI_TITLE || id == IDC_ABOUT_VERSION) ? style.title : style.font;
-        if (id == IDC_PANEL_ICONS)
+        if (id == IDC_PANEL_ICONS || (id == IDC_UI_SUBTITLE && GetDlgItem(window, IDC_PANEL_ICONS)))
             font = style.caption;
         if (font)
             SendMessageW(child, WM_SETFONT, (WPARAM)font, TRUE);

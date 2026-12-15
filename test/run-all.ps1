@@ -1,6 +1,7 @@
 $ErrorActionPreference = 'Stop'
 $projectRoot = Split-Path -Parent $PSScriptRoot
 $failures = [System.Collections.Generic.List[string]]::new()
+& (Join-Path $PSScriptRoot 'cli.ps1') -Executable (Join-Path $PSScriptRoot 'build\TrayGroups.exe')
 
 foreach ($script in @(
     (Join-Path $PSScriptRoot 'core-modules.ps1'),
