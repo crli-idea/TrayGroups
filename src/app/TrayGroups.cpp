@@ -568,10 +568,13 @@ static bool Forward(const TrayItem &identity, int action, POINT pos) {
     auto match = std::find_if(current.begin(), current.end(),
                               [&](const TrayItem &t) { return SameRuntime(t, identity); });
     bool ok = false;
-    if (match != current.end())
+    if (match != current.end() && match->callback && CommandMatches(*match))
         ok = Dispatch(*match, action, pos);
     else
-        LogError(L"原图标已退出，请刷新");
+        LogError(L"原图标已退出或回调已变化，请刷新");
+    if (DebugLog::enabled)
+        DebugLog::Write(L"FORWARD " + identity.process + L" id=" + Number(identity.id) +
+                        L" action=" + Number(action) + L" posted=" + Number(ok));
     FreeItems(current);
     return ok;
 }

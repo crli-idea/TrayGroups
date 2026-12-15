@@ -30,6 +30,10 @@ std::wstring IconDetails(const TrayItem &item, const std::wstring &mode, bool fo
         state = item.matchStatus;
     else if (item.group.empty())
         state = L"未分组，交由 Windows 显示";
+    else if ((item.state & TBSTATE_HIDDEN) && !item.addressKnown)
+        state = item.runtime.Valid() && item.callback && !item.path.empty()
+                    ? L"已隐藏，可从 T 面板操作。未取得注册地址，不接管隐藏和恢复"
+                    : L"已隐藏，无法核对原程序回调，未加入 T 面板";
     else if (!foldEnabled)
         state = L"折叠已暂停";
     else if (!item.addressKnown)
@@ -87,6 +91,15 @@ std::vector<Rule> UnmatchedRules(const TrayConfig::Settings &settings,
                 std::wstring path = scope == Scope::Icon   ? RulePath(rule.key)
                                     : scope == Scope::Path ? rule.key
                                                            : L"";
+                if (mode == L"path-guid" &&
+                    std::any_of(icons.begin(), icons.end(), [&](const TrayItem &icon) {
+                        return !icon.addressKnown && (icon.state & TBSTATE_HIDDEN) &&
+                               Lower(icon.path) == path;
+                    })) {
+                    rule.reason = L"已隐藏，暂时无法核实 GUID";
+                    result.push_back(std::move(rule));
+                    continue;
+                }
                 DWORD attributes =
                     path.empty() ? INVALID_FILE_ATTRIBUTES : GetFileAttributesW(path.c_str());
                 if (!path.empty() && attributes == INVALID_FILE_ATTRIBUTES &&

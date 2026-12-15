@@ -395,6 +395,7 @@ static int UiSelfTest() {
     configPath=baseDir+L"\\ui-test-config.ini";settingsConfig.assignments.clear();settingsConfig.programAssignments.clear();settingsConfig.pathAssignments.clear();settingsConfig.groupLabelSizes.clear();settingsConfig.groupLabelWidths.clear();settingsConfig.groupLabelHeights.clear();settingsConfig.iconMatch=L"path-class-id";settingsConfig.haveSettingsPosition=false;
     if(!HiddenPopupRegression(report))ok=false;
     if(!GuidRegression(report))ok=false;
+    if(!PreHiddenPanelRegression(report))ok=false;
     if(!InspectorRegression(report))ok=false;
     configPath=baseDir+L"\\ui-test-config.ini";settingsConfig.assignments.clear();settingsConfig.programAssignments.clear();settingsConfig.pathAssignments.clear();settingsConfig.groupLabelSizes.clear();settingsConfig.groupLabelWidths.clear();settingsConfig.groupLabelHeights.clear();settingsConfig.foldIcons=false;settingsConfig.iconMatch=L"path-class-id";settingsConfig.haveSettingsPosition=false;
     settingsConfig=TrayConfig::Settings{};settingsConfig.foldIcons=false;settingsConfig.iconMatch=L"path-class-id";SaveSettings();
@@ -408,10 +409,10 @@ static int UiSelfTest() {
     RECT listBounds = {};
     GetClientRect(listWindow, &listBounds);
     int columnWidth = 0;
-    for (int column = 0; column < 5; ++column)
+    for (int column = 0; column < 4; ++column)
         columnWidth += ListView_GetColumnWidth(listWindow, column);
-    check(Header_GetItemCount(ListView_GetHeader(listWindow)) == 5 && columnWidth <= listBounds.right,
-          L"group, match strategy and visibility fit without horizontal scrolling");
+    check(Header_GetItemCount(ListView_GetHeader(listWindow)) == 4 && columnWidth <= listBounds.right,
+          L"program, icon, group and visibility fit without horizontal scrolling");
     HDC fontDc=GetDC(groupEdit);HFONT settingsFont=(HFONT)SendMessageW(groupEdit,WM_GETFONT,0,0);HGDIOBJ oldFont=SelectObject(fontDc,settingsFont);
     wchar_t face[LF_FACESIZE]={};GetTextFaceW(fontDc,LF_FACESIZE,face);SelectObject(fontDc,oldFont);ReleaseDC(groupEdit,fontDc);
     report+=L"SettingsFont="+std::wstring(face)+L"\n";

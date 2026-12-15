@@ -43,30 +43,16 @@ static void SelectComboText(HWND combo) {
         SetWindowTextW(combo, text);
     }
 }
-static const wchar_t *MatchLabel(const TrayItem &item) {
-    if (item.matchStatus == L"按程序名分组")
-        return L"全部同名程序";
-    if (item.matchStatus == L"按完整路径分组")
-        return L"该路径全部图标";
-    if (item.key.find(L"path|") == 0)
-        return L"完整路径";
-    if (item.key.find(L"path-guid|") == 0)
-        return L"路径 + GUID";
-    if (item.key.find(L"path-class|") == 0)
-        return L"路径 + 类别";
-    if (item.key.find(L"path-class-id|") == 0)
-        return L"路径 + 类别 + 编号";
-    if (item.key.find(L"path-class-tip|") == 0)
-        return L"路径 + 类别 + 提示";
-    if (item.key.find(L"path-id|") == 0)
-        return L"路径 + 编号";
-    return L"—";
-}
 static const wchar_t *VisibilityLabel(const TrayItem &item) {
     if (item.pending)
         return L"待确认";
+    if (PopupEligible(item)) {
+        if (item.addressKnown)
+            return L"已折叠";
+        return item.key.find(L"path-guid|") == 0 ? L"面板候选" : L"仅在面板";
+    }
     if (item.state & TBSTATE_HIDDEN)
-        return item.addressKnown && !item.group.empty() ? L"已折叠" : L"系统已隐藏";
+        return item.group.empty() ? L"系统已隐藏" : L"无可用回调";
     if (item.group.empty())
         return L"未分组";
     if (!settingsDraft.foldIcons)
@@ -81,10 +67,9 @@ static void ShowAssignments() {
         pending += icon.pending;
         ListView_SetItemText(listWindow, n, 2,
                              (LPWSTR)(icon.group.empty() ? L"—" : icon.group.c_str()));
-        ListView_SetItemText(listWindow, n, 3, (LPWSTR)MatchLabel(icon));
-        ListView_SetItemText(listWindow, n, 4, (LPWSTR)VisibilityLabel(icon));
+        ListView_SetItemText(listWindow, n, 3, (LPWSTR)VisibilityLabel(icon));
     }
-    auto summary = Number(settingsItems.size()) + L" 个图标   ·   已折叠 " + Number(folded);
+    auto summary = Number(settingsItems.size()) + L" 个图标   ·   T 面板 " + Number(folded);
     if (pending)
         summary += L"   ·   待确认 " + Number(pending);
     SetDlgItemTextW(settingsPages[0], IDC_UI_SUBTITLE, summary.c_str());
@@ -96,24 +81,24 @@ static void FillSettings() {
     FreeItems(settingsItems);
     settingsItems = ReadTray();
     settingsMatcher.ResolveGroups(settingsItems);
+    AddDisplayHints(settingsItems, settingsDraft);
+    std::stable_sort(settingsItems.begin(), settingsItems.end(), [](const auto &a, const auto &b) {
+        if (a.group.empty() != b.group.empty())
+            return !a.group.empty();
+        return a.group < b.group;
+    });
     if (settingsImages) {
         ListView_SetImageList(listWindow, nullptr, LVSIL_SMALL);
         ImageList_Destroy(settingsImages);
     }
     // 系统列表按图像高度排版。将图标居中画入带留白的行，避免相邻图标贴在一起。
-    int cell = UiStyle::Scale(settingsWindow, 32), size = UiStyle::Scale(settingsWindow, 20);
+    int cell = UiStyle::Scale(settingsWindow, 36), size = UiStyle::Scale(settingsWindow, 20);
     UiStyle::IconPainter painter(cell, size);
     settingsImages = ImageList_Create(cell, cell, ILC_COLOR24, (int)settingsItems.size() + 1, 4);
     ListView_SetImageList(listWindow, settingsImages, LVSIL_SMALL);
     for (size_t n = 0; n < settingsItems.size(); n++) {
         auto &i = settingsItems[n];
-        if (i.fallbackImage && !i.path.empty()) {
-            HICON extracted = nullptr;
-            if (ExtractIconExW(i.path.c_str(), 0, nullptr, &extracted, 1) && extracted) {
-                i.image = extracted;
-                i.fallbackImage = false;
-            }
-        }
+        ResolveDisplayImage(i);
         int image = painter.Add(settingsImages, i.image, n % 2 ? UiStyle::Subtle : UiStyle::White);
         i.image.Reset();
         LVITEMW row = {};
@@ -220,6 +205,7 @@ static bool ApplyGroupEdit() {
         }
     }
     settingsMatcher.ResolveGroups(settingsItems);
+    AddDisplayHints(settingsItems, settingsDraft);
     ShowAssignments();
     groupEditing = false;
     return true;
@@ -346,6 +332,7 @@ static INT_PTR SettingsCommands(HWND h, UINT msg, WPARAM w, LPARAM l) {
             int row = ListView_GetNextItem(listWindow, -1, LVNI_SELECTED);
             if (row >= 0 && row < (int)settingsItems.size()) {
                 auto live = ReadTray(false);
+                AddDisplayHints(live, settingsConfig);
                 auto current = std::find_if(live.begin(), live.end(), [&](const TrayItem &i) {
                     return SameRuntime(i, settingsItems[row]);
                 });
@@ -607,13 +594,13 @@ static void ShowSettings(int page) {
     UiStyle::Attach(settingsWindow);
     for (auto current : settingsPages)
         UiStyle::Attach(current);
-    const wchar_t *titles[] = {L"程序", L"图标名称", L"分组", L"识别依据", L"状态"};
+    const wchar_t *titles[] = {L"程序", L"图标名称", L"分组", L"状态"};
     RECT listRect;
     GetClientRect(listWindow, &listRect);
     int available =
         listRect.right - GetSystemMetricsForDpi(SM_CXVSCROLL, GetDpiForWindow(listWindow)) - 2;
-    int widths[] = {25, 26, 13, 21, 15};
-    for (int i = 0; i < 5; i++) {
+    int widths[] = {31, 35, 17, 17};
+    for (int i = 0; i < (int)ARRAYSIZE(titles); i++) {
         LVCOLUMNW col = {};
         col.mask = LVCF_TEXT | LVCF_WIDTH;
         col.pszText = (LPWSTR)titles[i];

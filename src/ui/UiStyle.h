@@ -8,8 +8,9 @@
 // 保留系统控件的键盘、辅助功能和通知行为，只接管视觉样式。
 namespace UiStyle {
 inline constexpr COLORREF Ink = RGB(28, 44, 57), Muted = RGB(83, 102, 118),
-                          Accent = RGB(17, 118, 102), Line = RGB(215, 225, 230),
-                          White = RGB(255, 255, 255), Subtle = RGB(244, 248, 249);
+                          Teal = RGB(49, 161, 139), Accent = RGB(17, 118, 102),
+                          Line = RGB(215, 225, 230), White = RGB(255, 255, 255),
+                          Subtle = RGB(244, 248, 249);
 inline int Scale(HWND window, int value) {
     return MulDiv(value, GetDpiForWindow(window), 96);
 }
@@ -22,12 +23,14 @@ inline void FitClient(HWND window, int width, int height) {
 }
 inline constexpr UINT_PTR WindowSubclass = 0x54475549;
 struct WindowState {
-    HFONT font = nullptr, title = nullptr;
+    HFONT font = nullptr, title = nullptr, caption = nullptr;
     ~WindowState() {
         if (font)
             DeleteObject(font);
         if (title)
             DeleteObject(title);
+        if (caption)
+            DeleteObject(caption);
     }
 };
 inline void Fill(HDC dc, RECT rect, COLORREF color) {
@@ -75,7 +78,14 @@ class IconPainter {
             if (NeedsContrast()) {
                 int margin = inset > 2 ? inset / 2 : 0;
                 int padding = margin ? inset : cell / 8;
-                Fill(dc, {margin, margin, cell - margin, cell - margin}, Muted);
+                Fill(dc, {0, 0, cell, cell}, background);
+                int saved = SaveDC(dc);
+                SelectObject(dc, GetStockObject(DC_BRUSH));
+                SelectObject(dc, GetStockObject(NULL_PEN));
+                SetDCBrushColor(dc, Muted);
+                RoundRect(dc, margin, margin, cell - margin + 1, cell - margin + 1, cell / 2,
+                          cell / 2);
+                RestoreDC(dc, saved);
                 int inner = cell - 2 * padding;
                 DrawIconEx(dc, padding, padding, icon, inner, inner, 0, nullptr, DI_NORMAL);
             }
@@ -141,7 +151,7 @@ inline LRESULT CALLBACK ListProc(HWND list, UINT message, WPARAM w, LPARAM l, UI
             column.cchTextMax = ARRAYSIZE(label);
             Header_GetItem(draw.hdr.hwndFrom, (int)draw.dwItemSpec, &column);
             RECT rect = draw.rc;
-            Fill(draw.hdc, rect, RGB(230, 240, 239));
+            Fill(draw.hdc, rect, RGB(236, 244, 243));
             rect.left += Scale(list, 7);
             SetBkMode(draw.hdc, TRANSPARENT);
             SetTextColor(draw.hdc, RGB(48, 77, 81));
@@ -225,13 +235,14 @@ inline LRESULT CALLBACK WindowProc(HWND window, UINT message, WPARAM w, LPARAM l
                 return CDRF_NOTIFYSUBITEMDRAW;
             case CDDS_ITEMPREPAINT | CDDS_SUBITEM: {
                 row.clrTextBk = draw.dwItemSpec % 2 ? Subtle : White;
-                row.clrText = row.iSubItem == 0 ? Ink : Muted;
-                if (row.iSubItem == 4) {
+                row.clrText = row.iSubItem == 0 || row.iSubItem == 2 ? Ink : Muted;
+                if (row.iSubItem == 3) {
                     wchar_t value[32] = {};
-                    ListView_GetItemText(child, (int)draw.dwItemSpec, 4, value, ARRAYSIZE(value));
-                    if (!wcscmp(value, L"已折叠"))
+                    ListView_GetItemText(child, (int)draw.dwItemSpec, 3, value, ARRAYSIZE(value));
+                    if (!wcscmp(value, L"已折叠") || !wcscmp(value, L"仅在面板"))
                         row.clrText = Accent;
-                    else if (!wcscmp(value, L"待确认") || !wcscmp(value, L"仍在托盘"))
+                    else if (!wcscmp(value, L"待确认") || !wcscmp(value, L"仍在托盘") ||
+                             !wcscmp(value, L"面板候选") || !wcscmp(value, L"无可用回调"))
                         row.clrText = RGB(158, 85, 13);
                 }
                 return CDRF_NEWFONT;
@@ -256,6 +267,8 @@ inline void StyleChildren(HWND window) {
     for (HWND child = GetWindow(window, GW_CHILD); child; child = GetWindow(child, GW_HWNDNEXT)) {
         int id = GetDlgCtrlID(child);
         auto font = (id == IDC_UI_TITLE || id == IDC_ABOUT_VERSION) ? style.title : style.font;
+        if (id == IDC_PANEL_ICONS)
+            font = style.caption;
         if (font)
             SendMessageW(child, WM_SETFONT, (WPARAM)font, TRUE);
         wchar_t cls[64] = {};
@@ -290,6 +303,8 @@ inline void Attach(HWND window) {
     font.lfQuality = CLEARTYPE_QUALITY;
     font.lfCharSet = DEFAULT_CHARSET;
     state->font = CreateFontIndirectW(&font);
+    font.lfHeight = -Scale(window, 12);
+    state->caption = CreateFontIndirectW(&font);
     font.lfHeight = -Scale(window, 20);
     font.lfWeight = FW_BOLD;
     state->title = CreateFontIndirectW(&font);
