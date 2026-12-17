@@ -4,6 +4,8 @@
 
 SSH 地址：`git@github.com:crli-idea/TrayGroups.git`
 
+1.9.4 减少点击托盘图标后的重复扫描。仍保留六次检查，首次和末次完整核验，中间四次只查询已分组图标的隐藏状态。图标重新出现或工具栏命令失效时立即完整刷新。查询 GUID 时，如果系统快照里没有候选记录，就跳过该图标的进程路径查询。
+
 1.9.3 修复 Clash Verge 等应用在 T 面板中右键没有菜单的问题。部分旧协议应用需要从 Windows 取得原图标的实际位置。右键时，TrayGroups 会暂时显示由它折叠的这类图标，必要时短暂展开任务栏小箭头，转发一次点击后自动收回。不会主动恢复由其他程序隐藏的图标。v3 和 v4 图标按 Windows 托盘实测顺序先收到右键松开消息，再收到菜单通知。消息投递失败时，「资源占用」的最近状态会显示程序名和 Windows 错误码。
 
 1.9.2 单击 T 打开的面板采用与设置页一致的系统边框和按钮。组标题显示组内图标数，Home 和 End 可滚到列表首尾。浅色图标带彩色角标时也能显示深色衬底。分组页和图标详情将未核实 GUID 的推断结果标为「推测匹配」。
@@ -279,7 +281,7 @@ Windows 保存实际桌面背景。你自行浏览选择的图片保留原路径
 
 运行 `build.ps1` 构建 TrayGroups 单一程序。截图源码在 `src/capture/`，截图测试在 `test/capture/`，所有新编译产物写入 `test/build/`。运行 `test/run-all.ps1` 执行全部测试。
 
-运行 `.\package.ps1 -Version v1.9.3` 生成 `.\TrayGroups-v1.9.3-windows-x64.zip`。便携包包含 `TrayGroups.exe`、干净的默认 `groups.ini`、`wallpapers.ini`、README 和两张 `resources/` 壁纸。INI 模板位于 `defaults/`，不包含个人分组或恢复记录。`config.json` 首次启动时生成。升级时保留自己已有的配置和恢复文件。打包脚本检查文件是否齐全，并校验版本标签与 EXE 版本一致。
+运行 `.\package.ps1 -Version v1.9.4` 生成 `.\TrayGroups-v1.9.4-windows-x64.zip`。便携包包含 `TrayGroups.exe`、干净的默认 `groups.ini`、`wallpapers.ini`、README 和两张 `resources/` 壁纸。INI 模板位于 `defaults/`，不包含个人分组或恢复记录。`config.json` 首次启动时生成。升级时保留自己已有的配置和恢复文件。打包脚本检查文件是否齐全，并校验版本标签与 EXE 版本一致。
 
 提交到 `main` 的 PR、推送到 `main` 和推送 `v*` 标签都会通过 GitHub Actions 先构建和测试，通过后才打包。在对应运行页面的 Artifacts 中可下载 Windows 便携包。推送 `v*` 标签时会额外自动创建 Release 并上传便携包。Release 需要仓库允许 Actions 的 `GITHUB_TOKEN` 写入内容。
 
@@ -289,7 +291,7 @@ Windows 保存实际桌面背景。你自行浏览选择的图片保留原路径
 
 本机发布版构建并验证通过后，更新 `C:\Small Soft\Tiny\TrayGroups\`。先用旧版 `TrayGroups.exe --stop` 正常退出，等待托盘图标恢复及主进程、恢复看护进程退出，再用 `test\build\TrayGroups.exe` 替换安装目录里的 EXE，最后运行安装目录里的 `TrayGroups.exe --background` 并确认新版本已启动。沿用安装目录中的 `groups.ini`、`config.json`、`wallpapers.ini`、恢复记录、截图及壁纸资源，发布 ZIP 里的默认配置仅供首次安装。更新前后核对三个配置文件的哈希。
 
-以本次版本为例，提交后执行 `git tag -a v1.9.3 -m "TrayGroups v1.9.3"`，再执行 `git push origin main v1.9.3`，最后确认 Actions 成功且 Release 的便携包可下载。
+以本次版本为例，提交后执行 `git tag -a v1.9.4 -m "TrayGroups v1.9.4"`，再执行 `git push origin main v1.9.4`，最后确认 Actions 成功且 Release 的便携包可下载。
 
 ## 本地调试日志
 

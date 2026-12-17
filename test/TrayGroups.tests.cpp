@@ -338,9 +338,22 @@ static bool HiddenPopupRegression(std::wstring& report) {
     check(NativeVisibility(identity,false)&&VisibleAtRuntime(identity.runtime),L"simulate application revealing the previously folded icon after a click");
     Refresh();
     check(!VisibleAtRuntime(identity.runtime)&&hidden.size()==1,L"refresh folds a reappearing icon again without duplicating recovery records");
-    // The production deferred timer uses the same path after a forwarded operation.
-    NativeVisibility(identity,false);reFoldAttempts=1;MainProc(mainWindow,WM_TIMER,ReFoldTimer,0);
-    check(!VisibleAtRuntime(identity.runtime),L"post-click timer folds a program icon revealed by its own update");
+    // 中途重新出现的图标应当立即折回，不等最后一次完整刷新。
+    check(!NeedsReFoldScan(), L"stable hidden group needs no intermediate full scan");
+    check(NativeVisibility(identity, false) && NeedsReFoldScan(),
+          L"the state probe notices a delayed reveal");
+    reFoldAttempts = 3;
+    MainProc(mainWindow, WM_TIMER, ReFoldTimer, 0);
+    check(!VisibleAtRuntime(identity.runtime) && hidden.size() == 1,
+          L"intermediate timer refolds a delayed reveal without duplicate recovery records");
+    for (auto &item : items)
+        if (item.runtime == identity.runtime)
+            item.command = -1;
+    check(NeedsReFoldScan(), L"missing toolbar command requests identity revalidation");
+    reFoldAttempts = 1;
+    MainProc(mainWindow, WM_TIMER, ReFoldTimer, 0);
+    check(!NeedsReFoldScan() && !VisibleAtRuntime(identity.runtime),
+          L"final scan replaces stale commands while keeping the icon folded");
     icon.uVersion = 0;
     check(Shell_NotifyIconW(NIM_SETVERSION, &icon), L"switch isolated receiver to legacy callbacks");
     bool overflowBefore = ExplorerProbe().overflowOpen;

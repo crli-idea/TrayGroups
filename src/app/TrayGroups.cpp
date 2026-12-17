@@ -60,6 +60,7 @@ static const UINT RefreshApp = WM_APP + 4;
 static const UINT RestoreAllApp = WM_APP + 5;
 static const int ResourceTimer = 2, RefreshTimer = 3, SingleTimer = 4, ReFoldTimer = 5,
                  RestoreTimer = 6;
+static constexpr int ReFoldChecks = 6;
 static HWND mainWindow = nullptr, popupWindow = nullptr, settingsWindow = nullptr,
             resourceWindow = nullptr;
 static HWND listWindow = nullptr, groupEdit = nullptr, foldCheck = nullptr, resourceText = nullptr;
@@ -526,6 +527,20 @@ static void Refresh(bool restore = false, bool includeImages = false) {
     FoldAssigned();
     refreshing = false;
 }
+// 点击后有些程序会延迟重新显示图标。中间几次仅查看工具栏状态，
+// 旧命令号只用于提示需要重扫，绝不据此直接隐藏或恢复图标。
+static bool NeedsReFoldScan() {
+    for (const auto &icon : items) {
+        if (icon.group.empty() || icon.pending)
+            continue;
+        DWORD_PTR state = 0;
+        if (!(icon.state & TBSTATE_HIDDEN) ||
+            !Send(icon.toolbar, TB_GETSTATE, icon.command, 0, state) || state > 0xff ||
+            !(state & TBSTATE_HIDDEN))
+            return true;
+    }
+    return false;
+}
 static bool Dispatch(const TrayItem &item, int action, POINT pos) {
     if (!IsWindow(item.owner)) {
         LogError(L"程序图标已重建，请刷新后重试");
@@ -620,7 +635,7 @@ static bool Forward(const TrayItem &identity, int action, POINT pos) {
     else
         LogError(L"原图标已退出或回调已变化，请刷新");
     if (ok && settingsConfig.foldIcons && mainWindow) {
-        reFoldAttempts = 6;
+        reFoldAttempts = ReFoldChecks;
         if (!SetTimer(mainWindow, ReFoldTimer, openedOverflow ? 80 : 250, nullptr)) {
             CloseMenuOverflow();
             Refresh();
@@ -934,11 +949,15 @@ static LRESULT CALLBACK MainProc(HWND h, UINT msg, WPARAM w, LPARAM l) {
         return 0;
     }
     if (msg == WM_TIMER && w == ReFoldTimer) {
+        if (reFoldAttempts <= 0)
+            return 0;
         if (openedOverflow) {
             CloseMenuOverflow();
             SetTimer(h, ReFoldTimer, 250, nullptr);
         }
-        if (!popupWindow && !settingsWindow)
+        // 首次收回借给菜单的图标，最后一次核对重建、迁移或换了命令号的图标。
+        if (!popupWindow && !settingsWindow &&
+            (reFoldAttempts == ReFoldChecks || reFoldAttempts == 1 || NeedsReFoldScan()))
             Refresh();
         if (--reFoldAttempts <= 0)
             KillTimer(h, ReFoldTimer);

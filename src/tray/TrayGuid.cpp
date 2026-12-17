@@ -1,5 +1,6 @@
 #include "TrayGuid.h"
 #include "../common/TraySupport.h"
+#include <algorithm>
 #include <objbase.h>
 #include <shlobj.h>
 
@@ -138,6 +139,13 @@ bool FindLiveAddress(const Snapshot &snapshot, HWND owner, UINT id, const std::w
         return false;
     DWORD pid = 0;
     GetWindowThreadProcessId(owner, &pid);
+    // 已折叠图标通常不在 COM 快照中。没有候选时无需打开进程查询路径和创建时间。
+    auto first = std::find_if(snapshot.records.begin(), snapshot.records.end(),
+                              [&](const Record &record) {
+                                  return record.owner == owner && record.id == id && record.pid == pid;
+                              });
+    if (first == snapshot.records.end())
+        return false;
     auto started = ProcessStarted(pid);
     if (!started)
         return false;
@@ -152,7 +160,8 @@ bool FindLiveAddress(const Snapshot &snapshot, HWND owner, UINT id, const std::w
         return false;
     GUID empty = {}, candidate = {};
     bool found = false;
-    for (const auto &record : snapshot.records) {
+    for (auto it = first; it != snapshot.records.end(); ++it) {
+        const auto &record = *it;
         if (record.owner != owner || record.id != id || record.pid != pid ||
             record.processStarted != started || NormalizeExecutable(record.executable) != expected)
             continue;
