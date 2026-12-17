@@ -220,12 +220,14 @@ void ClickCases(Scenario scenario) {
     Check(ClickTarget(selected, live) == &live.front(),
           "dynamic tip and protocol updates keep the same callback target");
     // 期望值来自鼠标事件语义，不调用生成函数计算期望序列。
-    for (UINT version : {0U, 4U}) {
+    for (UINT version : {0U, 3U, 4U}) {
         UINT up = version == 4 ? NIN_SELECT : WM_LBUTTONUP;
         std::vector<std::vector<UINT>> expected = {
             {WM_MOUSEMOVE, WM_LBUTTONDOWN, up},
             {WM_MOUSEMOVE, WM_LBUTTONDOWN, up, WM_LBUTTONDBLCLK, up},
-            {WM_MOUSEMOVE, WM_RBUTTONDOWN, UINT(version == 4 ? WM_CONTEXTMENU : WM_RBUTTONUP)}};
+            {WM_MOUSEMOVE, WM_RBUTTONDOWN, WM_RBUTTONUP}};
+        if (version >= 3)
+            expected[2].push_back(WM_CONTEXTMENU);
         for (int action = 0; action < 3; ++action) {
             auto actual = CallbackSequence(17, version, action, {-950, 630});
             bool ok = actual.size() == expected[action].size();
@@ -238,7 +240,8 @@ void ClickCases(Scenario scenario) {
                     ok = w == 17 && (UINT)l == expected[action][i];
             }
             const char *actions[] = {"left", "double", "right"};
-            auto label = std::string(version == 4 ? "v4 negative coordinates, " : "legacy ID, ") +
+            auto label = "v" + std::to_string(version) +
+                         (version == 4 ? " negative coordinates, " : " legacy ID, ") +
                          actions[action] + " click";
             Check(ok, label.c_str());
         }

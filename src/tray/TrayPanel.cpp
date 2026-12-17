@@ -212,7 +212,10 @@ std::vector<std::pair<WPARAM, LPARAM>> CallbackSequence(UINT id, UINT version, i
     add(WM_MOUSEMOVE);
     if (action == 2) {
         add(WM_RBUTTONDOWN);
-        add(version >= 4 ? WM_CONTEXTMENU : WM_RBUTTONUP);
+        // Explorer 在 v3/v4 松键后再通知菜单。应用可能只处理其中一种消息。
+        add(WM_RBUTTONUP);
+        if (version >= NOTIFYICON_VERSION)
+            add(WM_CONTEXTMENU);
     } else {
         add(WM_LBUTTONDOWN);
         add(version >= 4 ? NIN_SELECT : WM_LBUTTONUP);

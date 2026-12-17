@@ -5,8 +5,34 @@ static const UINT ActCallback=WM_APP+2;
 // Isolated regression harness: two icons owned by this process, no clicks on user apps.
 static std::vector<std::pair<WPARAM,LPARAM>> testEvents;
 static bool buttonHostMessages = false;
+// 模拟只在右键松开时打开菜单的 v4 应用。仅跟踪隔离图标自己的菜单。
+static HMENU testRightMenu = nullptr;
+static int menuOpened = 0;
+static void CALLBACK CloseTestMenu(HWND h, UINT, UINT_PTR id, DWORD) {
+    KillTimer(h, id);
+    EndMenu();
+}
 static LRESULT CALLBACK TestProc(HWND h,UINT msg,WPARAM w,LPARAM l) {
-    if(msg==ActCallback){testEvents.push_back({w,l});return 0;}
+    if (msg == WM_INITMENUPOPUP && testRightMenu && (HMENU)w == testRightMenu)
+        ++menuOpened;
+    if (msg == ActCallback) {
+        testEvents.push_back({w,l});
+        bool v4 = HIWORD(l) == 701;
+        if (testRightMenu && LOWORD(l) == WM_RBUTTONUP && (v4 || w == 701)) {
+            // 有些旧协议程序只接受 S_OK，S_FALSE 返回的是折叠箭头的位置。
+            NOTIFYICONIDENTIFIER key = {sizeof(key), h, 701, {}};
+            RECT rect = {};
+            if (!v4 && Shell_NotifyIconGetRect(&key, &rect) != S_OK)
+                return 0;
+            if (auto timer = SetTimer(h, 701, 80, CloseTestMenu)) {
+                TrackPopupMenu(testRightMenu, TPM_RETURNCMD,
+                               v4 ? GET_X_LPARAM(w) : rect.left, v4 ? GET_Y_LPARAM(w) : rect.top,
+                               0, h, nullptr);
+                KillTimer(h, timer);
+            }
+        }
+        return 0;
+    }
     if(buttonHostMessages&&(msg==RestoreAllApp||msg==RefreshApp||msg==WM_COMMAND))
         return MainProc(h,msg,w,l);
     if(buttonHostMessages&&msg==CaptureTimer::CompletionMessage()){CaptureTimer::OnCompletion(w!=0);return 0;}
@@ -258,6 +284,11 @@ static bool HiddenPopupRegression(std::wstring& report) {
             RedrawWindow(popupWindow,nullptr,nullptr,RDW_INVALIDATE|RDW_UPDATENOW|RDW_ALLCHILDREN);
             if(action==0)SaveTestWindow(popupWindow,baseDir+L"\\hidden-popup-visible.bmp");
             RECT tile={};ListView_GetItemRect(popupList,0,&tile,LVIR_ICON);testEvents.clear();
+            if (action == 2) {
+                menuOpened = 0;
+                testRightMenu = CreatePopupMenu();
+                AppendMenuW(testRightMenu, MF_STRING, 1, L"TrayGroups test");
+            }
             LPARAM point=MAKELPARAM((tile.left+tile.right)/2,(tile.top+tile.bottom)/2);
             if(action==1)SendMessageW(popupList,WM_LBUTTONDBLCLK,MK_LBUTTON,point);
             else {PostMessageW(popupList,action==0?WM_LBUTTONDOWN:WM_RBUTTONDOWN,action==0?MK_LBUTTON:MK_RBUTTON,point);
@@ -269,6 +300,11 @@ static bool HiddenPopupRegression(std::wstring& report) {
             bool delivered=PumpUntil(expected.size()),same=testEvents.size()==expected.size();
             if(same)for(size_t n=0;n<expected.size();n++)if(testEvents[n].second!=expected[n].second)same=false;
             check(delivered&&same&&!popupWindow,(L"hidden popup forwards original "+std::wstring(action==0?L"left click":action==1?L"double click":L"right click")+L" and closes").c_str());
+            if (action == 2) {
+                check(menuOpened == 1, L"v4 receiver listening only for right-button release opens its native menu once");
+                DestroyMenu(testRightMenu);
+                testRightMenu = nullptr;
+            }
         }else ClosePopup();
     }
     for(int action : {0,2}) {
@@ -305,6 +341,29 @@ static bool HiddenPopupRegression(std::wstring& report) {
     // The production deferred timer uses the same path after a forwarded operation.
     NativeVisibility(identity,false);reFoldAttempts=1;MainProc(mainWindow,WM_TIMER,ReFoldTimer,0);
     check(!VisibleAtRuntime(identity.runtime),L"post-click timer folds a program icon revealed by its own update");
+    icon.uVersion = 0;
+    check(Shell_NotifyIconW(NIM_SETVERSION, &icon), L"switch isolated receiver to legacy callbacks");
+    bool overflowBefore = ExplorerProbe().overflowOpen;
+    ShowGroups();
+    menuOpened = 0;
+    testRightMenu = CreatePopupMenu();
+    AppendMenuW(testRightMenu, MF_STRING, 1, L"TrayGroups test");
+    testEvents.clear();
+    if (popupIcons.size() == 1 && popupIcons[0].owner == mainWindow && popupIcons[0].id == 701)
+        PerformTile(0, 2);
+    check(PumpUntil(3) && testEvents.size() == 3 && testEvents.back().first == 701 &&
+              menuOpened == 1,
+          L"legacy receiver requiring a real Explorer rectangle opens one menu without retry");
+    DestroyMenu(testRightMenu);
+    testRightMenu = nullptr;
+    ClosePopup();
+    MainProc(mainWindow, WM_TIMER, ReFoldTimer, 0);
+    check(!VisibleAtRuntime(identity.runtime) && hidden.size() == 1,
+          L"after the menu refold just the borrowed icon");
+    check(!openedOverflow, L"release temporary overflow ownership");
+    for (int wait = 0; !overflowBefore && ExplorerProbe().overflowOpen && wait < 30; ++wait)
+        Sleep(10);
+    check(overflowBefore || !ExplorerProbe().overflowOpen, L"Explorer closes our temporary overflow");
     RestoreHidden();settingsConfig.foldIcons=false;Refresh();
     ShowGroups();check(popupIcons.empty(),L"paused folding does not duplicate visible Windows icons in T");
     ClosePopup();ShowGroups();check(popupIcons.empty()&&std::find(popupGroups.begin(),popupGroups.end(),L"")==popupGroups.end(),L"empty-group requests never expose Windows-owned ungrouped icons");

@@ -543,14 +543,63 @@ static bool Dispatch(const TrayItem &item, int action, POINT pos) {
     }
     AllowSetForegroundWindow(pid);
     bool ok = true;
-    for (auto m : CallbackSequence(item.id, item.version, action, pos))
-        if (!PostMessageW(item.owner, item.callback, m.first, m.second))
+    for (auto [w, l] : CallbackSequence(item.id, item.version, action, pos)) {
+        if (!PostMessageW(item.owner, item.callback, w, l) && ok) {
+            DWORD error = GetLastError();
             ok = false;
-    if (!ok) {
-        forwardingFailures++;
-        LogError(L"操作转发被拒绝（可能是程序权限不同），可改用原托盘图标");
+            forwardingFailures++;
+            LogError(item.process +
+                     (error == ERROR_ACCESS_DENIED ? L" 转发被拒绝，请检查程序权限"
+                                                   : L" 图标消息投递失败") +
+                     L" Win32=" + Number(error) + L" event=" + Number(LOWORD(l)));
+        }
     }
     return ok;
+}
+// 一些旧协议应用会自行查询原图标坐标，查到折叠箭头的位置就直接忽略右键。
+// 只借用本程序折叠的图标。恢复记录保留到正常退出，转发后由原有定时器重新折叠。
+static HWND openedOverflow = nullptr;
+static HWND OverflowButton(HWND overflow) {
+    HWND bar = FindWindowW(L"Shell_TrayWnd", nullptr);
+    HWND notify = FindWindowExW(bar, nullptr, L"TrayNotifyWnd", nullptr);
+    HWND button = GetDlgItem(notify, 1502);
+    DWORD shellPid = 0, buttonPid = 0;
+    GetWindowThreadProcessId(overflow, &shellPid);
+    GetWindowThreadProcessId(button, &buttonPid);
+    return bar && notify && shellPid && shellPid == buttonPid && ClassOf(button) == L"Button" &&
+                   IsWindowVisible(button) && IsWindowEnabled(button)
+               ? button
+               : nullptr;
+}
+static void CloseMenuOverflow() {
+    HWND window = openedOverflow;
+    openedOverflow = nullptr;
+    if (!window || window != FindWindowW(L"NotifyIconOverflowWindow", nullptr))
+        return;
+    // Esc 只收起，不会在 Explorer 正自行收起时反向打开。
+    if (IsWindowVisible(window))
+        PostMessageW(window, WM_KEYDOWN, VK_ESCAPE, 1);
+}
+static bool PrepareMenuAnchor(const TrayItem &item) {
+    if (!mainWindow || !settingsConfig.foldIcons || !lifecycle.CanFold() ||
+        item.version != 0 || item.usesGuid || !item.addressKnown || !(item.state & TBSTATE_HIDDEN) ||
+        item.pending || item.group.empty() || !OwnsHidden(item))
+        return false;
+    HWND overflow = FindWindowW(L"NotifyIconOverflowWindow", nullptr);
+    if (!overflow || !IsChild(overflow, item.toolbar))
+        return false;
+    auto probe = ExplorerProbe();
+    HWND button = OverflowButton(overflow);
+    if ((!probe.overflowOpen && !button) || probe.lookup(item.owner, item.id, {}) == S_OK ||
+        !NativeVisibility(item, false))
+        return false;
+    if (!IsWindowVisible(overflow) && button && probe.lookup(item.owner, item.id, {}) == S_FALSE) {
+        DWORD_PTR result = 0;
+        Send(button, BM_CLICK, 0, 0, result);
+        if (IsWindowVisible(overflow))
+            openedOverflow = overflow;
+    }
+    return true;
 }
 static bool Forward(const TrayItem &identity, int action, POINT pos) {
     // 点击前重找同一生命周期的原图标，沿用它最新的回调和协议版本。
@@ -558,13 +607,34 @@ static bool Forward(const TrayItem &identity, int action, POINT pos) {
     auto current = ReadTray(false);
     auto match = TrayPanel::ClickTarget(identity, current);
     bool ok = false;
-    if (match && CommandMatches(*match))
+    bool valid = match && CommandMatches(*match);
+    bool anchored = valid && action == 2 && PrepareMenuAnchor(*match);
+    if (anchored) {
+        // 显隐操作会让 Explorer 重排工具栏，旧命令编号不能继续使用。
+        current = ReadTray(false);
+        match = TrayPanel::ClickTarget(identity, current);
+        valid = match && CommandMatches(*match);
+    }
+    if (valid)
         ok = Dispatch(*match, action, pos);
     else
         LogError(L"原图标已退出或回调已变化，请刷新");
+    if (ok && settingsConfig.foldIcons && mainWindow) {
+        reFoldAttempts = 6;
+        if (!SetTimer(mainWindow, ReFoldTimer, openedOverflow ? 80 : 250, nullptr)) {
+            CloseMenuOverflow();
+            Refresh();
+        }
+    } else if (anchored) {
+        CloseMenuOverflow();
+        Refresh();
+    }
     if (DebugLog::enabled)
         DebugLog::Write(L"FORWARD " + identity.process + L" id=" + Number(identity.id) +
-                        L" action=" + Number(action) + L" posted=" + Number(ok));
+                        L" action=" + Number(action) + L" posted=" + Number(ok) +
+                        L" target=" + Number(match != nullptr) +
+                        L" version=" + Number(match ? match->version : identity.version) +
+                        L" anchor=" + Number(anchored));
     FreeItems(current);
     return ok;
 }
@@ -685,6 +755,7 @@ static void ContinueRestoring() {
 }
 static void RestoreAllOwnedIcons() {
     ClosePopup();
+    CloseMenuOverflow();
     KillTimer(mainWindow, ReFoldTimer);
     reFoldAttempts = 0;
     lifecycle.restoreAttempts = 0;
@@ -863,6 +934,10 @@ static LRESULT CALLBACK MainProc(HWND h, UINT msg, WPARAM w, LPARAM l) {
         return 0;
     }
     if (msg == WM_TIMER && w == ReFoldTimer) {
+        if (openedOverflow) {
+            CloseMenuOverflow();
+            SetTimer(h, ReFoldTimer, 250, nullptr);
+        }
         if (!popupWindow && !settingsWindow)
             Refresh();
         if (--reFoldAttempts <= 0)
@@ -877,6 +952,7 @@ static LRESULT CALLBACK MainProc(HWND h, UINT msg, WPARAM w, LPARAM l) {
         KillTimer(h, RefreshTimer);
         KillTimer(h, ReFoldTimer);
         reFoldAttempts = 0;
+        CloseMenuOverflow();
         ClosePopup();
         ContinueRestoring();
         return 0;
@@ -927,6 +1003,7 @@ static LRESULT CALLBACK MainProc(HWND h, UINT msg, WPARAM w, LPARAM l) {
     }
     if (msg == WM_DESTROY) {
         lifecycle.BeginShutdown();
+        CloseMenuOverflow();
         KillTimer(h, RefreshTimer);
         KillTimer(h, ReFoldTimer);
         ClosePopup();

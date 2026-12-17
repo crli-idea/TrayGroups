@@ -88,10 +88,7 @@ static void PerformTile(int tile, int action, bool keyboard = false) {
     } else
         GetCursorPos(&point);
     ClosePopup();
-    if (Forward(item, action, point) && settingsConfig.foldIcons && mainWindow) {
-        reFoldAttempts = 6;
-        SetTimer(mainWindow, ReFoldTimer, 250, nullptr);
-    }
+    Forward(item, action, point);
 }
 static LRESULT CALLBACK PanelControlProc(HWND control, UINT message, WPARAM w, LPARAM l,
                                          UINT_PTR id, DWORD_PTR) {
