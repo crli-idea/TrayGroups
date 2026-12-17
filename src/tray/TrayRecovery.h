@@ -237,20 +237,18 @@ static bool RecoveryStillHidden(const Hidden &record, const std::vector<TrayItem
         }
     return !found && RuntimeAlive(record.runtime);
 }
-static void RestoreHidden() {
-    // 请求恢复后重新扫描核验。失败或尚未枚举到的存活图标必须继续保留记录。
-    lastRestoredCount = 0;
-    if (!ImportRecovery())
-        return;
-    if (hidden.empty())
-        return;
+// 退出、恢复全部、取消分组共用同一流程。操作前后各扫描一次，
+// 只把最终仍然隐藏或暂时找不到的存活图标留给下次重试。
+static std::vector<Hidden> RestoreBatch(const std::vector<Hidden> &records) {
+    if (records.empty())
+        return {};
     auto current = ReadTrayLocations();
-    for (const auto &record : hidden) {
+    for (const auto &record : records) {
         if (record.originalHidden)
             continue; // This icon was already hidden before us.
         for (const auto &item : current)
             if (RecoveryMatches(record, item) && (item.state & TBSTATE_HIDDEN)) {
-                bool restored = NativeVisibility(item, false);
+                bool restored = RequestVisibility(item, false);
                 DebugLog::Write(L"RESTORE requested owner=" + Number((ULONG_PTR)item.owner) +
                                 L" id=" + Number(item.id) + L" accepted=" + Number(restored));
                 break;
@@ -259,18 +257,24 @@ static void RestoreHidden() {
     FreeItems(current);
     current = ReadTrayLocations();
     std::vector<Hidden> pending;
-    for (const auto &record : hidden) {
+    for (const auto &record : records) {
         if (!record.originalHidden && RecoveryStillHidden(record, current))
             pending.push_back(record);
         else {
-            lastRestoredCount++;
             for (auto &item : items)
                 if (RecoveryMatches(record, item) && !record.originalHidden)
                     item.state &= ~TBSTATE_HIDDEN;
         }
     }
+    return pending;
+}
+static void RestoreHidden() {
+    lastRestoredCount = 0;
+    if (!ImportRecovery() || hidden.empty())
+        return;
+    auto pending = RestoreBatch(hidden);
+    lastRestoredCount = (unsigned)(hidden.size() - pending.size());
     hidden = std::move(pending);
-    FreeItems(current);
     WriteRecovery();
     DebugLog::Write(L"RESTORE verified resolved=" + Number(lastRestoredCount) + L" pending=" +
                     Number(hidden.size()));

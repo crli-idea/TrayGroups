@@ -80,6 +80,50 @@ static void RecreatedIconTest(HINSTANCE instance) {
     if (previous)
         DestroyWindow(previous);
 }
+static void BatchVisibilityTests() {
+    // 8101 使用 GUID，8102 在注册时已经隐藏，另外两个按窗口和编号寻址。
+    NOTIFYICONDATAW icon = {};
+    icon.cbSize = sizeof(icon);
+    icon.hWnd = owner;
+    icon.uFlags = NIF_ICON | NIF_MESSAGE;
+    icon.hIcon = LoadIconW(nullptr, IDI_INFORMATION);
+    icon.uCallbackMessage = WM_APP + 53;
+    for (UINT id : {8104u, 8105u}) {
+        icon.uID = id;
+        Check(Shell_NotifyIconW(NIM_ADD, &icon), L"register an ordinary batch icon");
+    }
+    settingsConfig.foldIcons = true;
+    items.clear();
+    for (auto &item : ReadTray(false)) {
+        if (item.owner == owner && (item.id == 8101 || item.id == 8102 ||
+                                    item.id == 8104 || item.id == 8105)) {
+            item.group = L"Batch";
+            items.push_back(std::move(item));
+        }
+    }
+    FoldAssigned();
+    Check(hidden.size() == 3 && PresentHidden(8101) && PresentHidden(8102) &&
+              PresentHidden(8104) && PresentHidden(8105),
+          L"one mixed batch folds three icons and excludes the pre-hidden icon from recovery");
+    for (auto &item : items)
+        if (item.id != 8105)
+            item.group.clear();
+    RestoreUnassigned();
+    std::vector<Hidden> journal;
+    Check(ReadRecoveryFile(recoveryPath, journal) && journal.size() == 1 &&
+              journal.front().id == 8105 && VisibleAtRuntime(FindIcon(8101).runtime) &&
+              VisibleAtRuntime(FindIcon(8104).runtime) && PresentHidden(8102) && PresentHidden(8105),
+          L"partial ungroup restores GUID and ordinary icons, keeping just the grouped record");
+    hidden.clear();
+    RestoreHidden();
+    Check(VisibleAtRuntime(FindIcon(8105).runtime) && PresentHidden(8102) && hidden.empty(),
+          L"disk-only recovery completes the batch without showing an initially hidden icon");
+    for (UINT id : {8104u, 8105u}) {
+        icon.uID = id;
+        Shell_NotifyIconW(NIM_DELETE, &icon);
+    }
+    items.clear();
+}
 static void JournalTests(){
     auto a=FindIcon(8101),b=FindIcon(8102);a.group=b.group=L"Test";items={a,b};hidden.clear();settingsConfig.foldIcons=true;
     FoldAssigned();Check(PresentHidden(8101)&&PresentHidden(8102)&&hidden.size()==1,L"only the newly hidden icon is journaled; pre-hidden icon is untouched");
@@ -176,6 +220,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,LPWSTR,int){
     DebugLog::Initialize(baseDir);testingOwnIcons=true;auto before=ReadTrayLocations();
     Check(AddIcons(instance)&&Until([]{return FindIcon(8101).runtime.Valid()&&PresentHidden(8102);}),L"isolated visible and pre-hidden icons registered");
     RecreatedIconTest(instance);
+    BatchVisibilityTests();
     WriteText(configPath,L"[Settings]\nFoldOriginalIcons=1\nCustomSetting=keep\n");JournalTests();PortableTests(instance,binary);
     auto after=ReadTrayLocations();bool unchanged=true;
     for(const auto& first:before)for(const auto& last:after)if(first.runtime==last.runtime&&first.toolbar==last.toolbar)unchanged&=(first.state&TBSTATE_HIDDEN)==(last.state&TBSTATE_HIDDEN);
