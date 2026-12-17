@@ -14,11 +14,11 @@ static bool IntervalTests() {
     ok&=!ValidInterval(0)&&!ValidInterval(1441)&&ValidInterval(1)&&ValidInterval(1440);
     settings.directory=root+L"\\测试";settings.format=L"HH-mm-ss";settings.intervalMinutes=15;
     ok&=Save(settings);settings.intervalMinutes=60;Load();ok&=settings.intervalMinutes==15&&settings.format==L"HH-mm-ss";
-    TextFile(configPath,L"{\"FileNameFormat\":\"HH-mm\"}");Load();ok&=settings.intervalMinutes==10;
+    TextFile(configPath,L"[Capture]\nFileNameFormat=HH-mm\n");Load();ok&=settings.intervalMinutes==10;
     for(const auto* invalid:{L"0",L"1441",L"-1",L"1.5",L"\"15\"",L"15junk",L"999999999999999999999999"}) {
-        TextFile(configPath,L"{\"IntervalMinutes\":"+std::wstring(invalid)+L"}");Load();ok&=settings.intervalMinutes==10;
+        TextFile(configPath,L"[Capture]\nIntervalMinutes="+std::wstring(invalid)+L"\n");Load();ok&=settings.intervalMinutes==10;
     }
-    TextFile(configPath,L"{\"IntervalMinutes\": 60 }");Load();ok&=settings.intervalMinutes==60;
+    TextFile(configPath,L"[Capture]\nIntervalMinutes= 60 \n");Load();ok&=settings.intervalMinutes==60;
     settings.intervalMinutes=0;ok&=!Save(settings);
     settings.intervalMinutes=10;
     return ok;
@@ -29,7 +29,7 @@ static int SelfTest(){bool ok=IntervalTests();SYSTEMTIME t={};t.wYear=2026;t.wMo
 
 int WINAPI wWinMain(HINSTANCE,HINSTANCE,LPWSTR command,int) {
     wchar_t exe[32768];GetModuleFileNameW(nullptr,exe,32768);root=exe;
-    root.resize(root.find_last_of(L'\\'));configPath=root+L"\\config.json";
+    root.resize(root.find_last_of(L'\\'));configPath=PortableIni::Path(root);
     SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
     return SelfTest();
 }

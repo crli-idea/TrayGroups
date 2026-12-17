@@ -3,6 +3,7 @@
 #endif
 #define _WIN32_WINNT 0x0A00
 #include "WallpaperTestSupport.h"
+#include "../src/common/TraySupport.h"
 #include <algorithm>
 
 static bool pass = true;
@@ -115,18 +116,17 @@ int wmain(int argc, wchar_t **argv) {
     Check(Wallpaper::Apply({}, DWPOS_FILL, false, error) && WallpaperTest::writes.empty() &&
               WallpaperTest::positions.empty(),
           "opening and cancelling without edits performs no system writes");
-    std::wstring defaults = directory + L"\\wallpapers.ini";
+    std::wstring defaults = directory + L"\\groups.ini";
     FILE *config = _wfopen(defaults.c_str(), L"wb");
     if (config) {
-        fputs("[ByResolution]\n640x480=wallpaper-a.bmp\n", config);
+        fputs("[Capture]\nIntervalMinutes=7\n[Icons]\nfixture=Tools\n[ByResolution]\n640x480=wallpaper-a.bmp\n", config);
         fclose(config);
     }
     Check(Wallpaper::DefaultImage(directory, 640, 480) == first &&
               Wallpaper::DefaultImage(directory, 800, 600).empty(),
           "default image uses the exact monitor resolution and resolves paths against the portable "
           "root");
-    auto profile = directory + L"\\wallpaper-selection.ini";
-    DeleteFileW(profile.c_str());
+
     WallpaperTest::Reset();
     WallpaperTest::snapshot = WallpaperTest::Fixture(second);
     WallpaperTest::snapshot.position = DWPOS_SPAN;
@@ -161,7 +161,12 @@ int wmain(int argc, wchar_t **argv) {
     Check(Wallpaper::Reapply(directory, error) && restored.image == second &&
               WallpaperTest::snapshot.position == DWPOS_FIT,
           "reapply keeps using the previous successful profile after a failed apply");
-    DeleteFileW(profile.c_str());
+
+    auto saved = TraySupport::ReadText(defaults);
+    Check(saved.find(L"fixture=Tools") != std::wstring::npos &&
+              saved.find(L"IntervalMinutes=7") != std::wstring::npos &&
+              saved.find(L"[Wallpaper]") != std::wstring::npos,
+          "applying wallpaper keeps grouping and screenshot settings in the same INI");
     DeleteFileW(defaults.c_str());
     DeleteFileW(first.c_str());
     DeleteFileW(second.c_str());

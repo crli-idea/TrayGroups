@@ -216,7 +216,8 @@ static bool TrayMenuRegression(std::wstring &report, const TrayItem &fixture, bo
     CaptureTimer::locked = locked;
 
     auto image = baseDir + L"\\menu-wallpaper.bmp";
-    auto defaults = baseDir + L"\\wallpapers.ini";
+    auto defaults = PortableIni::Path(baseDir);
+    auto savedDefaults = ReadText(defaults);
     bool wallFixture = WallpaperTest::MakeImage(image) &&
                        WriteText(defaults, L"[ByResolution]\n640x480=menu-wallpaper.bmp\n");
     if (wallFixture) {
@@ -229,7 +230,7 @@ static bool TrayMenuRegression(std::wstring &report, const TrayItem &fixture, bo
               L"tray Reapply Wallpaper restores both connected displays from one monitor read");
     } else
         check(false, L"tray wallpaper fixture");
-    DeleteFileW(defaults.c_str());
+    WriteText(defaults, savedDefaults);
     DeleteFileW(image.c_str());
 
     // 只隐藏本测试自己的图标，再用菜单恢复。

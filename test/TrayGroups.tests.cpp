@@ -271,6 +271,32 @@ static bool HiddenPopupRegression(std::wstring& report) {
         SendMessageW(foldCheck,BM_SETCHECK,BST_CHECKED,0);
         SendMessageW(GetDlgItem(settingsWindow,IDC_APPLY),BM_CLICK,0,0);
         check(!VisibleAtRuntime(identity.runtime)&&hidden.size()==1,L"click icon then assign Hidden and Apply really hides only that icon");
+        WIN32_FILE_ATTRIBUTE_DATA before{}, after{};
+        bool recorded = GetFileAttributesExW(recoveryPath.c_str(), GetFileExInfoStandard, &before);
+        for (const auto *group : {L"Other", L"隐藏"}) {
+            int selected = -1;
+            for (size_t n = 0; n < settingsItems.size(); ++n)
+                if (settingsItems[n].runtime == identity.runtime)
+                    selected = (int)n;
+            if (selected < 0) {
+                recorded = false;
+                break;
+            }
+            ListView_SetItemState(listWindow, -1, 0, LVIS_SELECTED);
+            ListView_SetItemState(listWindow, selected, LVIS_SELECTED | LVIS_FOCUSED,
+                                  LVIS_SELECTED | LVIS_FOCUSED);
+            SetWindowTextW(groupEdit, group);
+            SendMessageW(settingsWindow, WM_COMMAND, MAKEWPARAM(IDC_GROUP, CBN_EDITCHANGE),
+                         (LPARAM)groupEdit);
+            SendMessageW(GetDlgItem(settingsWindow, IDC_APPLY), BM_CLICK, 0, 0);
+            recorded &= hidden.size() == 1 && !VisibleAtRuntime(identity.runtime) &&
+                        std::any_of(items.begin(), items.end(), [&](const auto &item) {
+                            return identity.runtime == item.runtime && item.group == group;
+                        });
+        }
+        check(recorded && GetFileAttributesExW(recoveryPath.c_str(), GetFileExInfoStandard, &after) &&
+                  CompareFileTime(&before.ftLastWriteTime, &after.ftLastWriteTime) == 0,
+              L"moving a folded icon between groups does not restore and hide it again");
         for(const auto& item:settingsItems)if(item.owner==mainWindow&&item.id==702)check(VisibleAtRuntime(item.runtime),L"ungrouped test icon remains visible in Windows");
         SaveTestWindow(settingsWindow,baseDir+L"\\hidden-popup-assigned.bmp");
     }

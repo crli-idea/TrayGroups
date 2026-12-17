@@ -3,6 +3,7 @@
 #endif
 #define _WIN32_WINNT 0x0A00
 #include "DesktopWallpaper.h"
+#include "../config/PortableIni.h"
 #include "../common/TraySupport.h"
 #include <setupapi.h>
 #include <algorithm>
@@ -79,33 +80,6 @@ std::wstring Escape(const std::wstring &value) {
     return result;
 }
 
-using Entries = std::map<std::wstring, std::wstring>;
-Entries ReadSection(const std::wstring &text, const std::wstring &section) {
-    Entries entries;
-    bool active = false;
-    for (size_t start = 0; start < text.size();) {
-        size_t end = text.find(L'\n', start);
-        if (end == std::wstring::npos)
-            end = text.size();
-        auto line = Trim(text.substr(start, end - start));
-        start = end + 1;
-        if (!line.empty() && line.front() == 0xfeff)
-            line.erase(0, 1);
-        if (line.empty() || line.front() == L';' || line.front() == L'#')
-            continue;
-        if (line.front() == L'[' && line.back() == L']') {
-            active = Lower(line) == section;
-            continue;
-        }
-        size_t equals = line.find(L'=');
-        if (active && equals != std::wstring::npos)
-            entries[Lower(Trim(line.substr(0, equals)))] = Trim(line.substr(equals + 1));
-    }
-    return entries;
-}
-std::wstring ProfilePath(const std::wstring &directory) {
-    return directory + L"\\wallpaper-selection.ini";
-}
 std::wstring PortablePath(const std::wstring &directory, const std::wstring &path) {
     std::wstring prefix = directory + L"\\";
     if (path.size() > prefix.size() && _wcsnicmp(path.c_str(), prefix.c_str(), prefix.size()) == 0)
@@ -335,8 +309,8 @@ std::wstring Label(const Monitor &m) {
            (m.primary ? L"（主屏）" : L"");
 }
 std::wstring DefaultImage(const std::wstring &directory, int width, int height) {
-    auto defaults =
-        ReadSection(TraySupport::ReadText(directory + L"\\wallpapers.ini"), L"[byresolution]");
+    auto defaults = PortableIni::Section(TraySupport::ReadText(PortableIni::Path(directory)),
+                                         L"[byresolution]");
     return ResolveImage(directory,
                         defaults[std::to_wstring(width) + L"x" + std::to_wstring(height)]);
 }
@@ -420,14 +394,20 @@ static bool ApplySnapshot(Service &service, const Snapshot &current,
     }
     std::wstring profile, temporary;
     if (!saveDirectory.empty()) {
-        profile = ProfilePath(saveDirectory);
-        auto images = ReadSection(TraySupport::ReadText(profile), L"[monitors]");
+        profile = PortableIni::Path(saveDirectory);
+        std::wstring original;
+        if (!PortableIni::Read(profile, original)) {
+            error = L"无法读取 groups.ini，未更改壁纸。";
+            return false;
+        }
+        auto images = PortableIni::Section(original, L"[monitors]");
         for (const auto &change : changes)
             images[Escape(change.monitor.identity)] = PortablePath(saveDirectory, change.image);
         std::wstring text =
-            L"[Settings]\nPosition=" + std::to_wstring(appliedPosition) + L"\n\n[Monitors]\n";
+            L"[Wallpaper]\nPosition=" + std::to_wstring(appliedPosition) + L"\n\n[Monitors]\n";
         for (const auto &[identity, image] : images)
             text += identity + L"=" + image + L"\n";
+        text = PortableIni::Replace(original, {L"[wallpaper]", L"[monitors]"}, text);
         temporary = profile + L".tmp";
         if (!TraySupport::WriteText(temporary, text)) {
             DeleteFileW(temporary.c_str());
@@ -479,10 +459,9 @@ bool Apply(const std::vector<Change> &changes, DESKTOP_WALLPAPER_POSITION positi
 }
 
 bool Reapply(const std::wstring &directory, std::wstring &error) {
-    auto profile = TraySupport::ReadText(ProfilePath(directory));
-    auto images = ReadSection(profile, L"[monitors]");
-    auto defaults =
-        ReadSection(TraySupport::ReadText(directory + L"\\wallpapers.ini"), L"[byresolution]");
+    auto profile = TraySupport::ReadText(PortableIni::Path(directory));
+    auto images = PortableIni::Section(profile, L"[monitors]");
+    auto defaults = PortableIni::Section(profile, L"[byresolution]");
     Service service;
     Snapshot current;
     if (!ReadSnapshot(service, current, error))
@@ -504,7 +483,7 @@ bool Reapply(const std::wstring &directory, std::wstring &error) {
         return false;
     }
     auto position = current.position;
-    auto savedPosition = ReadSection(profile, L"[settings]")[L"position"];
+    auto savedPosition = PortableIni::Section(profile, L"[wallpaper]")[L"position"];
     if (savedPosition.size() == 1 && savedPosition[0] >= L'0' && savedPosition[0] <= L'5')
         position = static_cast<DESKTOP_WALLPAPER_POSITION>(savedPosition[0] - L'0');
     if (position == DWPOS_SPAN)

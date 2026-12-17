@@ -294,7 +294,7 @@ static bool ApplySettings(HWND h, bool closing) {
         MessageBoxW(h, L"配置保存失败，尚未应用。", L"TrayGroups", MB_ICONERROR);
         return false;
     }
-    // 两份配置分别原子写入；截图配置失败时回滚分组配置，避免部分应用。
+    // 各节按顺序提交，后续操作失败时回滚已提交的节。
     if (captureChanged && !CaptureTimer::SavePreferences(capture, error)) {
         if (configChanged && !settingsConfig.Save(configPath))
             error += L"\n分组配置回滚失败，请检查目录权限。";
@@ -318,7 +318,8 @@ static bool ApplySettings(HWND h, bool closing) {
         settingsConfig = settingsDraft;
     if (groupingChanged || bindingsChanged) {
         matchState = settingsMatchState;
-        Refresh(true);
+        // 关闭折叠时才全部恢复。普通分组变更只处理新增和取消的图标。
+        Refresh(!settingsConfig.foldIcons);
         settingsMatchState = matchState;
         if (!closing)
             FillSettings();
@@ -460,7 +461,7 @@ static LRESULT CALLBACK SettingsSheetProc(HWND window, UINT message, WPARAM w, L
         DestroyWindow(window);
         return 0;
     }
-    if (message == WM_TIMER && w == 1) {
+    if (message == WM_TIMER && w == 1 && IsWindowVisible(settingsPages[2])) {
         SetDlgItemTextW(settingsPages[2], IDC_CAPTURE_STATUS, CaptureTimer::StatusText().c_str());
         return 0;
     }
@@ -548,6 +549,10 @@ static void ReloadSettingsPage() {
     FillSettings();
     fillingSettings = true;
     FillPanelSettings();
+    captureDraft = CaptureTimer::GetPreferences();
+    SetDlgItemTextW(settingsPages[2], IDC_CAPTURE_DIRECTORY, captureDraft.directory.c_str());
+    SetDlgItemTextW(settingsPages[2], IDC_CAPTURE_FORMAT, captureDraft.format.c_str());
+    SetDlgItemInt(settingsPages[2], IDC_CAPTURE_INTERVAL, captureDraft.intervalMinutes, FALSE);
     fillingSettings = false;
 }
 

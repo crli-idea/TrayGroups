@@ -17,10 +17,14 @@ static bool RecoveryNumber(const std::wstring &text, uint64_t &value) {
     value = wcstoull(text.c_str(), &end, 10);
     return errno != ERANGE && end && *end == 0;
 }
-static bool ReadRecoveryFile(const std::wstring &path, std::vector<Hidden> &records) {
+static bool ReadRecoveryFile(const std::wstring &path, std::vector<Hidden> &records,
+                             std::wstring *original = nullptr) {
     if (GetFileAttributesW(path.c_str()) == INVALID_FILE_ATTRIBUTES)
         return GetLastError() == ERROR_FILE_NOT_FOUND;
-    std::wstring text = Trim(ReadText(path));
+    std::wstring text = ReadText(path);
+    if (original)
+        *original = text;
+    text = Trim(text);
     if (!text.empty() && text[0] == 0xfeff)
         text.erase(0, 1);
     if (text.empty())
@@ -154,10 +158,10 @@ static void MergeRecovery(const std::vector<Hidden> &records) {
             hidden.push_back(record);
     }
 }
-static bool ImportRecovery() {
+static bool ImportRecovery(std::wstring *original = nullptr) {
     // 磁盘记录是恢复依据，刷新前也要合并；内存为空不能视为已经恢复成功。
     std::vector<Hidden> records;
-    recoveryHealthy = ReadRecoveryFile(recoveryPath, records);
+    recoveryHealthy = ReadRecoveryFile(recoveryPath, records, original);
     if (recoveryHealthy && !legacyRecoveryPath.empty() && legacyRecoveryPath != recoveryPath)
         recoveryHealthy = ReadRecoveryFile(legacyRecoveryPath, records);
     if (!recoveryHealthy) {
@@ -167,7 +171,7 @@ static bool ImportRecovery() {
     MergeRecovery(records);
     return true;
 }
-static bool WriteRecovery(bool reuseUnchanged = false) {
+static bool WriteRecovery(bool reuseUnchanged = false, const std::wstring *original = nullptr) {
     // 先落盘再隐藏；临时文件 + FlushFileBuffers + 原子替换避免留下半份正式记录。
     if (hidden.empty()) {
         bool ok = DeleteFileW(recoveryPath.c_str()) || GetLastError() == ERROR_FILE_NOT_FOUND;
@@ -194,7 +198,7 @@ static bool WriteRecovery(bool reuseUnchanged = false) {
     if (reuseUnchanged &&
         (legacyRecoveryPath.empty() || legacyRecoveryPath == recoveryPath ||
          GetFileAttributesW(legacyRecoveryPath.c_str()) == INVALID_FILE_ATTRIBUTES) &&
-        ReadText(recoveryPath) == text)
+        (original ? *original == text : ReadText(recoveryPath) == text))
         return true;
     std::wstring temporary = recoveryPath + L".tmp";
     auto bytes = Utf8(text);

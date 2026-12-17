@@ -1,3 +1,4 @@
+#include "PortableIni.h"
 #include "TrayConfig.h"
 #include "../common/TraySupport.h"
 #include <algorithm>
@@ -117,11 +118,6 @@ std::wstring Settings::WindowSection() const {
     return L"[Window]\nLeft=" + std::to_wstring(settingsX) + L"\nTop=" +
            std::to_wstring(settingsY) + L"\n";
 }
-static bool AtomicConfig(const std::wstring &configPath, const std::wstring &text) {
-    std::wstring tmp = configPath + L".tmp";
-    return WriteText(tmp, text) && MoveFileExW(tmp.c_str(), configPath.c_str(),
-                                               MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH);
-}
 // 后台细分规则时只替换目标键，保留手写注释、组名和其他设置。
 bool RefineIconRule(const std::wstring &path, const std::wstring &oldKey,
                     const std::wstring &newKey, const std::wstring &group) {
@@ -153,7 +149,7 @@ bool RefineIconRule(const std::wstring &path, const std::wstring &oldKey,
     }
     if (offset == std::wstring::npos || ReadText(path) != text)
         return false;
-    return AtomicConfig(path, text.replace(offset, length, newKey));
+    return PortableIni::Save(path, text.replace(offset, length, newKey));
 }
 bool Settings::Save(const std::wstring &configPath) const {
     std::wstring text =
@@ -196,35 +192,33 @@ bool Settings::Save(const std::wstring &configPath) const {
         text += std::to_wstring(n + 1) + L"=" + Escape(panel.groupOrder[n]) + L"\n";
     if (haveSettingsPosition)
         text += L"\n" + WindowSection();
-    return AtomicConfig(configPath, text);
+    std::wstring original;
+    if (!PortableIni::Read(configPath, original))
+        return false;
+    auto extra = PortableIni::Without(original, {L"[settings]", L"[programs]", L"[paths]",
+                                                 L"[icons]", L"[grouplabelsizes]",
+                                                 L"[grouplabelwidths]", L"[grouplabelheights]",
+                                                 L"[panel]", L"[grouporder]", L"[window]"});
+    if (!extra.empty())
+        text += L"\n" + extra;
+    return PortableIni::Save(configPath, text);
 }
 bool Settings::SaveWindowPosition(const std::wstring &configPath, int left, int top) {
     settingsX = left;
     settingsY = top;
     haveSettingsPosition = true;
-    // Only merge the Window section: closing must not save unsaved group edits.
-    std::wstring original = ReadText(configPath), text;
-    size_t start = 0;
-    bool skip = false;
-    while (start < original.size()) {
-        size_t end = original.find(L'\n', start);
-        if (end == std::wstring::npos)
-            end = original.size();
-        std::wstring line = original.substr(start, end - start), trimmed = Trim(line);
-        start = end + 1;
-        if (!trimmed.empty() && trimmed.front() == L'[' && trimmed.back() == L']')
-            skip = Lower(trimmed) == L"[window]";
-        if (!skip)
-            text += line + L"\n";
-    }
-    size_t last = text.find_last_not_of(L" \t\r\n");
-    text = last == std::wstring::npos ? L"" : text.substr(0, last + 1);
-    return AtomicConfig(configPath, text + L"\n\n" + WindowSection());
+    std::wstring original;
+    if (!PortableIni::Read(configPath, original))
+        return false;
+    auto text = PortableIni::Replace(original, {L"[window]"}, WindowSection());
+    return text == original || PortableIni::Save(configPath, text);
 }
 
 bool PauseFolding(const std::wstring &configPath) {
     // Change only the pause flag, preserving any unapplied settings in the UI.
-    std::wstring text = ReadText(configPath), section;
+    std::wstring text, section;
+    if (!PortableIni::Read(configPath, text))
+        return false;
     size_t at = 0, insert = std::wstring::npos;
     while (at < text.size()) {
         size_t end = text.find(L'\n', at);
@@ -240,7 +234,7 @@ bool PauseFolding(const std::wstring &configPath) {
             if (equals != std::wstring::npos &&
                 Lower(Trim(line.substr(0, equals))) == L"foldoriginalicons") {
                 text.replace(at, end - at, L"FoldOriginalIcons=0");
-                return AtomicConfig(configPath, text);
+                return PortableIni::Save(configPath, text);
             }
         }
         at = end + 1;
@@ -249,7 +243,7 @@ bool PauseFolding(const std::wstring &configPath) {
         text = L"[Settings]\nFoldOriginalIcons=0\n\n" + text;
     else
         text.insert(insert, L"\nFoldOriginalIcons=0\n");
-    return AtomicConfig(configPath, text);
+    return PortableIni::Save(configPath, text);
 }
 
 } // namespace TrayConfig

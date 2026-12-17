@@ -20,6 +20,7 @@
 #include "../common/NativeResources.h"
 #include "../common/TraySupport.h"
 #include "../config/TrayConfig.h"
+#include "../config/PortableIni.h"
 #include "../tray/TrayIdentity.h"
 #include "../tray/TrayGuid.h"
 #include "../tray/TrayPanel.h"
@@ -328,8 +329,8 @@ static void Refresh(bool restore = false, bool includeImages = false) {
     TrayPanel::ResolveHints(current, settingsConfig, items, ExplorerProbe());
     items = std::move(current);
     SyncNotifications();
-    RestoreUnassigned();
-    FoldAssigned();
+    if (RestoreUnassigned())
+        FoldAssigned(true);
     refreshing = false;
 }
 #include "../tray/TrayForwarding.h"
@@ -655,14 +656,18 @@ static LRESULT CALLBACK MainProc(HWND h, UINT msg, WPARAM w, LPARAM l) {
         return 0;
     }
     if (msg == RefreshApp) {
-        RestoreHidden();
         LoadSettings();
-        Refresh();
+        CaptureTimer::ReloadPreferences();
+        Refresh(!settingsConfig.foldIcons);
         ReloadSettingsPage();
         return 0;
     }
     if (msg == WM_COMMAND && HandleTrayCommand(h, LOWORD(w)))
         return 0;
+    if (msg == WM_TIMECHANGE || (msg == WM_POWERBROADCAST && w == PBT_APMRESUMEAUTOMATIC)) {
+        CaptureTimer::Reschedule();
+        return TRUE;
+    }
     if (msg == WM_WTSSESSION_CHANGE) {
         CaptureTimer::OnSessionChange(w);
         return 0;
@@ -724,7 +729,7 @@ static LRESULT CALLBACK MainProc(HWND h, UINT msg, WPARAM w, LPARAM l) {
 int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, LPWSTR cmd, int) {
     baseDir = ExePath();
     baseDir.resize(baseDir.find_last_of(L'\\'));
-    configPath = baseDir + L"\\groups.ini";
+    configPath = PortableIni::Path(baseDir);
     recoveryPath = baseDir + L"\\restore-icons.ini";
     SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
     std::wstring args = Trim(cmd ? cmd : L"");

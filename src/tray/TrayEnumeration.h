@@ -12,6 +12,7 @@ struct TrayScanContext {
     // Cache only within this scan: PIDs and HWNDs may be reused after it ends.
     std::map<DWORD, TrayProcessInfo> processes;
     std::map<HWND, std::wstring> classes;
+    const TrayItem *target = nullptr;
     const TrayProcessInfo &Process(DWORD pid) {
         auto found = processes.find(pid);
         if (found != processes.end())
@@ -57,6 +58,10 @@ static void ReadToolbar(HWND toolbar, TrayScanContext &scan) {
                 !ReadMemory(process, (ULONG_PTR)memory, button) || !button.dwData ||
                 !ReadMemory(process, button.dwData, data) || !IsWindow((HWND)data.owner))
                 continue;
+            // 仅点击核验时跳过其他程序的路径、窗口类及提示读取。保留所有同地址位置。
+            if (scan.target &&
+                (scan.target->owner != (HWND)data.owner || scan.target->id != data.id))
+                continue;
             DWORD ownerPid = 0;
             GetWindowThreadProcessId((HWND)data.owner, &ownerPid);
             if (ownerPid == GetCurrentProcessId()
@@ -82,7 +87,8 @@ static void ReadToolbar(HWND toolbar, TrayScanContext &scan) {
             item.ownerClass = scan.Class(item.owner, ownerPid);
             item.runtime = {ownerPid, owner.started, item.owner, item.id};
             DWORD_PTR chars = 0;
-            if (Send(toolbar, TB_GETBUTTONTEXTW, item.command, (LPARAM)memory, chars) &&
+            if (!scan.target &&
+                Send(toolbar, TB_GETBUTTONTEXTW, item.command, (LPARAM)memory, chars) &&
                 chars > 0 && chars < 1500) {
                 std::vector<wchar_t> text(chars + 1, 0);
                 SIZE_T got = 0;
@@ -111,10 +117,11 @@ static BOOL CALLBACK ReadRoot(HWND h, LPARAM p) {
         EnumChildWindows(h, ReadChild, p);
     return TRUE;
 }
-static std::vector<TrayItem> ReadTrayLocations(bool includeImages = false) {
+static std::vector<TrayItem> ReadTrayLocations(bool includeImages = false,
+                                               const TrayItem *target = nullptr) {
     // 保留每个工具栏位置供恢复核验；返回图标副本的所有权交给调用者 FreeItems。
     std::vector<TrayItem> result;
-    TrayScanContext scan{result, includeImages, {}, {}};
+    TrayScanContext scan{result, includeImages, {}, {}, target};
     EnumWindows(ReadRoot, (LPARAM)&scan);
     ResolveTrayGuids(result);
     return result;

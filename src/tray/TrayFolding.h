@@ -5,9 +5,10 @@ static bool OwnsHidden(const TrayItem &i) {
     return std::any_of(hidden.begin(), hidden.end(),
                        [&](const Hidden &h) { return RecoveryMatches(h, i); });
 }
-static void RestoreUnassigned() {
-    if (!ImportRecovery())
-        return;
+static bool RestoreUnassigned() {
+    std::wstring original;
+    if (!ImportRecovery(&original))
+        return false;
     std::vector<Hidden> keep, restore;
     for (const auto &record : hidden) {
         if (record.originalHidden)
@@ -29,11 +30,11 @@ static void RestoreUnassigned() {
     for (auto &pending : RestoreBatch(restore))
         keep.push_back(std::move(pending));
     hidden = std::move(keep);
-    WriteRecovery(true);
+    return WriteRecovery(true, &original);
 }
-static void FoldAssigned() {
+static void FoldAssigned(bool recoveryLoaded = false) {
     // 退出/销毁阶段绝不重新折叠；写入恢复日志和看护握手必须发生在实际隐藏之前。
-    if (!settingsConfig.foldIcons || !lifecycle.CanFold() || !ImportRecovery())
+    if (!settingsConfig.foldIcons || !lifecycle.CanFold() || (!recoveryLoaded && !ImportRecovery()))
         return;
     std::vector<size_t> todo;
     for (size_t n = 0; n < items.size(); ++n)

@@ -1,4 +1,4 @@
-$ErrorActionPreference = 'Stop'
+﻿$ErrorActionPreference = 'Stop'
 $projectRoot = Split-Path -Parent $PSScriptRoot
 $output = Join-Path $PSScriptRoot 'build\settings-shell'
 $portable = Join-Path $output 'portable'
@@ -36,9 +36,7 @@ if ([TrayGroupsSettingsShell]::FindWindow('Crli.TrayGroups.Native', $null) -ne [
 }
 $binary = Join-Path $portable 'TrayGroups.exe'
 Copy-Item -LiteralPath (Join-Path $projectRoot 'test\build\TrayGroups.exe') -Destination $binary -Force
-Copy-Item -LiteralPath (Join-Path $projectRoot 'defaults\groups.ini') -Destination (Join-Path $portable 'groups.ini') -Force
-@{OutputDirectory=(Join-Path $portable 'Captures'); FileNameFormat='HH-mm'; IntervalMinutes=1440} |
-    ConvertTo-Json -Compress | Set-Content -Encoding UTF8 -LiteralPath (Join-Path $portable 'config.json')
+(Get-Content (Join-Path $projectRoot 'defaults\groups.ini') -Encoding UTF8 -Raw).Replace('IntervalMinutes=10','IntervalMinutes=1440') | Set-Content -LiteralPath (Join-Path $portable 'groups.ini') -Encoding UTF8
 $checks = [System.Collections.Generic.List[string]]::new()
 $app = $null
 try {

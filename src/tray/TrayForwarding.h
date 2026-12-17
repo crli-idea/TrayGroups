@@ -56,9 +56,9 @@ static void CloseMenuOverflow() {
         PostMessageW(window, WM_KEYDOWN, VK_ESCAPE, 1);
 }
 static bool PrepareMenuAnchor(const TrayItem &item) {
-    if (!mainWindow || !settingsConfig.foldIcons || !lifecycle.CanFold() ||
-        item.version != 0 || item.usesGuid || !item.addressKnown || !(item.state & TBSTATE_HIDDEN) ||
-        item.pending || item.group.empty() || !OwnsHidden(item))
+    if (!mainWindow || !settingsConfig.foldIcons || !lifecycle.CanFold() || item.version != 0 ||
+        item.usesGuid || !item.addressKnown || !(item.state & TBSTATE_HIDDEN) || item.pending ||
+        item.group.empty() || !OwnsHidden(item))
         return false;
     HWND overflow = FindWindowW(L"NotifyIconOverflowWindow", nullptr);
     if (!overflow || !IsChild(overflow, item.toolbar))
@@ -66,7 +66,7 @@ static bool PrepareMenuAnchor(const TrayItem &item) {
     auto probe = ExplorerProbe();
     HWND button = OverflowButton(overflow);
     if ((!probe.overflowOpen && !button) || probe.lookup(item.owner, item.id, {}) == S_OK ||
-        !NativeVisibility(item, false))
+        !RequestVisibility(item, false))
         return false;
     if (!IsWindowVisible(overflow) && button && probe.lookup(item.owner, item.id, {}) == S_FALSE) {
         DWORD_PTR result = 0;
@@ -78,15 +78,18 @@ static bool PrepareMenuAnchor(const TrayItem &item) {
 }
 static bool Forward(const TrayItem &identity, int action, POINT pos) {
     // 点击前重找同一生命周期的原图标，沿用它最新的回调和协议版本。
-    // Resolve latest callback/version after an application changes its icon.
-    auto current = ReadTray(false);
+    // 旧协议右键临时显示之前仍要全量判定分组冲突，其他点击只读目标图标。
+    auto targetOnly = [&] { return TrayPanel::UniqueIcons(ReadTrayLocations(false, &identity)); };
+    bool needsGroup =
+        action == 2 && identity.version == 0 && !identity.usesGuid && OwnsHidden(identity);
+    auto current = needsGroup ? ReadTray(false) : targetOnly();
     auto match = TrayPanel::ClickTarget(identity, current);
     bool ok = false;
     bool valid = match && CommandMatches(*match);
     bool anchored = valid && action == 2 && PrepareMenuAnchor(*match);
     if (anchored) {
         // 显隐操作会让 Explorer 重排工具栏，旧命令编号不能继续使用。
-        current = ReadTray(false);
+        current = targetOnly();
         match = TrayPanel::ClickTarget(identity, current);
         valid = match && CommandMatches(*match);
     }
@@ -106,10 +109,10 @@ static bool Forward(const TrayItem &identity, int action, POINT pos) {
     }
     if (DebugLog::enabled)
         DebugLog::Write(L"FORWARD " + identity.process + L" id=" + Number(identity.id) +
-                        L" action=" + Number(action) + L" posted=" + Number(ok) +
-                        L" target=" + Number(match != nullptr) +
-                        L" version=" + Number(match ? match->version : identity.version) +
-                        L" anchor=" + Number(anchored));
+                        L" action=" + Number(action) + L" posted=" + Number(ok) + L" target=" +
+                        Number(match != nullptr) + L" version=" +
+                        Number(match ? match->version : identity.version) + L" anchor=" +
+                        Number(anchored));
     FreeItems(current);
     return ok;
 }

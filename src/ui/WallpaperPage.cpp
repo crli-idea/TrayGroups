@@ -363,7 +363,7 @@ INT_PTR Handle(HWND page, UINT message, WPARAM w, LPARAM) {
             Wallpaper::DefaultImage(state->directory, monitor.rect.right - monitor.rect.left,
                                     monitor.rect.bottom - monitor.rect.top);
         if (path.empty() || GetFileAttributesW(path.c_str()) == INVALID_FILE_ATTRIBUTES) {
-            Status(page, L"该分辨率的默认图片未配置或不存在，请检查程序旁 wallpapers.ini。");
+            Status(page, L"该分辨率的默认图片未配置或不存在，请检查程序旁 groups.ini。");
         } else {
             SetDlgItemTextW(page, IDC_WALL_IMAGE, path.c_str());
             Preview(page, *state, path);

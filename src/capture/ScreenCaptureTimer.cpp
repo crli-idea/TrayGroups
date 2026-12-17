@@ -17,6 +17,7 @@
 #include <vector>
 #include "../common/DebugLog.h"
 #include "CaptureTimer.h"
+#include "../config/PortableMigration.h"
 #include "../common/NativeResources.h"
 #include "../common/NativeHandles.h"
 #include "../ui/UiStyle.h"
@@ -41,7 +42,7 @@ static HFONT font = nullptr;
 static std::atomic<bool> busy(false);
 static std::atomic<SIZE_T> capturePeak(0);
 static bool paused = false, locked = false, stopRequested = false;
-static ULONGLONG nextTime = 0, previousTime = 0;
+static ULONGLONG nextTime = 0;
 static UINT taskbarCreated;
 static std::wstring completionStatus = L"尚未截图";
 
@@ -56,13 +57,6 @@ static std::string Utf8(const std::wstring &s) {
         WideCharToMultiByte(CP_UTF8, 0, s.data(), s.size(), &r[0], n, nullptr, nullptr);
     return r;
 }
-static std::wstring Wide(const std::string &s) {
-    int n = MultiByteToWideChar(CP_UTF8, 0, s.data(), s.size(), nullptr, 0);
-    std::wstring r(n, 0);
-    if (n)
-        MultiByteToWideChar(CP_UTF8, 0, s.data(), s.size(), &r[0], n);
-    return r;
-}
 static bool WriteAll(HANDLE h, const void *p, DWORD n) {
     DWORD wrote = 0;
     return WriteFile(h, p, n, &wrote, nullptr) && wrote == n;
@@ -75,22 +69,6 @@ static bool TextFile(const std::wstring &path, const std::wstring &text) {
     auto b = Utf8(text);
     bool ok = WriteAll(h, b.data(), b.size());
     return ok;
-}
-static std::wstring ReadFileText(const std::wstring &path) {
-    NativeHandles::Handle h(CreateFileW(path.c_str(), GENERIC_READ,
-                                        FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING,
-                                        FILE_ATTRIBUTE_NORMAL, nullptr));
-    if (!h)
-        return L"";
-    DWORD size = GetFileSize(h, nullptr);
-    if (size > 1024 * 1024) {
-        return L"";
-    }
-    std::string b(size, 0);
-    DWORD n = 0;
-    ReadFile(h, b.empty() ? nullptr : &b[0], size, &n, nullptr);
-    b.resize(n);
-    return Wide(b);
 }
 static std::wstring Json(const std::wstring &s) {
     std::wstring r = L"\"";
@@ -272,8 +250,8 @@ static std::wstring FormatName(const std::wstring &format, const SYSTEMTIME &t) 
         return L"";
     return r;
 }
-static void Load() {
-    std::wstring text = ReadFileText(configPath);
+static Settings LegacySettings(const std::wstring &text) {
+    Settings settings;
     settings.directory = JsonValue(text, L"OutputDirectory");
     settings.format = JsonValue(text, L"FileNameFormat");
     settings.intervalMinutes = 10;
@@ -299,16 +277,57 @@ static void Load() {
         settings.directory = root + L"\\Captures";
     if (settings.format.empty())
         settings.format = L"HH-mm";
+    return settings;
+}
+static std::wstring CaptureSection(const Settings &value) {
+    auto directory = value.directory;
+    auto prefix = root + L"\\";
+    if (directory.size() > prefix.size() &&
+        !_wcsnicmp(directory.c_str(), prefix.c_str(), prefix.size()))
+        directory.erase(0, prefix.size());
+    return L"[Capture]\nOutputDirectory=" + directory + L"\nFileNameFormat=" + value.format +
+           L"\nIntervalMinutes=" + std::to_wstring(value.intervalMinutes) + L"\n";
+}
+static std::wstring ConvertLegacy(const std::wstring &json) {
+    auto old = LegacySettings(json);
+    if (old.directory.find_first_of(L"\r\n") != std::wstring::npos ||
+        old.format.find_first_of(L"\r\n") != std::wstring::npos)
+        return {};
+    if (!json.empty() && (json.find(L'}') == std::wstring::npos ||
+                          (JsonValue(json, L"OutputDirectory").empty() &&
+                           JsonValue(json, L"FileNameFormat").empty() &&
+                           json.find(L"\"IntervalMinutes\"") == std::wstring::npos)))
+        return {};
+    return CaptureSection(old);
+}
+static void Load() {
+    auto fields = PortableIni::Section(TraySupport::ReadText(configPath), L"[capture]");
+    Settings next;
+    next.directory = fields[L"outputdirectory"];
+    if (next.directory.empty())
+        next.directory = L"Captures";
+    if (next.directory.find(L"\\\\") != 0 &&
+        !(next.directory.size() > 1 && next.directory[1] == L':'))
+        next.directory = root + L"\\" + next.directory;
+    if (!fields[L"filenameformat"].empty())
+        next.format = fields[L"filenameformat"];
+    auto interval = fields[L"intervalminutes"];
+    if (!interval.empty() && interval.find_first_not_of(L"0123456789") == std::wstring::npos) {
+        auto minutes = wcstoul(interval.c_str(), nullptr, 10);
+        if (ValidInterval(minutes))
+            next.intervalMinutes = minutes;
+    }
+    settings = std::move(next);
 }
 static bool Save(const Settings &s) {
     if (!ValidInterval(s.intervalMinutes))
         return false;
-    std::wstring tmp = configPath + L".tmp";
-    return TextFile(tmp, L"{\"OutputDirectory\":" + Json(s.directory) + L",\"FileNameFormat\":" +
-                             Json(s.format) + L",\"IntervalMinutes\":" +
-                             std::to_wstring(s.intervalMinutes) + L"}\n") &&
-           MoveFileExW(tmp.c_str(), configPath.c_str(),
-                       MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH);
+    std::wstring original;
+    return s.directory.find_first_of(L"\r\n") == std::wstring::npos &&
+           s.format.find_first_of(L"\r\n") == std::wstring::npos &&
+           PortableIni::Read(configPath, original) &&
+           PortableIni::Save(configPath,
+                             PortableIni::Replace(original, {L"[capture]"}, CaptureSection(s)));
 }
 static bool DesktopAvailable() {
     HDESK d = OpenInputDesktop(0, FALSE, DESKTOP_READOBJECTS);
@@ -697,8 +716,7 @@ static LRESULT CALLBACK SettingsProc(HWND h, UINT msg, WPARAM w, LPARAM l) {
             return 0;
         }
         settings = changed;
-        previousTime = Now();
-        nextTime = Next(previousTime);
+        Reschedule();
         DestroyWindow(h);
         return 0;
     }
@@ -852,7 +870,7 @@ static void Menu() {
         QueueCapture();
     else if (cmd == 2) {
         paused = !paused;
-        nextTime = Next(Now());
+        Reschedule();
         Notification(false);
     } else if (cmd == 3)
         ShowSettings();
@@ -880,35 +898,21 @@ static LRESULT CALLBACK MainProc(HWND h, UINT msg, WPARAM w, LPARAM l) {
             ShowSettings();
         return 0;
     }
-    if (msg == WM_TIMER) {
-        if (stopRequested) {
-            if (!busy)
-                DestroyWindow(h);
-            return 0;
-        }
-        ULONGLONG now = Now();
-        if (now + 20000000 < previousTime || now > previousTime + 100000000)
-            nextTime = Next(now);
-        previousTime = now;
-        if (now >= nextTime) {
-            nextTime = Next(now);
-            if (!paused && !locked)
-                QueueCapture();
-            Notification(false);
-        }
+    if (msg == WM_TIMER && w == IntegratedTimer) {
+        OnTimer();
+        Notification(false);
         return 0;
     }
     if (msg == WM_WTSSESSION_CHANGE) {
-        if (w == WTS_SESSION_LOCK)
-            locked = true;
-        else if (w == WTS_SESSION_UNLOCK) {
-            locked = false;
-            nextTime = Next(Now());
-        }
+        OnSessionChange(w);
         return 0;
     }
+    if (msg == WM_TIMECHANGE || (msg == WM_POWERBROADCAST && w == PBT_APMRESUMEAUTOMATIC))
+        Reschedule();
     if (msg == WorkerDone) {
         busy = false;
+        if (stopRequested)
+            DestroyWindow(h);
         Log(L"CAPTURE completed success=" + std::to_wstring(w));
         return 0;
     }
@@ -932,7 +936,7 @@ static LRESULT CALLBACK MainProc(HWND h, UINT msg, WPARAM w, LPARAM l) {
         return 0;
     }
     if (msg == WM_DESTROY) {
-        KillTimer(h, 1);
+        KillTimer(h, IntegratedTimer);
         WTSUnRegisterSessionNotification(h);
         NOTIFYICONDATAW n = {};
         n.cbSize = sizeof(n);
@@ -962,21 +966,10 @@ void Initialize(HWND owner, HINSTANCE instance, const std::wstring &directory) {
     completionMessage = IntegratedDone;
     stopRequested = false;
     root = directory;
-    configPath = root + L"\\config.json";
-    bool migrate = GetFileAttributesW(configPath.c_str()) == INVALID_FILE_ATTRIBUTES;
-    if (migrate) {
-        std::wstring legacy = root + L"\\ScreenCaptureTimer\\config.json";
-        if (GetFileAttributesW(legacy.c_str()) != INVALID_FILE_ATTRIBUTES)
-            configPath = legacy;
-    }
+    configPath = PortableIni::Path(root);
+    if (!PortableIni::Migrate(root, ConvertLegacy))
+        Log(L"CONFIG migration incomplete; check legacy files and groups.ini");
     Load();
-    if (GetFileAttributesW(configPath.c_str()) == INVALID_FILE_ATTRIBUTES && !Save(settings))
-        Log(L"CONFIG ERROR cannot create portable config");
-    if (configPath != root + L"\\config.json") {
-        configPath = root + L"\\config.json";
-        if (!Save(settings))
-            Log(L"CONFIG ERROR cannot migrate portable config");
-    }
     LOGFONTW lf = {};
     lf.lfHeight = -14;
     wcscpy_s(lf.lfFaceName, L"Microsoft YaHei UI");
@@ -995,10 +988,7 @@ void Initialize(HWND owner, HINSTANCE instance, const std::wstring &directory) {
         wc.hbrBackground = (HBRUSH)(COLOR_WINDOW + 1);
         RegisterClassW(&wc);
     }
-    previousTime = Now();
-    nextTime = Next(previousTime);
-    if (!SetTimer(mainWindow, IntegratedTimer, 500, nullptr))
-        Log(L"ERROR SetTimer win32=" + std::to_wstring(GetLastError()));
+    Reschedule();
     Log(L"START integrated capture; fileFormat=" + settings.format + L" output=" +
         settings.directory);
 }
@@ -1036,27 +1026,49 @@ bool SavePreferences(const Preferences &value, std::wstring &error) {
         return false;
     }
     settings = std::move(changed);
-    previousTime = Now();
-    nextTime = Next(previousTime);
+    Reschedule();
     return true;
 }
-void OnTimer() {
-    ULONGLONG now = Now();
-    if (now + 20000000 < previousTime || now > previousTime + 100000000)
-        nextTime = Next(now);
-    previousTime = now;
-    if (now >= nextTime) {
-        nextTime = Next(now);
-        if (!paused && !locked)
-            QueueCapture();
+// Windows 计时器会重复触发，每次按当地时间重新计算下一个边界，避免累积漂移。
+static UINT DelayUntil(ULONGLONG now, ULONGLONG target) {
+    return target > now ? (UINT)((target - now + 9999) / 10000) : USER_TIMER_MINIMUM;
+}
+static void ArmTimer(ULONGLONG now) {
+    if (!mainWindow)
+        return;
+    KillTimer(mainWindow, IntegratedTimer);
+    if (!stopRequested && !locked && !paused &&
+        !SetTimer(mainWindow, IntegratedTimer, DelayUntil(now, nextTime), nullptr))
+        Log(L"ERROR SetTimer win32=" + std::to_wstring(GetLastError()));
+}
+void Reschedule() {
+    auto now = Now();
+    nextTime = Next(now);
+    ArmTimer(now);
+}
+void ReloadPreferences() {
+    if (initialized) {
+        Load();
+        Reschedule();
     }
 }
+static void CheckDeadline(ULONGLONG now) {
+    // 已排队的旧 WM_TIMER 可能晚于暂停、改配置或锁屏消息抵达。
+    if (stopRequested || paused || locked)
+        return;
+    bool due = now >= nextTime && now - nextTime <= 100000000ULL;
+    nextTime = Next(now);
+    ArmTimer(now);
+    if (due)
+        QueueCapture();
+}
+void OnTimer() {
+    CheckDeadline(Now());
+}
 void OnSessionChange(WPARAM event) {
-    if (event == WTS_SESSION_LOCK)
-        locked = true;
-    else if (event == WTS_SESSION_UNLOCK) {
-        locked = false;
-        nextTime = Next(Now());
+    if (event == WTS_SESSION_LOCK || event == WTS_SESSION_UNLOCK) {
+        locked = event == WTS_SESSION_LOCK;
+        Reschedule();
     }
 }
 void OnCompletion(bool success) {
@@ -1071,6 +1083,7 @@ void OnCompletion(bool success) {
 }
 void PrepareStop() {
     stopRequested = true;
+    KillTimer(mainWindow, IntegratedTimer);
 }
 std::wstring StatusText(bool compact) {
     if (!initialized)
@@ -1083,8 +1096,9 @@ std::wstring StatusText(bool compact) {
                          : locked ? L"锁屏暂停截图"
                                   : L"下次截图 " + std::wstring(stamp);
     if (compact)
-        return state + L"\r\n" + (completionStatus.find(L"失败") != std::wstring::npos
-                                     ? L"截图失败" : completionStatus);
+        return state + L"\r\n" +
+               (completionStatus.find(L"失败") != std::wstring::npos ? L"截图失败"
+                                                                     : completionStatus);
     return state + L" · " + completionStatus;
 }
 void ShowCaptureSettings() {
@@ -1119,7 +1133,7 @@ bool HandleMenu(UINT command) {
         QueueCapture();
     else if (command == PauseCommand) {
         paused = !paused;
-        nextTime = Next(Now());
+        Reschedule();
     } else if (command == SettingsCommand)
         ShowCaptureSettings();
     else if (command == ResourcesCommand)
@@ -1149,7 +1163,8 @@ int RunStandalone(HINSTANCE instance, LPWSTR command) {
     GetModuleFileNameW(nullptr, exe, 32768);
     root = exe;
     root.resize(root.find_last_of(L'\\'));
-    configPath = root + L"\\config.json";
+    configPath = PortableIni::Path(root);
+    PortableIni::Migrate(root, ConvertLegacy);
     std::wstring args = Trim(command ? command : L"");
     SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
     Load();
@@ -1204,10 +1219,8 @@ int RunStandalone(HINSTANCE instance, LPWSTR command) {
     ShowWindow(mainWindow, SW_HIDE);
     taskbarCreated = RegisterWindowMessageW(L"TaskbarCreated");
     WTSRegisterSessionNotification(mainWindow, NOTIFY_FOR_THIS_SESSION);
-    previousTime = Now();
-    nextTime = Next(previousTime);
+    Reschedule();
     Notification(true);
-    SetTimer(mainWindow, 1, 500, nullptr);
     Log(L"START native streaming; fileFormat=" + settings.format + L" output=" +
         settings.directory);
     if (args == L"--settings")

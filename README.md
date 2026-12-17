@@ -4,6 +4,8 @@
 
 SSH 地址：`git@github.com:crli-idea/TrayGroups.git`
 
+1.10.0 统一使用程序目录下的 `groups.ini`。定时截图按下一个截图时刻设置计时器。移动分组只更新有变动的图标，点击时减少重复读取，普通刷新只读取一次恢复记录。
+
 1.9.5 加快批量隐藏、取消分组和退出恢复。每批图标共用操作前后的托盘扫描，修改前逐个核对身份，结束后保留仍需重试的恢复记录。
 
 1.9.4 减少点击托盘图标后的重复扫描。仍保留六次检查，首次和末次完整核验，中间四次只查询已分组图标的隐藏状态。图标重新出现或工具栏命令失效时立即完整刷新。查询 GUID 时，如果系统快照里没有候选记录，就跳过该图标的进程路径查询。
@@ -151,7 +153,18 @@ GUID 来自 Explorer 的注册信息。窗口类别中的随机地址会去除�
 
 ## 本地配置
 
-同目录 groups.ini 为 UTF-8。启动自动读取；右键 T → “重新加载配置并刷新”可手动更新。“编辑 groups.ini 配置文件”可直接打开。
+所有用户设置都保存在程序目录的 `groups.ini`，采用 UTF-8。右键 T 选择「编辑 groups.ini 配置文件」即可打开，保存后选择「重新加载配置并刷新」。壁纸设置通过「重新应用壁纸」应用到桌面。
+
+| 设置 | 配置节 |
+|---|---|
+| 托盘分组与匹配 | `[Settings]`、`[Icons]`、`[Paths]`、`[Programs]` |
+| 面板外观与窗口位置 | `[Panel]`、`[GroupOrder]`、`[GroupLabelSizes]`、`[GroupLabelWidths]`、`[GroupLabelHeights]`、`[Window]` |
+| 定时截图 | `[Capture]` |
+| 壁纸显示方式、分辨率默认图、每台显示器的选择 | `[Wallpaper]`、`[ByResolution]`、`[Monitors]` |
+
+首次升级时，正常退出旧版，保留原配置，只替换 EXE。新版会把旧 `config.json`、`wallpapers.ini` 和可选的 `wallpaper-selection.ini` 合并到 `groups.ini` 的对应节。已有设置优先。成功后，原分组文件副本和已导入的旧文件保存在 `backup/pre-1.10-…/`。`--list` 和 `--panel` 只读取，不触发迁移。
+
+`restore-icons.ini` 由程序和恢复看护管理，`last-capture.json` 记录最近一次截图，`TrayGroups.debug.log` 是调试日志。更改设置只需编辑 `groups.ini`。
 
 ~~~ini
 [Settings]
@@ -219,6 +232,7 @@ Top=100
 | `src/tray/TrayGuid.h` / `.cpp` | 独立 COM 快照与真实 GUID/普通注册地址核验，无图标专用表 |
 | `src/tray/TrayTypes.h` | 图标信息、进程生命周期和恢复记录的数据类型 |
 | `src/tray/TrayDiagnostics.h` / `.cpp` | 图标详情文本、失效规则诊断及重新绑定校验 |
+| `src/config/PortableIni.h`、`PortableMigration.h` | 按配置节读写、合并旧版文件及备份 |
 | `src/tray/TrayEnumeration.h` | Explorer 托盘扫描；每轮独立的进程与窗口类别缓存 |
 | `src/tray/TrayVisibility.h` | 核验 Explorer 工具栏命令、进程身份，提交图标显隐请求 |
 | `src/tray/TrayFolding.h` | 批量折叠、取消分组、检查延迟重新出现的图标 |
@@ -262,7 +276,7 @@ Top=100
 
 图片可以分别设置；“居中 / 平铺 / 拉伸 / 适应 / 填充 / 跨屏”是 Windows 的全局设置，会影响所有屏幕。独立图片编辑时需要使用非跨屏模式；复制显示模式需要先在 Windows 改为扩展显示。Windows 正在轮换壁纸时页面会提示，应用静态图片可能改变该轮换状态。
 
-ZIP 附带两张原图：`resources/wallpaper_4717x2984.jpg`（横图）和 `resources/wallpaper_2832x4256.jpg`（竖图），文件名标注的是图片实际像素尺寸，不是显示器分辨率。程序旁 `wallpapers.ini` 用显示器物理分辨率选择默认图片；默认映射为：
+ZIP 附带两张原图：`resources/wallpaper_4717x2984.jpg`（横图）和 `resources/wallpaper_2832x4256.jpg`（竖图），文件名标注的是图片实际像素尺寸，不是显示器分辨率。`groups.ini` 的 `[ByResolution]` 按显示器物理分辨率选择默认图片。默认映射如下。
 
 ~~~ini
 [ByResolution]
@@ -270,9 +284,9 @@ ZIP 附带两张原图：`resources/wallpaper_4717x2984.jpg`（横图）和 `res
 1080x1920=resources\wallpaper_2832x4256.jpg
 ~~~
 
-在壁纸页选屏幕后点“默认图片”会读取对应项，点击“应用”后生效。可在 INI 中为其他分辨率增添路径；相对路径始终以 EXE 所在目录为基准，不受启动时工作目录影响。没有匹配的分辨率时会提示，并保留当前选择。整包解压和移动时请保留 `resources` 文件夹；升级时保留自己修改的 `wallpapers.ini`。
+在壁纸页选屏幕后点“默认图片”会读取对应项，点击“应用”后生效。可在 INI 中为其他分辨率增添路径；相对路径始终以 EXE 所在目录为基准，不受启动时工作目录影响。没有匹配的分辨率时会提示，并保留当前选择。整包解压和移动时请保留 `resources` 文件夹；升级时保留原 `groups.ini`。
 
-在壁纸页点击「应用」或「确定」后，TrayGroups 把本次应用的图片和显示方式保存到程序旁的 `wallpaper-selection.ini`。右键 T →「重新应用壁纸」会按显示器身份恢复已保存的图片。尚无个人记录的屏幕使用 `wallpapers.ini` 中匹配当前分辨率的默认图片。升级前选过的自定义图片可以在新版壁纸页重新选一次并应用。升级时保留 `wallpaper-selection.ini`。
+在壁纸页点击「应用」或「确定」后，TrayGroups 会把显示方式写到 `[Wallpaper]`，把各显示器的图片写到 `[Monitors]`。右键 T 选择「重新应用壁纸」可恢复上次选择，尚未选择图片的显示器使用 `[ByResolution]` 中对应的默认图。
 
 Windows 保存实际桌面背景。你自行浏览选择的图片保留原路径，不额外复制；移动/删除原图后需重新选择。只在打开该页时读取显示信息和生成有限尺寸缩略图，关闭后释放图片句柄。壁纸模块在 `src/wallpaper/`，页面在 `src/ui/WallpaperPage.cpp`。
 
@@ -280,23 +294,32 @@ Windows 保存实际桌面背景。你自行浏览选择的图片保留原路径
 
 定时截图已整合进 TrayGroups，同一进程共用唯一的 `T` 托盘图标。左键 `T` 的面板直接显示下次截图时间、最近结果，并提供“立即截图”“截图设置”按钮。右键 `T` →“定时截图”也可立即截图、暂停、设置保存目录、文件名和间隔、查看截图资源占用或打开截图目录。默认每 10 分钟将所有显示器按物理布局合成一张 PNG，按日期建目录保存。截图在后台线程写入，不阻塞托盘操作；退出时会等待当前图片完成。截图只写入本地，不上传、不自动删除。
 
-截图设置保存在 exe 旁 `config.json`，旧版 `ScreenCaptureTimer/config.json` 会在首次启动时迁移。默认输出目录为 exe 旁 `Captures`。便携目录需要有写入权限。
+在 `groups.ini` 中配置截图，`OutputDirectory` 支持完整路径以及相对程序目录的路径。默认配置如下。
 
-截图设置中的“截图间隔”支持 1–1440 分钟，在 `config.json` 中保存为数字字段 `IntervalMinutes`，旧配置缺省为 10。按当地当天零点对齐：15 分钟为 00、15、30、45 分；90 分钟为 00:00、01:30、03:00……。间隔不整除一天（例如 7 分钟）时，末段在次日零点结束并重新对齐。保存后立即重新计算下次时间；锁屏和休眠错过的时点不补拍。
+```ini
+[Capture]
+OutputDirectory=Captures
+FileNameFormat=HH-mm
+IntervalMinutes=10
+```
+
+程序按下一次截图时间设置计时器。暂停或锁屏时停止计时，恢复、解锁、系统改时或从休眠唤醒后重新计算下一个时间点。
+
+截图设置中的“截图间隔”支持 1–1440 分钟，在 `[Capture]` 中保存为数字字段 `IntervalMinutes`，旧配置缺省为 10。按当地当天零点对齐：15 分钟为 00、15、30、45 分；90 分钟为 00:00、01:30、03:00……。间隔不整除一天（例如 7 分钟）时，末段在次日零点结束并重新对齐。保存后立即重新计算下次时间；锁屏和休眠错过的时点不补拍。
 
 运行 `build.ps1` 构建 TrayGroups 单一程序。截图源码在 `src/capture/`，截图测试在 `test/capture/`，所有新编译产物写入 `test/build/`。运行 `test/run-all.ps1` 执行全部测试。
 
-运行 `.\package.ps1 -Version v1.9.5` 生成 `.\TrayGroups-v1.9.5-windows-x64.zip`。便携包包含 `TrayGroups.exe`、干净的默认 `groups.ini`、`wallpapers.ini`、README 和两张 `resources/` 壁纸。INI 模板位于 `defaults/`，不包含个人分组或恢复记录。`config.json` 首次启动时生成。升级时保留自己已有的配置和恢复文件。打包脚本检查文件是否齐全，并校验版本标签与 EXE 版本一致。
+运行 `.\package.ps1 -Version v1.10.0` 生成 `.\TrayGroups-v1.10.0-windows-x64.zip`。便携包包含 `TrayGroups.exe`、干净的默认 `groups.ini`、README 和两张 `resources/` 壁纸。INI 模板位于 `defaults/`，不包含个人分组或恢复记录。升级时保留自己已有的配置和恢复文件。打包脚本检查文件是否齐全，并校验版本标签与 EXE 版本一致。
 
 提交到 `main` 的 PR、推送到 `main` 和推送 `v*` 标签都会通过 GitHub Actions 先构建和测试，通过后才打包。在对应运行页面的 Artifacts 中可下载 Windows 便携包。推送 `v*` 标签时会额外自动创建 Release 并上传便携包。Release 需要仓库允许 Actions 的 `GITHUB_TOKEN` 写入内容。
 
 发布约定：每次完成 bug 修复或新增功能，都必须递增版本号、验证后提交，并为该提交创建及推送 `v版本号` 标签，触发自动构建和 Release。bug 修复递增补丁版本（例如 `v1.1.2`），新增功能递增次版本（例如 `v1.7.2`）；修改 `src/app/AppVersion.h` 中的数字与文本版本即可同步 EXE 资源、启动日志和托盘提示。标签发布后不覆盖或复用，后续修复使用新版本。仅推送 `main` 不算完成上述发布流程。
 
-每次版本发布前，必须在本地 Windows 上以发布模式运行 `.\build.ps1`，再运行 `.\package.ps1 -Version v版本号`，生成 `.\TrayGroups-v版本号-windows-x64.zip`，方便本地自测，直接在项目根目录查找。ZIP 必须包含对应版本的 `TrayGroups.exe`、默认 `groups.ini`、`wallpapers.ini`、README 和两张带原图分辨率的壁纸；生成后校验包内容与 EXE 版本，并在发布说明中给出本地 ZIP 路径。更新版本号或包内文件后，重新生成本地 ZIP。
+每次版本发布前，必须在本地 Windows 上以发布模式运行 `.\build.ps1`，再运行 `.\package.ps1 -Version v版本号`，生成 `.\TrayGroups-v版本号-windows-x64.zip`，方便本地自测，直接在项目根目录查找。ZIP 必须包含对应版本的 `TrayGroups.exe`、默认 `groups.ini`、README 和两张带原图分辨率的壁纸；生成后校验包内容与 EXE 版本，并在发布说明中给出本地 ZIP 路径。更新版本号或包内文件后，重新生成本地 ZIP。
 
-本机发布版构建并验证通过后，更新 `C:\Small Soft\Tiny\TrayGroups\`。先用旧版 `TrayGroups.exe --stop` 正常退出，等待托盘图标恢复及主进程、恢复看护进程退出，再用 `test\build\TrayGroups.exe` 替换安装目录里的 EXE，最后运行安装目录里的 `TrayGroups.exe --background` 并确认新版本已启动。沿用安装目录中的 `groups.ini`、`config.json`、`wallpapers.ini`、恢复记录、截图及壁纸资源，发布 ZIP 里的默认配置仅供首次安装。更新前后核对三个配置文件的哈希。
+本机发布版构建并验证通过后，更新 `C:\Small Soft\Tiny\TrayGroups\`。先用旧版 `TrayGroups.exe --stop` 正常退出，等待托盘图标恢复及主进程、恢复看护进程退出，再用 `test\build\TrayGroups.exe` 替换安装目录里的 EXE，最后运行安装目录里的 `TrayGroups.exe --background` 并确认新版本已启动。沿用安装目录中的 `groups.ini`、恢复记录、截图及壁纸资源。首次迁移时核对原分组、截图参数、壁纸映射和备份文件，后续同格式升级核对配置文件哈希。
 
-以本次版本为例，提交后执行 `git tag -a v1.9.5 -m "TrayGroups v1.9.5"`，再执行 `git push origin main v1.9.5`，最后确认 Actions 成功且 Release 的便携包可下载。
+以本次版本为例，提交后执行 `git tag -a v1.10.0 -m "TrayGroups v1.10.0"`，再执行 `git push origin main v1.10.0`，最后确认 Actions 成功且 Release 的便携包可下载。
 
 ## 本地调试日志
 

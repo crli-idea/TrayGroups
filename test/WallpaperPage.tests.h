@@ -20,6 +20,7 @@ static std::vector<HWND> WallpaperMarkers() {
     return windows;
 }
 static bool WallpaperPageButtons(std::wstring &report) {
+    auto originalConfig = ReadText(PortableIni::Path(baseDir));
     bool ok = true;
     auto check = [&](bool condition, const wchar_t *name) {
         report += (condition ? L"PASS: " : L"FAIL: ") + std::wstring(name) + L"\n";
@@ -86,7 +87,8 @@ static bool WallpaperPageButtons(std::wstring &report) {
                   !IsWindowEnabled(GetDlgItem(page, IDC_WALL_IMAGE)),
               L"offline monitor cannot accept a wallpaper edit or open the file picker");
         select(0);
-        auto defaults = baseDir + L"\\wallpapers.ini";
+        auto defaults = PortableIni::Path(baseDir);
+        auto savedDefaults = ReadText(defaults);
         WriteText(defaults, L"[ByResolution]\n640x480=wall-ui-b.bmp\n");
         SendMessageW(GetDlgItem(page, IDC_WALL_DEFAULT), BM_CLICK, 0, 0);
         check(ControlText(GetDlgItem(page, IDC_WALL_IMAGE)) == second &&
@@ -94,7 +96,7 @@ static bool WallpaperPageButtons(std::wstring &report) {
               L"Default Image button selects the resolution-matched portable picture without "
               L"applying it");
         SetDlgItemTextW(page, IDC_WALL_IMAGE, first.c_str());
-        DeleteFileW(defaults.c_str());
+        WriteText(defaults, savedDefaults);
         auto oldBrowse = WallpaperPage::testBrowse;
         WallpaperPage::testBrowse = WallpaperBrowse;
         wallpaperBrowseResult.clear();
@@ -202,6 +204,6 @@ static bool WallpaperPageButtons(std::wstring &report) {
     }
     DeleteFileW(first.c_str());
     DeleteFileW(second.c_str());
-    DeleteFileW((baseDir + L"\\wallpaper-selection.ini").c_str());
+    WriteText(PortableIni::Path(baseDir), originalConfig);
     return ok;
 }

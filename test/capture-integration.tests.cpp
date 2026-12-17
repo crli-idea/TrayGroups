@@ -2,8 +2,9 @@
 #include "../src/app/TrayGroups.cpp"
 
 static bool outcome=true;
+static std::atomic<unsigned> captures{0};
 static std::atomic<int> workerPriority{THREAD_PRIORITY_ERROR_RETURN};
-static bool FakeCapture(const CaptureTimer::Settings&){workerPriority=GetThreadPriority(GetCurrentThread());return outcome;}
+static bool FakeCapture(const CaptureTimer::Settings&){++captures;workerPriority=GetThreadPriority(GetCurrentThread());return outcome;}
 static LRESULT CALLBACK Receiver(HWND h,UINT msg,WPARAM w,LPARAM l){
     if(msg==CaptureTimer::CompletionMessage()||msg==WM_COMMAND)return MainProc(h,msg,w,l);
     return DefWindowProcW(h,msg,w,l);
@@ -39,6 +40,13 @@ template<class Check> static void CheckTrayScanning(Check check,std::wstring& re
     }
     check(equal,L"metadata scan preserves all 24 icon identities, tips and visibility states");
     check(equal&&lightImages==0&&fullImages==24,L"background scan creates no icon copies; UI scan retains all images");
+    if (equal) {
+        std::vector<TrayItem> selected;
+        TrayScanContext targeted{selected, false, {}, {}, &light[7]};
+        ReadToolbar(toolbar, targeted);
+        check(selected.size() == 1 && SameRuntime(light[7], selected.front()) &&
+                  selected.front().tip.empty(), L"click scan reads just the selected runtime and skips labels");
+    }
     FreeItems(light);FreeItems(full);
     LARGE_INTEGER frequency,start,end;QueryPerformanceFrequency(&frequency);
     auto measure=[&](bool images){QueryPerformanceCounter(&start);for(int n=0;n<20;n++){auto list=scan(images);FreeItems(list);}QueryPerformanceCounter(&end);return (end.QuadPart-start.QuadPart)*1000.0/frequency.QuadPart;};
@@ -126,22 +134,61 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,LPWSTR,int){
     std::wstring originalConfig=configPath;configPath=baseDir+L"\\..\\..\\..\\defaults\\groups.ini";LoadSettings();
     check(!ReadText(configPath).empty()&&settingsConfig.assignments.empty()&&settingsConfig.pathAssignments.empty()&&settingsConfig.programAssignments.empty()&&settingsConfig.iconMatch==L"path-guid"&&settingsConfig.foldIcons,L"shipped INI loads portable defaults without personal grouping rules");configPath=originalConfig;
     check(NativeResources::ThreadCount()>0,L"shared resource sampler reports this process's threads");
+    WriteText(configPath, L"[Icons]\npath|fixture=工具\n[Settings]\nDebugLogging=1\n");
+    WriteText(baseDir+L"\\config.json",LR"({"OutputDirectory":"C:\\测试","FileNameFormat":"HH-mm-ss","IntervalMinutes":30})");
+    WriteText(baseDir+L"\\wallpapers.ini",L"[ByResolution]\n640x480=resources\\default.jpg\n");
+    WriteText(baseDir+L"\\wallpaper-selection.ini",L"[Settings]\nPosition=3\n[Monitors]\ntest=chosen.jpg\n");
     CaptureTimer::Initialize(mainWindow,instance,baseDir);CaptureTimer::testCapture=FakeCapture;
     KillTimer(mainWindow,CaptureTimer::TimerId());
     check(CaptureTimer::completionMessage==CaptureTimer::CompletionMessage(),L"worker and host use the same completion message");
-    check(GetFileAttributesW((baseDir+L"\\config.json").c_str())!=INVALID_FILE_ATTRIBUTES,L"portable capture config created beside host");
+    auto merged = ReadText(configPath);
+    check(CaptureTimer::GetPreferences().intervalMinutes == 30 &&
+              CaptureTimer::GetPreferences().directory == L"C:\\测试" &&
+              CaptureTimer::GetPreferences().format == L"HH-mm-ss" &&
+              merged.find(L"[Wallpaper]\nPosition=3") != std::wstring::npos &&
+              merged.find(L"test=chosen.jpg") != std::wstring::npos &&
+              merged.find(L"640x480=resources") != std::wstring::npos &&
+              GetFileAttributesW((baseDir+L"\\config.json").c_str()) == INVALID_FILE_ATTRIBUTES,
+          L"migrate legacy capture, defaults and monitor selection into one INI");
+    LoadSettings();
+    check(settingsConfig.assignments[L"path|fixture"] == L"工具" && SaveSettings() &&
+              PortableIni::Migrate(baseDir, CaptureTimer::ConvertLegacy) &&
+              PortableIni::Section(ReadText(configPath), L"[capture]")[L"intervalminutes"] == L"30",
+          L"group save and a second migration preserve the imported sections");
+    SetCurrentDirectoryW(baseDir.c_str());
+    CaptureTimer::settings.directory = baseDir + L"\\Captures";
     CaptureTimer::HandleMenu(CaptureTimer::SettingsCommand);
     check(CaptureTimer::settingsWindow&&CaptureTimer::intervalEdit,L"capture settings exposes an editable interval");
     SetWindowTextW(CaptureTimer::intervalEdit,L"15");
     SendMessageW(CaptureTimer::settingsWindow,WM_COMMAND,1,0);
     check(!CaptureTimer::settingsWindow&&CaptureTimer::settings.intervalMinutes==15&&
-          ReadText(CaptureTimer::configPath).find(L"\"IntervalMinutes\":15")!=std::wstring::npos&&
+          ReadText(CaptureTimer::configPath).find(L"IntervalMinutes=15")!=std::wstring::npos&&
           CaptureTimer::FromTicks(CaptureTimer::nextTime).wMinute%15==0,
           L"saving the capture interval persists it and recalculates the aligned next capture");
     CaptureTimer::HandleMenu(CaptureTimer::SettingsCommand);
     wchar_t intervalValue[32]={};GetWindowTextW(CaptureTimer::intervalEdit,intervalValue,32);
     check(std::wstring(intervalValue)==L"15",L"reopened capture settings retain the chosen interval");
     DestroyWindow(CaptureTimer::settingsWindow);
+    check(ReadText(configPath).find(L"path|fixture=工具") != std::wstring::npos &&
+              ReadText(configPath).find(L"test=chosen.jpg") != std::wstring::npos,
+          L"saving capture settings preserves the other sections");
+    auto due = CaptureTimer::nextTime;
+    check(CaptureTimer::DelayUntil(due - 6000000000ULL, due) == 600000 &&
+              CaptureTimer::DelayUntil(due - 10001, due) == 2,
+          L"scheduler uses an aligned delay and rounds fractional milliseconds up");
+    CaptureTimer::CheckDeadline(due - 1);
+    CaptureTimer::CheckDeadline(due);
+    check(WaitForCompletion() && captures == 1, L"early timer waits and the boundary fires once");
+    CaptureTimer::CheckDeadline(due);
+    CaptureTimer::CheckDeadline(CaptureTimer::nextTime + 120000000ULL);
+    CaptureTimer::OnSessionChange(WTS_SESSION_LOCK);
+    CaptureTimer::CheckDeadline(CaptureTimer::nextTime);
+    CaptureTimer::OnSessionChange(WTS_SESSION_UNLOCK);
+    CaptureTimer::HandleMenu(CaptureTimer::PauseCommand);
+    CaptureTimer::CheckDeadline(CaptureTimer::nextTime);
+    CaptureTimer::HandleMenu(CaptureTimer::PauseCommand);
+    check(WaitForCompletion() && captures == 1 && CaptureTimer::nextTime > CaptureTimer::Now(),
+          L"duplicate, late, locked and paused timers do not take a second screenshot");
     notificationGroups[1]=L"";
     for(bool legacy:{false,true}){
         MainProc(mainWindow,TrayCallback,1,legacy?WM_LBUTTONUP:MAKELPARAM(NIN_SELECT,1));

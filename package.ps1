@@ -4,7 +4,6 @@ if ($Version -notmatch '^(main|v\d+\.\d+\.\d+)$') { throw 'Use main or a vMAJOR.
 $binary = Join-Path $PSScriptRoot 'test\build\TrayGroups.exe'
 $ini = Join-Path $PSScriptRoot 'defaults\groups.ini'
 $readme = Join-Path $PSScriptRoot 'README.md'
-$wallpaperIni = Join-Path $PSScriptRoot 'defaults\wallpapers.ini'
 if ($Version -ne 'main' -and ('v' + (Get-Item -LiteralPath $binary).VersionInfo.FileVersion) -ne $Version) {
     throw 'Release tag and executable version do not match.'
 }
@@ -15,7 +14,6 @@ $entries = [ordered]@{
     'TrayGroups.exe'=$binary
     'groups.ini'=$ini
     'README.md'=$readme
-    'wallpapers.ini'=$wallpaperIni
     'resources/wallpaper_4717x2984.jpg'=(Join-Path $PSScriptRoot 'resources\wallpaper_4717x2984.jpg')
     'resources/wallpaper_2832x4256.jpg'=(Join-Path $PSScriptRoot 'resources\wallpaper_2832x4256.jpg')
 }
@@ -44,4 +42,4 @@ try {
     if (@($zip.Entries | Where-Object { $_.Length -eq 0 }).Count) { throw 'Portable package contains an empty file.' }
 } finally { $zip.Dispose() }
 Move-Item -LiteralPath $temporary -Destination $archive -Force
-Write-Output "Verified portable package: .\$archiveName (EXE, default INIs, README, two wallpaper images)"
+Write-Output "Verified portable package: .\$archiveName (EXE, default groups.ini, README, two wallpaper images)"

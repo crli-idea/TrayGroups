@@ -26,7 +26,7 @@ bool Apply(const std::vector<Change> &changes, DESKTOP_WALLPAPER_POSITION positi
            bool changePosition, std::wstring &error, const std::wstring &saveDirectory = L"");
 bool Reapply(const std::wstring &directory, std::wstring &error);
 std::wstring Label(const Monitor &monitor);
-// defaults/wallpapers.ini 打包为程序旁 wallpapers.ini；相对路径以程序目录为基准。
+// defaults/groups.ini 打包为程序旁 groups.ini；相对路径以程序目录为基准。
 std::wstring DefaultImage(const std::wstring &directory, int width, int height);
 // EDID 与重复序列号处理独立于设备 API，方便对多屏/无序列号情况回归。
 bool DecodeEdid(const std::vector<unsigned char> &bytes, Monitor &monitor);
