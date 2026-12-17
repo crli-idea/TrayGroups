@@ -286,13 +286,22 @@ static void RestoreHidden() {
 static void RecoverIcons() {
     RestoreHidden();
 }
+static void PrepareRuntimeFiles() {
+    auto directory = AppPaths::Prepare(baseDir);
+    recoveryPath = directory + L"\\restore-icons.ini";
+    DebugLog::Initialize(directory);
+}
 static void MigrateLegacyRecovery() {
-    legacyRecoveryPath = baseDir + L"\\restore-icons.tsv";
-    if (legacyRecoveryPath == recoveryPath ||
-        GetFileAttributesW(legacyRecoveryPath.c_str()) == INVALID_FILE_ATTRIBUTES)
-        return;
-    if (ImportRecovery())
-        WriteRecovery();
+    // 分别合并两种旧记录，只有新记录完整落盘后才删除对应的旧文件。
+    for (auto name : {L"\\restore-icons.ini", L"\\restore-icons.tsv"}) {
+        legacyRecoveryPath = baseDir + name;
+        if (legacyRecoveryPath == recoveryPath ||
+            GetFileAttributesW(legacyRecoveryPath.c_str()) == INVALID_FILE_ATTRIBUTES)
+            continue;
+        if (!ImportRecovery() || !WriteRecovery())
+            return;
+    }
+    legacyRecoveryPath.clear();
 }
 
 static std::wstring GuardReadyName(DWORD pid, uint64_t started) {

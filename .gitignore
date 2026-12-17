@@ -10,14 +10,9 @@ TrayGroups.debug.log*
 restore-icons.tsv
 restore-icons.ini
 restore-icons.ini.tmp
-ScreenCaptureTimer/config.json
-ScreenCaptureTimer/Captures/
-ScreenCaptureTimer/activity.log
-ScreenCaptureTimer/last-capture.json
-ScreenCaptureTimer/test/build/
-ScreenCaptureTimer/test/ScreenCaptureTimer.tests.exe
-ScreenCaptureTimer/test/native-self-test.txt
-ScreenCaptureTimer/test/encoder-test.png
+/data/
+/backup/
+/groups.ini.*.tmp
 test/build/
 test/TrayGroups.tests.exe
 test/self-test.txt

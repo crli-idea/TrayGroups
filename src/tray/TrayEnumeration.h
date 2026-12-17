@@ -34,6 +34,26 @@ struct TrayScanContext {
             return found->second;
         return classes.emplace(owner, OwnerClass(owner, pid)).first->second;
     }
+    TrayItem DescribeButton(HWND toolbar, const TBBUTTON &button, const RemoteTrayData &data,
+                            DWORD ownerPid) {
+        TrayItem item;
+        item.toolbar = toolbar;
+        item.command = button.idCommand;
+        item.owner = (HWND)data.owner;
+        item.id = data.id;
+        item.callback = data.callback;
+        item.version = data.version;
+        item.state = button.fsState;
+        const auto &owner = Process(ownerPid);
+        item.path = owner.path;
+        size_t slash = item.path.find_last_of(L"\\/");
+        item.process = item.path.empty()
+                           ? L"PID " + Number(ownerPid)
+                           : item.path.substr(slash == std::wstring::npos ? 0 : slash + 1);
+        item.ownerClass = Class(item.owner, ownerPid);
+        item.runtime = {ownerPid, owner.started, item.owner, item.id};
+        return item;
+    }
 };
 static void ReadToolbar(HWND toolbar, TrayScanContext &scan) {
     // 只在目标 Explorer 中临时申请读取缓冲；所有出口都必须释放缓冲并关闭进程句柄。
@@ -70,22 +90,7 @@ static void ReadToolbar(HWND toolbar, TrayScanContext &scan) {
 #endif
             )
                 continue;
-            TrayItem item;
-            item.toolbar = toolbar;
-            item.command = button.idCommand;
-            item.owner = (HWND)data.owner;
-            item.id = data.id;
-            item.callback = data.callback;
-            item.version = data.version;
-            item.state = button.fsState;
-            const auto &owner = scan.Process(ownerPid);
-            item.path = owner.path;
-            size_t slash = item.path.find_last_of(L"\\/");
-            item.process = item.path.empty()
-                               ? L"PID " + Number(ownerPid)
-                               : item.path.substr(slash == std::wstring::npos ? 0 : slash + 1);
-            item.ownerClass = scan.Class(item.owner, ownerPid);
-            item.runtime = {ownerPid, owner.started, item.owner, item.id};
+            auto item = scan.DescribeButton(toolbar, button, data, ownerPid);
             DWORD_PTR chars = 0;
             if (!scan.target &&
                 Send(toolbar, TB_GETBUTTONTEXTW, item.command, (LPARAM)memory, chars) &&

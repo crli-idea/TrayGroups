@@ -4,6 +4,8 @@
 
 SSH 地址：`git@github.com:crli-idea/TrayGroups.git`
 
+1.11.0 删除了独立截图程序和重复的设置、资源窗口。双屏截图按可用内存调整每次读取的行数，面板只复制实际显示的图标。点击时优先核对当前工具栏命令，定位失败后再扫描。
+
 1.10.0 统一使用程序目录下的 `groups.ini`。定时截图按下一个截图时刻设置计时器。移动分组只更新有变动的图标，点击时减少重复读取，普通刷新只读取一次恢复记录。
 
 1.9.5 加快批量隐藏、取消分组和退出恢复。每批图标共用操作前后的托盘扫描，修改前逐个核对身份，结束后保留仍需重试的恢复记录。
@@ -162,9 +164,20 @@ GUID 来自 Explorer 的注册信息。窗口类别中的随机地址会去除�
 | 定时截图 | `[Capture]` |
 | 壁纸显示方式、分辨率默认图、每台显示器的选择 | `[Wallpaper]`、`[ByResolution]`、`[Monitors]` |
 
-首次升级时，正常退出旧版，保留原配置，只替换 EXE。新版会把旧 `config.json`、`wallpapers.ini` 和可选的 `wallpaper-selection.ini` 合并到 `groups.ini` 的对应节。已有设置优先。成功后，原分组文件副本和已导入的旧文件保存在 `backup/pre-1.10-…/`。`--list` 和 `--panel` 只读取，不触发迁移。
+首次升级时，正常退出旧版，保留原配置，只替换 EXE。新版会把旧 `config.json`、`wallpapers.ini` 和可选的 `wallpaper-selection.ini` 合并到 `groups.ini` 的对应节。已有设置优先。成功后，原分组文件副本和已导入的旧文件保存在 `data/backup/pre-1.10-…/`。`--list` 和 `--panel` 只读取，不触发迁移。
 
-`restore-icons.ini` 由程序和恢复看护管理，`last-capture.json` 记录最近一次截图，`TrayGroups.debug.log` 是调试日志。更改设置只需编辑 `groups.ini`。
+在设置中同时修改分组、截图和壁纸时，点击「应用」会生成一份草稿。Windows 成功应用壁纸后，程序才会一次替换 `groups.ini` 并更新截图计时器。保存期间如发现文件被外部修改，会保留外部版本并尝试撤销本次壁纸更改。没有修改时跳过写入。
+
+运行数据放在程序目录下的 `data/`。升级会迁移旧日志、最近截图记录和备份目录，目标重名时保留原件。程序会合并旧恢复记录，确认新记录写入成功后再清理旧文件。
+
+| 相对路径 | 用途 |
+| --- | --- |
+| `groups.ini` | 分组、面板、截图与壁纸设置 |
+| `data/restore-icons.ini` | 主程序与看护进程共用的恢复记录 |
+| `data/last-capture.json` | 最近截图的文件路径、屏幕布局、耗时与内存采样峰值 |
+| `data/TrayGroups.debug.log` | 调试日志，保留一份 `.log.1` 历史日志 |
+| `data/backup/` | 旧版配置迁移备份 |
+| `Captures/yyyy-MM-dd/HH-mm.png` | 默认截图路径，可在截图设置中修改 |
 
 ~~~ini
 [Settings]
@@ -210,7 +223,7 @@ Top=100
 
 正常退出先合并内存与磁盘记录，恢复后逐项复查；等待截图结束时也会停止折叠。Windows 10 Explorer 托盘布局为非公开实现，系统升级可能影响兼容。
 
-恢复记录保存在程序旁的 `restore-icons.ini`，与分组配置分开。每次隐藏前先写临时文件、调用 `FlushFileBuffers`，再原子替换正式文件；写入失败则不隐藏。Version=3 记录包含真实 `Guid`（普通注册为空）、原进程启动时间、窗口、图标编号、程序路径、窗口类别及 `WasHidden` 原始状态。程序原本已隐藏的图标不纳入新的隐藏操作。恢复失败的记录始终保留；只有核验可见或确认原进程已退出后，才清理相应记录。文件损坏时保留文件并停止新的隐藏，避免覆盖证据。
+恢复记录保存在 `data/restore-icons.ini`，与分组配置分开。每次隐藏前先写临时文件、调用 `FlushFileBuffers`，再原子替换正式文件；写入失败则不隐藏。Version=3 记录包含真实 `Guid`（普通注册为空）、原进程启动时间、窗口、图标编号、程序路径、窗口类别及 `WasHidden` 原始状态。程序原本已隐藏的图标不纳入新的隐藏操作。恢复失败的记录始终保留；只有核验可见或确认原进程已退出后，才清理相应记录。文件损坏时保留文件并停止新的隐藏，避免覆盖证据。
 
 首次隐藏前，同一个 EXE 会启动一个低优先级的恢复看护进程，无额外托盘图标。看护只等待主进程结束；主进程崩溃或被单独强制结束时，它读取 INI 恢复本程序的隐藏操作，然后退出。正常退出时也会结束看护。若同时结束整个进程树，则靠下次启动或 `TrayGroups.exe --restore` 读取记录恢复。
 
@@ -294,6 +307,8 @@ Windows 保存实际桌面背景。你自行浏览选择的图片保留原路径
 
 定时截图已整合进 TrayGroups，同一进程共用唯一的 `T` 托盘图标。左键 `T` 的面板直接显示下次截图时间、最近结果，并提供“立即截图”“截图设置”按钮。右键 `T` →“定时截图”也可立即截图、暂停、设置保存目录、文件名和间隔、查看截图资源占用或打开截图目录。默认每 10 分钟将所有显示器按物理布局合成一张 PNG，按日期建目录保存。截图在后台线程写入，不阻塞托盘操作；退出时会等待当前图片完成。截图只写入本地，不上传、不自动删除。
 
+截图分条读取，各条带的采样时间略有不同。PNG 完成后才在目标目录显示正式文件名。遇到同名图片时依次添加 `_2`、`_3` 等后缀。两个资源占用菜单打开同一窗口，其中显示最近一次截图期间进程专用工作集的采样峰值。
+
 在 `groups.ini` 中配置截图，`OutputDirectory` 支持完整路径以及相对程序目录的路径。默认配置如下。
 
 ```ini
@@ -309,7 +324,7 @@ IntervalMinutes=10
 
 运行 `build.ps1` 构建 TrayGroups 单一程序。截图源码在 `src/capture/`，截图测试在 `test/capture/`，所有新编译产物写入 `test/build/`。运行 `test/run-all.ps1` 执行全部测试。
 
-运行 `.\package.ps1 -Version v1.10.0` 生成 `.\TrayGroups-v1.10.0-windows-x64.zip`。便携包包含 `TrayGroups.exe`、干净的默认 `groups.ini`、README 和两张 `resources/` 壁纸。INI 模板位于 `defaults/`，不包含个人分组或恢复记录。升级时保留自己已有的配置和恢复文件。打包脚本检查文件是否齐全，并校验版本标签与 EXE 版本一致。
+运行 `.\package.ps1 -Version v1.11.0` 生成 `.\TrayGroups-v1.11.0-windows-x64.zip`。便携包包含 `TrayGroups.exe`、干净的默认 `groups.ini`、README 和两张 `resources/` 壁纸。INI 模板位于 `defaults/`，不包含个人分组或恢复记录。升级时保留自己已有的配置和恢复文件。打包脚本检查文件是否齐全，并校验版本标签与 EXE 版本一致。
 
 提交到 `main` 的 PR、推送到 `main` 和推送 `v*` 标签都会通过 GitHub Actions 先构建和测试，通过后才打包。在对应运行页面的 Artifacts 中可下载 Windows 便携包。推送 `v*` 标签时会额外自动创建 Release 并上传便携包。Release 需要仓库允许 Actions 的 `GITHUB_TOKEN` 写入内容。
 
@@ -319,11 +334,11 @@ IntervalMinutes=10
 
 本机发布版构建并验证通过后，更新 `C:\Small Soft\Tiny\TrayGroups\`。先用旧版 `TrayGroups.exe --stop` 正常退出，等待托盘图标恢复及主进程、恢复看护进程退出，再用 `test\build\TrayGroups.exe` 替换安装目录里的 EXE，最后运行安装目录里的 `TrayGroups.exe --background` 并确认新版本已启动。沿用安装目录中的 `groups.ini`、恢复记录、截图及壁纸资源。首次迁移时核对原分组、截图参数、壁纸映射和备份文件，后续同格式升级核对配置文件哈希。
 
-以本次版本为例，提交后执行 `git tag -a v1.10.0 -m "TrayGroups v1.10.0"`，再执行 `git push origin main v1.10.0`，最后确认 Actions 成功且 Release 的便携包可下载。
+以本次版本为例，提交后执行 `git tag -a v1.11.0 -m "TrayGroups v1.11.0"`，再执行 `git push origin main v1.11.0`，最后确认 Actions 成功且 Release 的便携包可下载。
 
 ## 本地调试日志
 
-默认在 exe 旁记录 `TrayGroups.debug.log`，包含版本与实际运行路径、T 点击回调、登记状态、面板/菜单打开、截图排队、完成和 Win32 错误码。日志不记录截图像素。单文件达到约 1 MiB 时轮换为 `.log.1`，保留一份历史日志。右键 T 可打开日志或切换记录；也可在 `groups.ini` 的 `[Settings]` 下设置 `DebugLogging=0` 关闭记录。
+默认写入 `data/TrayGroups.debug.log`，包含版本与实际运行路径、T 点击回调、登记状态、面板/菜单打开、截图排队、完成和 Win32 错误码。日志不记录截图像素。单文件达到约 1 MiB 时轮换为 `.log.1`，保留一份历史日志。右键 T 可打开日志或切换记录；也可在 `groups.ini` 的 `[Settings]` 下设置 `DebugLogging=0` 关闭记录。
 
 排查漏显时，开启日志后单击 T，查看最新的 `POPUP` 记录。`show=registered`、`show=callback`、`show=guid-candidate` 分别对应上面的三种状态。`skip=no-rule` 表示没有匹配分组，`skip=pending` 表示身份待确认，`skip=visible` 表示仍在 Windows 托盘，`skip=no-callback` 表示缺少可用回调。`FORWARD` 中的 `posted=1` 仅表示已投递点击消息。
 

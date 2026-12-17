@@ -215,6 +215,7 @@ static void OpenTrayPanel(POINT position = PanelAnchor()) {
     const auto &popupOptions = settingsConfig.panel;
     popupGroups.clear();
     auto model = TrayPanel::Build(items, settingsConfig);
+    std::map<HWND, ToolbarReader> readers;
     for (const auto &group : model.groups)
         popupGroups.push_back(group.name);
     std::map<std::wstring, int> perPath;
@@ -295,7 +296,13 @@ static void OpenTrayPanel(POINT position = PanelAnchor()) {
             item.mask = LVIF_TEXT | LVIF_IMAGE | LVIF_GROUPID;
             item.iItem = (int)popupIcons.size();
             item.pszText = label.data();
+            if (!icon.image) {
+                auto &reader = readers.try_emplace(icon.toolbar, icon.toolbar).first->second;
+                icon.fallbackImage = !reader.LoadImage(icon);
+            }
             ResolveDisplayImage(icon);
+            if (!icon.image)
+                icon.image = CopyIcon(LoadIconW(nullptr, IDI_APPLICATION));
             int index = painter.Add(popupImages, icon.image, GetSysColor(COLOR_WINDOW));
             item.iImage = index >= 0 ? index : I_IMAGENONE;
             item.iGroupId = group.iGroupId;
@@ -365,6 +372,6 @@ static void OpenTrayPanel(POINT position = PanelAnchor()) {
 }
 static void ShowGroups() {
     ClosePopup();
-    Refresh(false, true);
+    Refresh();
     OpenTrayPanel();
 }

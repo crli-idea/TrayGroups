@@ -25,6 +25,9 @@ bool ValidMatch(const std::wstring &value) {
            value == L"path-class-tip";
 }
 void Settings::Load(const std::wstring &configPath) {
+    Parse(ReadText(configPath));
+}
+void Settings::Parse(const std::wstring &text) {
     assignments.clear();
     programAssignments.clear();
     pathAssignments.clear();
@@ -38,11 +41,11 @@ void Settings::Load(const std::wstring &configPath) {
     debugLogging = true;
     panel = Panel{};
     bool ordered = false;
-    std::wstring text = ReadText(configPath), section;
+    std::wstring section;
     size_t start = 0;
     bool hasX = false, hasY = false;
     if (!text.empty() && text[0] == 0xfeff)
-        text.erase(0, 1);
+        start = 1;
     while (start < text.size()) {
         size_t end = text.find(L'\n', start);
         if (end == std::wstring::npos)
@@ -114,7 +117,7 @@ void Settings::Load(const std::wstring &configPath) {
     }
     haveSettingsPosition = hasX && hasY;
 }
-std::wstring Settings::WindowSection() const {
+static std::wstring WindowSection(int settingsX, int settingsY) {
     return L"[Window]\nLeft=" + std::to_wstring(settingsX) + L"\nTop=" +
            std::to_wstring(settingsY) + L"\n";
 }
@@ -152,6 +155,12 @@ bool RefineIconRule(const std::wstring &path, const std::wstring &oldKey,
     return PortableIni::Save(path, text.replace(offset, length, newKey));
 }
 bool Settings::Save(const std::wstring &configPath) const {
+    PortableIni::Transaction change(configPath);
+    change.text = Merge(change.text);
+    std::wstring error;
+    return change.Save(error);
+}
+std::wstring Settings::Merge(const std::wstring &original) const {
     std::wstring text =
         L"; TrayGroups UTF-8. Right-click T -> Reload configuration after manual "
         L"edits.\n[Settings]\nFoldOriginalIcons=" +
@@ -191,27 +200,29 @@ bool Settings::Save(const std::wstring &configPath) const {
     for (size_t n = 0; n < panel.groupOrder.size(); ++n)
         text += std::to_wstring(n + 1) + L"=" + Escape(panel.groupOrder[n]) + L"\n";
     if (haveSettingsPosition)
-        text += L"\n" + WindowSection();
-    std::wstring original;
-    if (!PortableIni::Read(configPath, original))
-        return false;
+        text += L"\n" + WindowSection(settingsX, settingsY);
     auto extra = PortableIni::Without(original, {L"[settings]", L"[programs]", L"[paths]",
                                                  L"[icons]", L"[grouplabelsizes]",
                                                  L"[grouplabelwidths]", L"[grouplabelheights]",
                                                  L"[panel]", L"[grouporder]", L"[window]"});
     if (!extra.empty())
         text += L"\n" + extra;
-    return PortableIni::Save(configPath, text);
+    return text;
 }
 bool Settings::SaveWindowPosition(const std::wstring &configPath, int left, int top) {
-    settingsX = left;
-    settingsY = top;
-    haveSettingsPosition = true;
     std::wstring original;
     if (!PortableIni::Read(configPath, original))
         return false;
-    auto text = PortableIni::Replace(original, {L"[window]"}, WindowSection());
-    return text == original || PortableIni::Save(configPath, text);
+    auto saved = PortableIni::Section(original, L"[window]");
+    if (saved[L"left"] != std::to_wstring(left) || saved[L"top"] != std::to_wstring(top)) {
+        auto text = PortableIni::Replace(original, {L"[window]"}, WindowSection(left, top));
+        if (!PortableIni::Save(configPath, text))
+            return false;
+    }
+    settingsX = left;
+    settingsY = top;
+    haveSettingsPosition = true;
+    return true;
 }
 
 bool PauseFolding(const std::wstring &configPath) {

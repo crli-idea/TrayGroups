@@ -7,7 +7,7 @@ static std::wstring buttonFolderRequest, buttonExpectedKey;
 static int buttonModalMode = 0;
 static bool buttonModalOk = true;
 static constexpr const wchar_t *ButtonFixtureTip = L"TrayGroups settings buttons isolated fixture";
-static bool ButtonCapture(const CaptureTimer::Settings &) {
+static bool ButtonCapture(const CaptureTimer::Preferences &) {
     ++buttonCaptureCount;
     return true;
 }
@@ -139,13 +139,12 @@ static bool TrayMenuRegression(std::wstring &report, const TrayItem &fixture, bo
           L"tray Wallpaper opens the wallpaper page");
     check(choose(ResourcesCommand) && resourceWindow && IsWindowVisible(resourceWindow),
           L"tray Resources shows the process information window");
+    auto previousResource = resourceWindow;
+    check(choose(CaptureTimer::ResourcesCommand) && resourceWindow && resourceWindow == previousResource &&
+              IsWindowVisible(resourceWindow) && ControlText(resourceText).find(L"最近截图采样峰值") != std::wstring::npos,
+          L"both menu entries share one resource window including screenshot memory");
     if (resourceWindow)
         SendMessageW(resourceWindow, WM_SYSCOMMAND, SC_CLOSE, 0);
-    check(choose(CaptureTimer::ResourcesCommand) && CaptureTimer::resourcesWindow &&
-              IsWindowVisible(CaptureTimer::resourcesWindow),
-          L"tray Capture Resources shows the screenshot information window");
-    if (CaptureTimer::resourcesWindow)
-        SendMessageW(CaptureTimer::resourcesWindow, WM_SYSCOMMAND, SC_CLOSE, 0);
 
     auto previousLogging = DebugLog::enabled.load();
     check(choose(ToggleLogCommand) && DebugLog::enabled.load() != previousLogging,

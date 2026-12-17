@@ -3,6 +3,7 @@
 #endif
 #define _WIN32_WINNT 0x0A00
 #include "WallpaperTestSupport.h"
+#include "../src/config/PortableIni.h"
 #include "../src/common/TraySupport.h"
 #include <algorithm>
 
@@ -167,6 +168,34 @@ int wmain(int argc, wchar_t **argv) {
               saved.find(L"IntervalMinutes=7") != std::wstring::npos &&
               saved.find(L"[Wallpaper]") != std::wstring::npos,
           "applying wallpaper keeps grouping and screenshot settings in the same INI");
+    {
+        // 文件允许读取但禁止替换。验证 Windows 写入成功、INI 提交失败的路径。
+        NativeHandles::Handle lock(CreateFileW(defaults.c_str(), GENERIC_READ, FILE_SHARE_READ,
+                                               nullptr, OPEN_EXISTING, 0, nullptr));
+        PortableIni::Transaction update(defaults);
+        update.text = PortableIni::Replace(update.text, {L"[icons]", L"[capture]"},
+                                           L"[Icons]\nfixture=Edited\n[Capture]\nIntervalMinutes=25\n");
+        WallpaperTest::Reset();
+        Check(lock && !Wallpaper::Apply({{restored, first}}, DWPOS_CENTER, true, error, directory, &update) &&
+              WallpaperTest::writes.size() == 2 && restored.image == second &&
+              WallpaperTest::snapshot.position == DWPOS_FIT && TraySupport::ReadText(defaults) == saved,
+              "blocked file replacement rolls back Windows and preserves all three settings pages");
+    }
+    {
+        PortableIni::Transaction update(defaults);
+        update.text = PortableIni::Replace(update.text, {L"[icons]", L"[capture]"},
+                                           L"[Icons]\nfixture=Edited\n[Capture]\nIntervalMinutes=25\n");
+        Check(Wallpaper::Apply({{restored, first}}, DWPOS_CENTER, true, error, directory, &update) &&
+              TraySupport::ReadText(defaults) == update.text && update.text.find(L"fixture=Edited") != std::wstring::npos &&
+              update.text.find(L"IntervalMinutes=25") != std::wstring::npos && restored.image == first,
+              "one commit saves both drafts with the wallpaper selection");
+    }
+    {
+        PortableIni::Transaction stale(defaults);
+        stale.text += L"\n[Other]\nKey=stale\n";
+        Check(TraySupport::WriteText(defaults, saved) && !stale.Save(error) && TraySupport::ReadText(defaults) == saved,
+              "an edit made during a transaction survives a stale commit");
+    }
     DeleteFileW(defaults.c_str());
     DeleteFileW(first.c_str());
     DeleteFileW(second.c_str());

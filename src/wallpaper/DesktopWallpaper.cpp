@@ -380,7 +380,7 @@ bool Read(Snapshot &snapshot, std::wstring &error) {
 static bool ApplySnapshot(Service &service, const Snapshot &current,
                           const std::vector<Change> &changes, DESKTOP_WALLPAPER_POSITION position,
                           bool changePosition, std::wstring &error,
-                          const std::wstring &saveDirectory) {
+                          const std::wstring &saveDirectory, PortableIni::Transaction *update) {
     if (!MatchChanges(current, changes, error))
         return false;
     if (changePosition && (position < DWPOS_CENTER || position > DWPOS_SPAN)) {
@@ -392,14 +392,8 @@ static bool ApplySnapshot(Service &service, const Snapshot &current,
         error = L"请先选择填充、适应等显示方式，再应用独立壁纸。";
         return false;
     }
-    std::wstring profile, temporary;
-    if (!saveDirectory.empty()) {
-        profile = PortableIni::Path(saveDirectory);
-        std::wstring original;
-        if (!PortableIni::Read(profile, original)) {
-            error = L"无法读取 groups.ini，未更改壁纸。";
-            return false;
-        }
+    if (update) {
+        auto &original = update->text;
         auto images = PortableIni::Section(original, L"[monitors]");
         for (const auto &change : changes)
             images[Escape(change.monitor.identity)] = PortablePath(saveDirectory, change.image);
@@ -407,13 +401,9 @@ static bool ApplySnapshot(Service &service, const Snapshot &current,
             L"[Wallpaper]\nPosition=" + std::to_wstring(appliedPosition) + L"\n\n[Monitors]\n";
         for (const auto &[identity, image] : images)
             text += identity + L"=" + image + L"\n";
-        text = PortableIni::Replace(original, {L"[wallpaper]", L"[monitors]"}, text);
-        temporary = profile + L".tmp";
-        if (!TraySupport::WriteText(temporary, text)) {
-            DeleteFileW(temporary.c_str());
-            error = L"无法在程序目录保存壁纸配置。";
+        original = PortableIni::Replace(original, {L"[wallpaper]", L"[monitors]"}, text);
+        if (!update->Prepare(error))
             return false;
-        }
     }
     // Windows 的显示方式是全局设置；先记住原值，失败时尝试撤销本次已完成的更改。
     size_t applied = 0;
@@ -422,12 +412,8 @@ static bool ApplySnapshot(Service &service, const Snapshot &current,
         hr = service.SetPosition(position);
     for (; SUCCEEDED(hr) && applied < changes.size(); ++applied)
         hr = service.SetImage(changes[applied].monitor.devicePath, changes[applied].image);
-    bool saveFailed = SUCCEEDED(hr) && !temporary.empty() &&
-                      !MoveFileExW(temporary.c_str(), profile.c_str(),
-                                   MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH);
+    bool saveFailed = SUCCEEDED(hr) && update && !update->Commit(error);
     if (FAILED(hr) || saveFailed) {
-        if (!temporary.empty())
-            DeleteFileW(temporary.c_str());
         bool restored = true;
         for (size_t n = 0; n < applied; ++n) {
             auto old = std::find_if(
@@ -440,7 +426,8 @@ static bool ApplySnapshot(Service &service, const Snapshot &current,
             restored &= SUCCEEDED(service.SetPosition(current.position));
         wchar_t code[32];
         swprintf_s(code, L"0x%08lx", (unsigned long)hr);
-        error = saveFailed ? L"无法保存壁纸配置。" : L"Windows 拒绝设置壁纸：" + std::wstring(code);
+        if (!saveFailed)
+            error = L"Windows 拒绝设置壁纸：" + std::wstring(code);
         error += restored ? L" 已撤销本次更改。" : L" 部分更改无法撤销，请刷新检查。";
         return false;
     }
@@ -448,14 +435,20 @@ static bool ApplySnapshot(Service &service, const Snapshot &current,
 }
 
 bool Apply(const std::vector<Change> &changes, DESKTOP_WALLPAPER_POSITION position,
-           bool changePosition, std::wstring &error, const std::wstring &saveDirectory) {
+           bool changePosition, std::wstring &error, const std::wstring &saveDirectory,
+           PortableIni::Transaction *update) {
     error.clear();
     if (changes.empty() && !changePosition)
-        return true;
+        return !update || update->Save(error);
+    if (!update && !saveDirectory.empty()) {
+        PortableIni::Transaction local(PortableIni::Path(saveDirectory));
+        return Apply(changes, position, changePosition, error, saveDirectory, &local);
+    }
     Service service;
     Snapshot current;
     return ReadSnapshot(service, current, error) &&
-           ApplySnapshot(service, current, changes, position, changePosition, error, saveDirectory);
+           ApplySnapshot(service, current, changes, position, changePosition, error, saveDirectory,
+                         update);
 }
 
 bool Reapply(const std::wstring &directory, std::wstring &error) {
@@ -489,6 +482,6 @@ bool Reapply(const std::wstring &directory, std::wstring &error) {
     if (position == DWPOS_SPAN)
         position = DWPOS_FILL;
     return ApplySnapshot(service, current, changes, position, position != current.position, error,
-                         L"");
+                         L"", nullptr);
 }
 } // namespace Wallpaper

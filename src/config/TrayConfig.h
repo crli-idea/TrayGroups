@@ -24,6 +24,8 @@ struct Settings {
     std::map<std::wstring, std::wstring> assignments, programAssignments, pathAssignments;
 
     void Load(const std::wstring &path);
+    void Parse(const std::wstring &text);
+    std::wstring Merge(const std::wstring &original) const;
     bool Save(const std::wstring &path) const;
     int GroupLabelSize(const std::wstring &name) const;
     int GroupLabelWidth(const std::wstring &name) const;
@@ -31,9 +33,6 @@ struct Settings {
 
     // 关闭设置窗口只合并位置，不能顺带保存用户尚未应用的分组编辑。
     bool SaveWindowPosition(const std::wstring &path, int left, int top);
-
-  private:
-    std::wstring WindowSection() const;
 };
 
 // 恢复全部后暂停折叠，只修改开关并保留文件内其他设置及未知字段。

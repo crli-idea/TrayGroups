@@ -38,12 +38,12 @@ using TrayIdentity::StableClass;
 using TrayPanel::CallbackSequence;
 using TrayPanel::FriendlyIconName;
 #include "../common/DebugLog.h"
+#include "../common/AppPaths.h"
 #include "AppVersion.h"
 #include "../ui/TraySettingsIds.h"
 #include "../capture/CaptureTimer.h"
 #ifdef NATIVE_TEST_BUILD
 // Isolated tests can inject a fake encoder; production links a separate module.
-#define SCREEN_CAPTURE_EMBEDDED
 #include "../capture/ScreenCaptureTimer.cpp"
 #endif
 
@@ -95,9 +95,17 @@ static void LogError(const std::wstring &s) {
 }
 
 // 主程序仅负责将配置变化同步到日志及窗口，不承担 INI 解析。
-static void LoadSettings() {
-    settingsConfig.Load(configPath);
+static std::wstring LoadSettings(bool reloadCapture = false) {
+    std::wstring text;
+    if (!PortableIni::Read(configPath, text)) {
+        LogError(L"无法读取 groups.ini，保留当前设置");
+        return {};
+    }
+    settingsConfig.Parse(text);
+    if (reloadCapture)
+        CaptureTimer::ReloadPreferences(text);
     DebugLog::enabled = settingsConfig.debugLogging;
+    return text;
 }
 static bool SaveSettings() {
     settingsConfig.debugLogging = DebugLog::enabled.load();
@@ -316,14 +324,14 @@ static void RefineConflicts(const std::vector<TrayItem> &previous, std::vector<T
     if (changed)
         matcher.ResolveGroups(current);
 }
-static void Refresh(bool restore = false, bool includeImages = false) {
+static void Refresh(bool restore = false) {
     // 常驻刷新只扫描元数据。用户打开界面时再取图标副本，减少句柄和内存开销。
     if (refreshing)
         return;
     refreshing = true;
     if (restore)
         RestoreHidden();
-    auto current = ReadTray(includeImages);
+    auto current = ReadTray(false);
     RefineConflicts(items, current);
     // 展开向上箭头时，Explorer 可能暂时查不到已隐藏的 GUID。保留上次同一图标的候选。
     TrayPanel::ResolveHints(current, settingsConfig, items, ExplorerProbe());
@@ -341,7 +349,7 @@ static void ClosePopup() {
 }
 static void ShowSettings(int page = 0);
 static void ShowResources();
-static std::wstring ResourceReport(bool json = false) {
+static std::wstring ResourceReport() {
     auto actual = NativeResources::Read();
     DWORD handles = 0;
     GetProcessHandleCount(GetCurrentProcess(), &handles);
@@ -359,32 +367,19 @@ static std::wstring ResourceReport(bool json = false) {
                          : 0;
     previousCpu = cpu;
     previousWall = wall;
-    if (json)
-        swprintf_s(report,
-                   L"{\"pid\":%lu,\"taskManagerPrivateWorkingSetBytes\":%llu,\"workingSetBytes\":%"
-                   L"llu,\"privateBytes\":%llu,\"cpuSeconds\":%.3f,\"cpuPercent\":%.3f,\"threads\":"
-                   L"%u,\"handles\":%lu,\"detectedIcons\":%llu,\"groupIcons\":%u,"
-                   L"\"hiddenOriginals\":%llu,\"forwardingFailures\":%u}",
-                   GetCurrentProcessId(), (unsigned long long)actual.privateWorking,
-                   (unsigned long long)actual.working, (unsigned long long)actual.privateCommit,
-                   cpu, percent, threads, handles, (unsigned long long)items.size(),
-                   (unsigned)GroupNames().size(), (unsigned long long)hidden.size(),
-                   forwardingFailures);
-    else
-        swprintf_s(
-            report,
-            L"TrayGroups.exe · 原生 Win32\r\n\r\n任务管理器口径（专用工作集）：%.2f "
-            L"MiB\r\n专用提交内存：%.2f MiB\r\n总工作集（含共享内存）：%.2f MiB\r\nCPU 当前：%.2f "
-            L"%%    累计：%.2f 秒\r\n线程：%u（每 5 秒采样）    句柄：%lu\r\n分组数量：%u    "
-            L"托盘项目：%llu\r\n已折叠原图标：%llu\r\n\r\n每个程序 < 3 "
-            L"MiB：%ls\r\n不强制清空工作集。",
-            actual.privateWorking / 1048576.0, actual.privateCommit / 1048576.0,
-            actual.working / 1048576.0, percent, cpu, threads, handles,
-            (unsigned)GroupNames().size(), (unsigned long long)items.size(),
-            (unsigned long long)hidden.size(),
-            actual.privateWorking < 3 * 1048576 ? L"当前达到" : L"当前未达到");
+    swprintf_s(
+        report,
+        L"TrayGroups.exe · 原生 Win32\r\n\r\n任务管理器口径（专用工作集）：%.2f "
+        L"MiB\r\n专用提交内存：%.2f MiB\r\n总工作集（含共享内存）：%.2f MiB\r\nCPU 当前：%.2f "
+        L"%%    累计：%.2f 秒\r\n线程：%u（每 5 秒采样）    句柄：%lu\r\n分组数量：%u    "
+        L"托盘项目：%llu\r\n已折叠原图标：%llu    转发失败：%u\r\n\r\n"
+        L"最近截图采样峰值（专用工作集）：%.2f MiB\r\n不强制清空工作集。",
+        actual.privateWorking / 1048576.0, actual.privateCommit / 1048576.0,
+        actual.working / 1048576.0, percent, cpu, threads, handles, (unsigned)GroupNames().size(),
+        (unsigned long long)items.size(), (unsigned long long)hidden.size(), forwardingFailures,
+        CaptureTimer::PeakPrivateWorkingSet() / 1048576.0);
     std::wstring result = report;
-    if (!json && !latestError.empty())
+    if (!latestError.empty())
         result += L"\r\n最近状态：" + latestError;
     return result;
 }
@@ -423,8 +418,11 @@ static void ShowResources() {
         CreateWindowExW(WS_EX_APPWINDOW, L"Crli.TrayGroups.Resources", L"TrayGroups · 资源占用",
                         WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU, CW_USEDEFAULT, CW_USEDEFAULT, 540,
                         420, nullptr, nullptr, GetModuleHandleW(nullptr), nullptr);
+    UiStyle::FitClient(resourceWindow, 540, 350);
     resourceText =
-        Control(resourceWindow, L"STATIC", ResourceReport().c_str(), 0, 18, 16, 495, 350, 0);
+        Control(resourceWindow, L"STATIC", ResourceReport().c_str(), SS_NOPREFIX,
+                UiStyle::Scale(resourceWindow, 18), UiStyle::Scale(resourceWindow, 16),
+                UiStyle::Scale(resourceWindow, 504), UiStyle::Scale(resourceWindow, 320), 0);
     SetTimer(resourceWindow, ResourceTimer, 1000, nullptr);
     ShowWindow(resourceWindow, SW_SHOW);
     SetForegroundWindow(resourceWindow);
@@ -537,6 +535,7 @@ static bool HandleTrayCommand(HWND owner, UINT command) {
         ShowSettings();
         return true;
     case ResourcesCommand:
+    case CaptureTimer::ResourcesCommand:
         ShowResources();
         return true;
     case WallpaperCommand:
@@ -656,8 +655,7 @@ static LRESULT CALLBACK MainProc(HWND h, UINT msg, WPARAM w, LPARAM l) {
         return 0;
     }
     if (msg == RefreshApp) {
-        LoadSettings();
-        CaptureTimer::ReloadPreferences();
+        LoadSettings(true);
         Refresh(!settingsConfig.foldIcons);
         ReloadSettingsPage();
         return 0;
@@ -730,7 +728,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, LPWSTR cmd, int) {
     baseDir = ExePath();
     baseDir.resize(baseDir.find_last_of(L'\\'));
     configPath = PortableIni::Path(baseDir);
-    recoveryPath = baseDir + L"\\restore-icons.ini";
+    recoveryPath = AppPaths::Data(baseDir) + L"\\restore-icons.ini";
     SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
     std::wstring args = Trim(cmd ? cmd : L"");
     if (args.find(L"--recovery-watch ") == 0)
@@ -739,7 +737,10 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, LPWSTR cmd, int) {
     if (args == L"--list" || args == L"--panel") {
         // 独立只读快照：不调用 Refresh，避免注册 T、折叠、恢复或写入配置。
         settingsConfig.Load(configPath);
-        if (!ReadRecoveryFile(recoveryPath, hidden)) {
+        if ((GetFileAttributesW(AppPaths::Data(baseDir).c_str()) != INVALID_FILE_ATTRIBUTES &&
+             !ReadRecoveryFile(recoveryPath, hidden)) ||
+            !ReadRecoveryFile(baseDir + L"\\restore-icons.ini", hidden) ||
+            !ReadRecoveryFile(baseDir + L"\\restore-icons.tsv", hidden)) {
             TrayCli::Output("Cannot read restore-icons.ini\r\n", STD_ERROR_HANDLE);
             return 2;
         }
@@ -770,7 +771,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, LPWSTR cmd, int) {
                 CloseHandle(gate);
             return 1;
         }
-        DebugLog::Initialize(baseDir);
+        PrepareRuntimeFiles();
         LoadSettings();
         settingsConfig.foldIcons = false;
         TrayConfig::PauseFolding(configPath);
@@ -831,12 +832,12 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, LPWSTR cmd, int) {
         RegisterClassW(&wc);
     }
     taskbarCreated = RegisterWindowMessageW(L"TaskbarCreated");
-    DebugLog::Initialize(baseDir);
-    LoadSettings();
+    PrepareRuntimeFiles();
+    auto configText = LoadSettings();
     DebugLog::Write(L"START version=" TRAYGROUPS_VERSION_W L" exe=" + ExePath() + L" config=" +
                     configPath);
-    if (GetFileAttributesW(configPath.c_str()) == INVALID_FILE_ATTRIBUTES)
-        SaveSettings();
+    if (GetFileAttributesW(configPath.c_str()) == INVALID_FILE_ATTRIBUTES && SaveSettings())
+        configText = ReadText(configPath);
     MigrateLegacyRecovery();
     RecoverIcons();
     mainWindow = CreateWindowExW(WS_EX_TOOLWINDOW, AppClass, L"TrayGroups 托盘分组器", WS_POPUP, 0,
@@ -846,7 +847,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, LPWSTR cmd, int) {
         return 1;
     }
     ShowWindow(mainWindow, SW_HIDE);
-    CaptureTimer::Initialize(mainWindow, instance, baseDir);
+    CaptureTimer::Initialize(mainWindow, baseDir, std::move(configText));
     WTSRegisterSessionNotification(mainWindow, NOTIFY_FOR_THIS_SESSION);
     if (!hidden.empty()) {
         settingsConfig.foldIcons = false;

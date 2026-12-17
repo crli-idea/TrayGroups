@@ -16,8 +16,8 @@ static CaptureTimer::Preferences captureDraft;
 static int settingsWidth = 1000, settingsHeight = 680;
 
 static std::wstring ControlText(HWND control) {
-    wchar_t text[128] = {};
-    GetWindowTextW(control, text, 128);
+    std::wstring text(GetWindowTextLengthW(control) + 1, L'\0');
+    text.resize(GetWindowTextW(control, text.data(), (int)text.size()));
     return Trim(text);
 }
 static void FillGroupChoices() {
@@ -268,7 +268,8 @@ static bool ApplySettings(HWND h, bool closing) {
                           capture.format != captureDraft.format ||
                           capture.intervalMinutes != captureDraft.intervalMinutes;
     std::wstring error;
-    if (captureChanged && !CaptureTimer::ValidatePreferences(capture, error)) {
+    PortableIni::Transaction update(configPath);
+    if (captureChanged && !CaptureTimer::StagePreferences(capture, update.text, error)) {
         SelectSettingsPage(2);
         MessageBoxW(h, error.c_str(), L"截图设置无效", MB_ICONWARNING);
         return false;
@@ -290,29 +291,15 @@ static bool ApplySettings(HWND h, bool closing) {
     settingsDraft.settingsY = settingsConfig.settingsY;
     settingsDraft.haveSettingsPosition = settingsConfig.haveSettingsPosition;
     settingsDraft.debugLogging = DebugLog::enabled.load();
-    if (configChanged && !settingsDraft.Save(configPath)) {
-        MessageBoxW(h, L"配置保存失败，尚未应用。", L"TrayGroups", MB_ICONERROR);
+    // 所有页面共用一份草稿。系统壁纸和文件提交都成功后，才更新内存和计时器。
+    if (configChanged)
+        update.text = settingsDraft.Merge(update.text);
+    if (!WallpaperPage::Apply(settingsPages[4], error, &update)) {
+        MessageBoxW(h, error.c_str(), L"未能应用设置", MB_ICONERROR);
         return false;
     }
-    // 各节按顺序提交，后续操作失败时回滚已提交的节。
-    if (captureChanged && !CaptureTimer::SavePreferences(capture, error)) {
-        if (configChanged && !settingsConfig.Save(configPath))
-            error += L"\n分组配置回滚失败，请检查目录权限。";
-        MessageBoxW(h, error.c_str(), L"未能应用", MB_ICONERROR);
-        return false;
-    }
-    if (!WallpaperPage::Apply(settingsPages[4], error)) {
-        if (configChanged && !settingsConfig.Save(configPath))
-            error += L"\n分组配置回滚失败。";
-        if (captureChanged) {
-            std::wstring captureError;
-            if (!CaptureTimer::SavePreferences(captureDraft, captureError))
-                error += L"\n截图配置回滚失败：" + captureError;
-        }
-        SelectSettingsPage(4);
-        MessageBoxW(h, error.c_str(), L"壁纸未能应用", MB_ICONERROR);
-        return false;
-    }
+    if (captureChanged)
+        CaptureTimer::ApplyPreferences(capture);
     captureDraft = capture;
     if (configChanged)
         settingsConfig = settingsDraft;

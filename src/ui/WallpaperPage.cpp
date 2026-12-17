@@ -3,6 +3,7 @@
 #endif
 #define _WIN32_WINNT 0x0A00
 #include "WallpaperPage.h"
+#include "../config/PortableIni.h"
 #include "TraySettingsIds.h"
 #include "UiStyle.h"
 #include "../common/NativeHandles.h"
@@ -92,12 +93,12 @@ void Select(HWND page, State &state, int index) {
     if (valid) {
         const auto &row = state.rows[index];
         const auto &m = row.monitor;
-        std::wstring details = L"分辨率　    " + std::to_wstring(m.rect.right - m.rect.left) +
-                               L" × " + std::to_wstring(m.rect.bottom - m.rect.top) +
-                               L"\r\n桌面坐标    " + std::to_wstring(m.rect.left) + L", " +
-                               std::to_wstring(m.rect.top) + L"\r\n识别方式    " +
-                               (m.portableIdentity ? L"硬件序列号，换接口仍可识别"
-                                                   : L"设备路径，换接口后需重新确认");
+        std::wstring details =
+            L"分辨率　    " + std::to_wstring(m.rect.right - m.rect.left) + L" × " +
+            std::to_wstring(m.rect.bottom - m.rect.top) + L"\r\n桌面坐标    " +
+            std::to_wstring(m.rect.left) + L", " + std::to_wstring(m.rect.top) +
+            L"\r\n识别方式    " +
+            (m.portableIdentity ? L"硬件序列号，换接口仍可识别" : L"设备路径，换接口后需重新确认");
         SetDlgItemTextW(page, IDC_WALL_DETAILS, details.c_str());
         SetDlgItemTextW(page, IDC_WALL_IMAGE, row.draft.c_str());
         Preview(page, state, row.draft);
@@ -305,12 +306,13 @@ void Initialize(HWND page, const std::wstring &directory) {
     SendDlgItemMessageW(page, IDC_WALL_IMAGE, EM_SETLIMITTEXT, 32767, 0);
     Refresh(page);
 }
-bool Apply(HWND page, std::wstring &error) {
+bool Apply(HWND page, std::wstring &error, PortableIni::Transaction *update) {
     auto state = Get(page);
     if (!state)
-        return true;
+        return !update || update->Save(error);
     auto changes = Changes(*state);
-    if (!Wallpaper::Apply(changes, state->position, state->positionEdited, error, state->directory))
+    if (!Wallpaper::Apply(changes, state->position, state->positionEdited, error, state->directory,
+                          update))
         return false;
     for (auto &row : state->rows) {
         row.monitor.image = row.draft;

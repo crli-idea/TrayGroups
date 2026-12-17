@@ -20,7 +20,10 @@ static std::vector<HWND> WallpaperMarkers() {
     return windows;
 }
 static bool WallpaperPageButtons(std::wstring &report) {
-    auto originalConfig = ReadText(PortableIni::Path(baseDir));
+    auto previousConfigPath = configPath;
+    configPath = PortableIni::Path(baseDir);
+    auto originalConfig = ReadText(configPath);
+    WriteText(configPath, ReadText(previousConfigPath));
     bool ok = true;
     auto check = [&](bool condition, const wchar_t *name) {
         report += (condition ? L"PASS: " : L"FAIL: ") + std::wstring(name) + L"\n";
@@ -204,6 +207,7 @@ static bool WallpaperPageButtons(std::wstring &report) {
     }
     DeleteFileW(first.c_str());
     DeleteFileW(second.c_str());
-    WriteText(PortableIni::Path(baseDir), originalConfig);
+    WriteText(configPath, originalConfig);
+    configPath = previousConfigPath;
     return ok;
 }

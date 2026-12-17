@@ -489,7 +489,7 @@ static int UiSelfTest(bool layoutOnly) {
     c.lpfnWndProc=TestProc;c.lpszClassName=L"Crli.TrayGroups.UiReceiver";RegisterClassW(&c);mainWindow=CreateWindowW(c.lpszClassName,L"",0,0,0,0,0,nullptr,nullptr,c.hInstance,nullptr);
     c.lpfnWndProc=ResourceProc;c.lpszClassName=L"Crli.TrayGroups.Resources";RegisterClassW(&c);
     CaptureTimer::MakeDirectories(baseDir+L"\\native-ui-capture");
-    CaptureTimer::Initialize(mainWindow,GetModuleHandleW(nullptr),baseDir+L"\\native-ui-capture");
+    CaptureTimer::Initialize(mainWindow,baseDir+L"\\native-ui-capture", ReadText(baseDir+L"\\native-ui-capture\\groups.ini"));
     KillTimer(mainWindow,CaptureTimer::TimerId());
     if (layoutOnly) {
         configPath = baseDir + L"\\layout-test.ini";
@@ -601,7 +601,7 @@ static int UiSelfTest(bool layoutOnly) {
         check(captured,L"real desktop capture succeeds while the native settings sheet stays open");
         report+=L"RealCapturePeakPrivateWorkingSetBytes="+Number(CaptureTimer::capturePeak.load())+L"\n";
         check(CaptureTimer::capturePeak.load()<7*1048576,L"capture sampled peak with settings open stays below 7 MiB");
-        auto file=CaptureTimer::JsonValue(ReadText(CaptureTimer::root+L"\\last-capture.json"),L"file");
+        auto file=CaptureTimer::JsonValue(ReadText(AppPaths::Data(CaptureTimer::root)+L"\\last-capture.json"),L"file");
         NativeHandles::Handle image(CreateFileW(file.c_str(),GENERIC_READ,FILE_SHARE_READ,nullptr,OPEN_EXISTING,FILE_ATTRIBUTE_NORMAL,nullptr));
         unsigned char header[24]={};DWORD count=0;
         bool read=image&&ReadFile(image,header,sizeof(header),&count,nullptr)&&count==sizeof(header);

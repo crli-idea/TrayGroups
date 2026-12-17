@@ -192,6 +192,7 @@ static void PortableTests(HINSTANCE instance,const std::wstring& binary){
     for(bool crash:{true,false}){
         PROCESS_INFORMATION p=StartPortable(folder,L"--background");
         bool hiddenNow=p.hProcess&&Until([&]{HWND host=FindWindowW(AppClass,nullptr);DWORD pid=0;if(host)GetWindowThreadProcessId(host,&pid);return pid==p.dwProcessId&&PresentHidden(8101);});Check(hiddenNow,crash?L"production app hides the selected icon before forced termination":L"production app reopens after upgrade with its portable configuration");
+        Check(!ReadText(AppPaths::Data(folder)+L"\\restore-icons.ini").empty() && ReadText(folder+L"\\restore-icons.ini").empty(),L"only data contains the active recovery journal");
         HANDLE guard=p.hProcess?FindGuard(p.dwProcessId):nullptr;Check(guard!=nullptr,L"production recovery guard is running before hide");
         if(p.hProcess){
             if(crash)TerminateProcess(p.hProcess,42);else{HWND host=FindWindowW(AppClass,nullptr);DWORD pid=0;GetWindowThreadProcessId(host,&pid);if(pid==p.dwProcessId)PostMessageW(host,StopApp,0,0);}
@@ -201,7 +202,7 @@ static void PortableTests(HINSTANCE instance,const std::wstring& binary){
         }
         Check(Until([&]{return VisibleAtRuntime(a.runtime)&&PresentHidden(8102);}),crash?L"guard restores owned icon after parent crash while pre-hidden icon stays hidden":L"normal exit restores owned icon and preserves pre-hidden icon");
         if(guard){bool done=WaitForSingleObject(guard,8000)==WAIT_OBJECT_0;DWORD code=99;GetExitCodeProcess(guard,&code);Check(done&&code==0,L"recovery guard exits successfully after cleanup");report+=L"guard exit code="+Number(code)+L"\n";CloseHandle(guard);}
-        Check(GetFileAttributesW((folder+L"\\restore-icons.ini").c_str())==INVALID_FILE_ATTRIBUTES,L"production journal is cleared only after verified restore");
+        Check(GetFileAttributesW((AppPaths::Data(folder)+L"\\restore-icons.ini").c_str())==INVALID_FILE_ATTRIBUTES,L"production journal is cleared only after verified restore");
         Check(CopyFileW(binary.c_str(),(folder+L"\\TrayGroups.exe").c_str(),FALSE)!=FALSE,L"upgrade can replace executable after parent and guard exit");
     }
     std::wstring previous=recoveryPath;recoveryPath=folder+L"\\restore-icons.ini";hidden={Record(a)};WriteRecovery();hidden.clear();

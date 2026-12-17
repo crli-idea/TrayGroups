@@ -1,15 +1,13 @@
 ﻿#pragma once
 #include "PortableIni.h"
+#include "../common/AppPaths.h"
 #include <vector>
 
 namespace PortableIni {
 // 只有宿主正常启动时才迁移。命令行查询、看护进程以及设置重载都不触碰旧文件。
 inline bool Migrate(const std::wstring &directory,
-                    std::wstring (*captureSection)(const std::wstring &)) {
+                    std::wstring (*captureSection)(const std::wstring &), std::wstring &original) {
     auto file = Path(directory);
-    std::wstring original;
-    if (!Read(file, original))
-        return false;
     std::wstring merged = original;
     std::vector<std::wstring> archive;
     auto append = [&](const std::wstring &part) {
@@ -63,7 +61,9 @@ inline bool Migrate(const std::wstring &directory,
         return true;
     std::wstring backup;
     if (!archive.empty()) {
-        backup = directory + L"\\backup";
+        if (!AppPaths::EnsureData(directory))
+            return false;
+        backup = AppPaths::Data(directory) + L"\\backup";
         if (!CreateDirectoryW(backup.c_str(), nullptr) && GetLastError() != ERROR_ALREADY_EXISTS)
             return false;
         backup += L"\\pre-1.10-" + std::to_wstring(GetTickCount64());
@@ -72,9 +72,11 @@ inline bool Migrate(const std::wstring &directory,
              !CopyFileW(file.c_str(), (backup + L"\\groups.ini").c_str(), TRUE)))
             return false;
     }
-    if (TraySupport::ReadText(file) != original || !Save(file, merged) ||
+    std::wstring current;
+    if (!Read(file, current) || current != original || !Save(file, merged) ||
         TraySupport::ReadText(file) != merged)
         return false;
+    original = std::move(merged);
     for (const auto &name : archive)
         if (!MoveFileW((directory + L"\\" + name).c_str(), (backup + L"\\" + name).c_str()))
             return false;

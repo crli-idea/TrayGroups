@@ -1,34 +1,52 @@
 #pragma once
 
 // Explorer 命令核验和单个图标的显隐请求。批量调用者提供操作前的同一份快照。
-static bool CommandMatches(const TrayItem &item) {
-    DWORD pid = 0;
-    GetWindowThreadProcessId(item.toolbar, &pid);
-    NativeHandles::Handle process(OpenProcess(PROCESS_VM_OPERATION | PROCESS_VM_READ, FALSE, pid));
-    if (!process)
-        return false;
-    NativeHandles::RemoteBuffer buffer(process, 4096);
-    void *memory = buffer.Get();
-    DWORD_PTR index = 0, read = 0;
-    TBBUTTON button = {};
-    RemoteTrayData data = {};
-    bool ok = memory && Send(item.toolbar, TB_COMMANDTOINDEX, item.command, 0, index) &&
-              index != (DWORD_PTR)-1 &&
-              Send(item.toolbar, TB_GETBUTTON, index, (LPARAM)memory, read) && read &&
-              ReadMemory(process, (ULONG_PTR)memory, button) && button.idCommand == item.command &&
-              button.dwData && ReadMemory(process, button.dwData, data) &&
-              (HWND)data.owner == item.owner && data.id == item.id &&
-              data.callback == item.callback;
-    if (ok) {
-        DWORD ownerPid = 0;
-        GetWindowThreadProcessId(item.owner, &ownerPid);
-        NativeHandles::Handle ownerProcess(
-            OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, ownerPid));
-        uint64_t started = ownerProcess ? ProcessStart(ownerProcess) : 0;
-        RuntimeIdentity live = {ownerPid, started, item.owner, item.id};
-        ok = item.runtime.Valid() && live == item.runtime;
+// 在一次面板构建内复用同一工具栏的句柄和缓冲，跨次点击不缓存 Explorer 数据。
+class ToolbarReader {
+    HWND toolbar;
+    NativeHandles::Handle process;
+    NativeHandles::RemoteBuffer buffer;
+    static HANDLE Open(HWND toolbar) {
+        DWORD pid = 0;
+        GetWindowThreadProcessId(toolbar, &pid);
+        return pid ? OpenProcess(PROCESS_VM_OPERATION | PROCESS_VM_READ, FALSE, pid) : nullptr;
     }
-    return ok;
+
+  public:
+    explicit ToolbarReader(HWND bar)
+        : toolbar(bar), process(Open(bar)), buffer(process, sizeof(TBBUTTON)) {}
+    bool Read(const TrayItem &item, TBBUTTON &button, RemoteTrayData &data) const {
+        auto memory = buffer.Get();
+        DWORD_PTR index = 0, read = 0;
+        return memory && toolbar == item.toolbar &&
+               Send(toolbar, TB_COMMANDTOINDEX, item.command, 0, index) && index != (DWORD_PTR)-1 &&
+               Send(toolbar, TB_GETBUTTON, index, (LPARAM)memory, read) && read &&
+               ReadMemory(process, (ULONG_PTR)memory, button) && button.idCommand == item.command &&
+               button.dwData && ReadMemory(process, button.dwData, data) &&
+               (HWND)data.owner == item.owner && data.id == item.id &&
+               data.callback == item.callback;
+    }
+    bool LoadImage(TrayItem &item) const {
+        TBBUTTON button{};
+        RemoteTrayData data{};
+        DWORD pid = 0;
+        if (!Read(item, button, data) || !data.icon ||
+            !GetWindowThreadProcessId(item.owner, &pid) || pid != item.runtime.pid)
+            return false;
+        item.image = CopyIcon((HICON)data.icon);
+        return item.image != nullptr;
+    }
+};
+static bool CommandMatches(const TrayItem &item) {
+    TBBUTTON button{};
+    RemoteTrayData data{};
+    if (!item.runtime.Valid() || !ToolbarReader(item.toolbar).Read(item, button, data))
+        return false;
+    DWORD pid = 0;
+    GetWindowThreadProcessId(item.owner, &pid);
+    NativeHandles::Handle process(OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid));
+    return process &&
+           RuntimeIdentity{pid, ProcessStart(process), item.owner, item.id} == item.runtime;
 }
 
 static TrayPanel::Probe ExplorerProbe() {

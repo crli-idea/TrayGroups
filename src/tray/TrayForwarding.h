@@ -76,20 +76,35 @@ static bool PrepareMenuAnchor(const TrayItem &item) {
     }
     return true;
 }
+// 命令号只用于定位。生命周期、路径、窗口类、GUID 和回调仍以现场读取结果核对。
+static std::vector<TrayItem> ReadClickTarget(const TrayItem &identity) {
+    TBBUTTON button{};
+    RemoteTrayData data{};
+    if (identity.runtime.Valid() && ToolbarReader(identity.toolbar).Read(identity, button, data)) {
+        std::vector<TrayItem> current;
+        DWORD pid = 0;
+        GetWindowThreadProcessId(identity.owner, &pid);
+        TrayScanContext scan{current, false};
+        current.push_back(scan.DescribeButton(identity.toolbar, button, data, pid));
+        ResolveTrayGuids(current);
+        if (TrayPanel::ClickTarget(identity, current))
+            return current;
+    }
+    return TrayPanel::UniqueIcons(ReadTrayLocations(false, &identity));
+}
 static bool Forward(const TrayItem &identity, int action, POINT pos) {
     // 点击前重找同一生命周期的原图标，沿用它最新的回调和协议版本。
     // 旧协议右键临时显示之前仍要全量判定分组冲突，其他点击只读目标图标。
-    auto targetOnly = [&] { return TrayPanel::UniqueIcons(ReadTrayLocations(false, &identity)); };
     bool needsGroup =
         action == 2 && identity.version == 0 && !identity.usesGuid && OwnsHidden(identity);
-    auto current = needsGroup ? ReadTray(false) : targetOnly();
+    auto current = needsGroup ? ReadTray(false) : ReadClickTarget(identity);
     auto match = TrayPanel::ClickTarget(identity, current);
     bool ok = false;
     bool valid = match && CommandMatches(*match);
     bool anchored = valid && action == 2 && PrepareMenuAnchor(*match);
     if (anchored) {
         // 显隐操作会让 Explorer 重排工具栏，旧命令编号不能继续使用。
-        current = targetOnly();
+        current = ReadClickTarget(identity);
         match = TrayPanel::ClickTarget(identity, current);
         valid = match && CommandMatches(*match);
     }

@@ -4,7 +4,7 @@
 static bool outcome=true;
 static std::atomic<unsigned> captures{0};
 static std::atomic<int> workerPriority{THREAD_PRIORITY_ERROR_RETURN};
-static bool FakeCapture(const CaptureTimer::Settings&){++captures;workerPriority=GetThreadPriority(GetCurrentThread());return outcome;}
+static bool FakeCapture(const CaptureTimer::Preferences&){++captures;workerPriority=GetThreadPriority(GetCurrentThread());return outcome;}
 static LRESULT CALLBACK Receiver(HWND h,UINT msg,WPARAM w,LPARAM l){
     if(msg==CaptureTimer::CompletionMessage()||msg==WM_COMMAND)return MainProc(h,msg,w,l);
     return DefWindowProcW(h,msg,w,l);
@@ -41,6 +41,18 @@ template<class Check> static void CheckTrayScanning(Check check,std::wstring& re
     check(equal,L"metadata scan preserves all 24 icon identities, tips and visibility states");
     check(equal&&lightImages==0&&fullImages==24,L"background scan creates no icon copies; UI scan retains all images");
     if (equal) {
+        auto target = ReadClickTarget(light[7]);
+        check(target.size() == 1 && SameRuntime(light[7], target.front()) && target.front().version == 4,
+              L"direct command lookup verifies the original icon and reads its current protocol");
+        ToolbarReader reader(toolbar);
+        check(reader.LoadImage(light[7]) && !light[6].image, L"only the requested panel image is copied");
+        records[7].callback++;
+        check(!reader.LoadImage(light[7]) && ReadClickTarget(light[7]).empty(),
+              L"reassigned callback is rejected by both panel loading and direct click");
+        records[7].callback--;
+        auto stale = light[7];
+        stale.command = light[8].command;
+        check(!reader.LoadImage(stale) && ReadClickTarget(stale).empty(), L"reused command cannot select a different icon");
         std::vector<TrayItem> selected;
         TrayScanContext targeted{selected, false, {}, {}, &light[7]};
         ReadToolbar(toolbar, targeted);
@@ -123,11 +135,24 @@ template<class Check> static void CheckRuleRefinement(Check check) {
 int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,LPWSTR,int){
     baseDir=ExePath();baseDir.resize(baseDir.find_last_of(L'\\'));baseDir+=L"\\capture-integration";
     CaptureTimer::MakeDirectories(baseDir);configPath=baseDir+L"\\groups.ini";recoveryPath=baseDir+L"\\restore-icons.tsv";
-    DebugLog::Initialize(baseDir);DebugLog::enabled=true;
+    DebugLog::Initialize(AppPaths::Prepare(baseDir));DebugLog::enabled=true;
     std::wstring report;bool ok=true;
     auto check=[&](bool value,const wchar_t* description){report+=(value?L"PASS ":L"FAIL ")+std::wstring(description)+L"\n";ok&=value;};
     WNDCLASSW wc={};wc.hInstance=instance;wc.lpfnWndProc=Receiver;wc.lpszClassName=L"Crli.Capture.IntegrationTest";RegisterClassW(&wc);
     mainWindow=CreateWindowW(wc.lpszClassName,L"",WS_POPUP,0,0,0,0,nullptr,nullptr,instance,nullptr);
+    auto fixture = baseDir + L"\\upgrade-" + Number(GetTickCount64());
+    CaptureTimer::MakeDirectories(fixture + L"\\backup");
+    WriteText(fixture + L"\\backup\\original.ini", L"backup");
+    WriteText(fixture + L"\\last-capture.json", L"previous");
+    WriteText(fixture + L"\\TrayGroups.debug.log", L"old log");
+    auto data = AppPaths::Prepare(fixture);
+    WriteText(fixture + L"\\last-capture.json", L"conflict");
+    check(data == AppPaths::Data(fixture) && AppPaths::Prepare(fixture) == data &&
+          ReadText(data + L"\\backup\\original.ini") == L"backup" &&
+          ReadText(data + L"\\TrayGroups.debug.log") == L"old log" &&
+          ReadText(data + L"\\last-capture.json") == L"previous" &&
+          ReadText(fixture + L"\\last-capture.json") == L"conflict",
+          L"runtime migration preserves originals and never overwrites a conflicting file");
     CheckTrayScanning(check,report);
     CheckRuleRefinement(check);
     CheckRecoveryJournal(check);
@@ -138,9 +163,8 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,LPWSTR,int){
     WriteText(baseDir+L"\\config.json",LR"({"OutputDirectory":"C:\\测试","FileNameFormat":"HH-mm-ss","IntervalMinutes":30})");
     WriteText(baseDir+L"\\wallpapers.ini",L"[ByResolution]\n640x480=resources\\default.jpg\n");
     WriteText(baseDir+L"\\wallpaper-selection.ini",L"[Settings]\nPosition=3\n[Monitors]\ntest=chosen.jpg\n");
-    CaptureTimer::Initialize(mainWindow,instance,baseDir);CaptureTimer::testCapture=FakeCapture;
+    CaptureTimer::Initialize(mainWindow,baseDir,ReadText(configPath));CaptureTimer::testCapture=FakeCapture;
     KillTimer(mainWindow,CaptureTimer::TimerId());
-    check(CaptureTimer::completionMessage==CaptureTimer::CompletionMessage(),L"worker and host use the same completion message");
     auto merged = ReadText(configPath);
     check(CaptureTimer::GetPreferences().intervalMinutes == 30 &&
               CaptureTimer::GetPreferences().directory == L"C:\\测试" &&
@@ -151,24 +175,25 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,LPWSTR,int){
               GetFileAttributesW((baseDir+L"\\config.json").c_str()) == INVALID_FILE_ATTRIBUTES,
           L"migrate legacy capture, defaults and monitor selection into one INI");
     LoadSettings();
-    check(settingsConfig.assignments[L"path|fixture"] == L"工具" && SaveSettings() &&
-              PortableIni::Migrate(baseDir, CaptureTimer::ConvertLegacy) &&
+    bool saved = SaveSettings();
+    merged = ReadText(configPath);
+    check(settingsConfig.assignments[L"path|fixture"] == L"工具" && saved &&
+              PortableIni::Migrate(baseDir, CaptureTimer::ConvertLegacy, merged) &&
               PortableIni::Section(ReadText(configPath), L"[capture]")[L"intervalminutes"] == L"30",
           L"group save and a second migration preserve the imported sections");
     SetCurrentDirectoryW(baseDir.c_str());
     CaptureTimer::settings.directory = baseDir + L"\\Captures";
-    CaptureTimer::HandleMenu(CaptureTimer::SettingsCommand);
-    check(CaptureTimer::settingsWindow&&CaptureTimer::intervalEdit,L"capture settings exposes an editable interval");
-    SetWindowTextW(CaptureTimer::intervalEdit,L"15");
-    SendMessageW(CaptureTimer::settingsWindow,WM_COMMAND,1,0);
-    check(!CaptureTimer::settingsWindow&&CaptureTimer::settings.intervalMinutes==15&&
-          ReadText(CaptureTimer::configPath).find(L"IntervalMinutes=15")!=std::wstring::npos&&
-          CaptureTimer::FromTicks(CaptureTimer::nextTime).wMinute%15==0,
-          L"saving the capture interval persists it and recalculates the aligned next capture");
-    CaptureTimer::HandleMenu(CaptureTimer::SettingsCommand);
-    wchar_t intervalValue[32]={};GetWindowTextW(CaptureTimer::intervalEdit,intervalValue,32);
-    check(std::wstring(intervalValue)==L"15",L"reopened capture settings retain the chosen interval");
-    DestroyWindow(CaptureTimer::settingsWindow);
+    auto draft = CaptureTimer::GetPreferences();
+    draft.intervalMinutes = 15;
+    std::wstring error;
+    PortableIni::Transaction update(configPath);
+    check(CaptureTimer::StagePreferences(draft, update.text, error) &&
+              CaptureTimer::settings.intervalMinutes == 30 && update.Save(error),
+          L"staging the capture draft does not change the running timer");
+    LoadSettings(true);
+    check(CaptureTimer::settings.intervalMinutes == 15 &&
+              CaptureTimer::FromTicks(CaptureTimer::nextTime).wMinute % 15 == 0,
+          L"reload reads the saved interval and aligns the next capture");
     check(ReadText(configPath).find(L"path|fixture=工具") != std::wstring::npos &&
               ReadText(configPath).find(L"test=chosen.jpg") != std::wstring::npos,
           L"saving capture settings preserves the other sections");

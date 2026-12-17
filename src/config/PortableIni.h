@@ -22,13 +22,79 @@ inline bool Read(const std::wstring &file, std::wstring &text) {
                !info.nFileSizeLow;
     return GetLastError() == ERROR_FILE_NOT_FOUND;
 }
+// 同目录临时文件在提交后才替换正式文件。壁纸设置失败时析构自动清理草稿。
+class PendingFile {
+    std::wstring file, temp;
+
+  public:
+    explicit PendingFile(const std::wstring &path) : file(path) {}
+    PendingFile(const PendingFile &) = delete;
+    PendingFile &operator=(const PendingFile &) = delete;
+    ~PendingFile() {
+        if (!temp.empty())
+            DeleteFileW(temp.c_str());
+    }
+    bool Prepare(const std::wstring &text) {
+        auto bytes = TraySupport::Utf8(text);
+        if (!temp.empty() || bytes.size() > 1024 * 1024)
+            return false;
+        auto name = file + L"." + std::to_wstring(GetCurrentProcessId()) + L"." +
+                    std::to_wstring(GetTickCount64()) + L".tmp";
+        NativeHandles::Handle handle(CreateFileW(name.c_str(), GENERIC_WRITE, 0, nullptr,
+                                                 CREATE_NEW, FILE_ATTRIBUTE_NORMAL, nullptr));
+        if (!handle)
+            return false;
+        temp = name;
+        DWORD written = 0;
+        return WriteFile(handle, bytes.data(), (DWORD)bytes.size(), &written, nullptr) &&
+               written == bytes.size() && FlushFileBuffers(handle);
+    }
+    bool Commit() {
+        if (!MoveFileExW(temp.c_str(), file.c_str(),
+                         MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH))
+            return false;
+        temp.clear();
+        return true;
+    }
+};
 inline bool Save(const std::wstring &file, const std::wstring &text) {
-    auto tmp = file + L".tmp";
-    if (TraySupport::Utf8(text).size() > 1024 * 1024 || !TraySupport::WriteText(tmp, text))
-        return false;
-    return MoveFileExW(tmp.c_str(), file.c_str(),
-                       MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH);
+    PendingFile pending(file);
+    return pending.Prepare(text) && pending.Commit();
 }
+class Transaction {
+    std::wstring path, original;
+    PendingFile pending;
+    bool valid;
+
+  public:
+    std::wstring text;
+    explicit Transaction(const std::wstring &file)
+        : path(file), pending(file), valid(Read(path, original)), text(original) {}
+    bool Prepare(std::wstring &error) {
+        if (!valid)
+            error = L"无法读取 groups.ini，未保存设置。";
+        else if (text == original || pending.Prepare(text))
+            return true;
+        else
+            error = L"无法写入配置草稿，请检查目录权限和文件大小。";
+        return false;
+    }
+    bool Commit(std::wstring &error) {
+        if (text == original)
+            return true;
+        std::wstring current;
+        if (!Read(path, current) || current != original)
+            error = L"groups.ini 已被修改，请重新加载后再试。";
+        else if (pending.Commit())
+            return true;
+        else
+            error = L"无法替换 groups.ini，请检查文件权限。";
+        return false;
+    }
+    bool Save(std::wstring &error) {
+        return Prepare(error) && Commit(error);
+    }
+};
 template <class Visit> inline void Lines(const std::wstring &text, Visit visit) {
     std::wstring section;
     for (size_t start = !text.empty() && text.front() == 0xfeff ? 1 : 0; start < text.size();) {

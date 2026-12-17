@@ -8,22 +8,23 @@ namespace CaptureTimer {
 inline constexpr UINT CaptureNowCommand = 2101, PauseCommand = 2102, SettingsCommand = 2103,
                       ResourcesCommand = 2104, FolderCommand = 2105;
 // 使用宿主窗口接收计时和完成消息；配置、截图目录以 directory 为便携根目录。
-void Initialize(HWND owner, HINSTANCE instance, const std::wstring &directory);
+void Initialize(HWND owner, const std::wstring &directory, std::wstring text);
 // 宿主必须把这两种消息分别交回 OnCompletion / OnTimer，保持截图状态与 UI 同步。
 UINT CompletionMessage();
 UINT TimerId();
 bool IsBusy();
 // 属性页编辑使用值副本；校验不写盘，应用成功后重新计算下次截图时间。
 struct Preferences {
-    std::wstring directory, format;
+    std::wstring directory, format = L"HH-mm";
     unsigned intervalMinutes = 10;
 };
 Preferences GetPreferences();
-bool ValidatePreferences(const Preferences &value, std::wstring &error);
-bool SavePreferences(const Preferences &value, std::wstring &error);
+SIZE_T PeakPrivateWorkingSet();
+bool StagePreferences(const Preferences &value, std::wstring &text, std::wstring &error);
+void ApplyPreferences(const Preferences &value);
 void OnTimer();
 void Reschedule();
-void ReloadPreferences();
+void ReloadPreferences(const std::wstring &text);
 // 锁屏跳过截图，解锁后按所选间隔重新对齐，不补拍错过的时间点。
 void OnSessionChange(WPARAM event);
 void OnCompletion(bool success);

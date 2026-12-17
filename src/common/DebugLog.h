@@ -3,7 +3,7 @@
 #include <atomic>
 #include <string>
 
-// Bounded, thread-safe UTF-8 diagnostics beside the portable executable.
+// Bounded, thread-safe UTF-8 diagnostics in the runtime data directory.
 namespace DebugLog {
 inline std::atomic<bool> enabled{true};
 inline SRWLOCK lock = SRWLOCK_INIT;
