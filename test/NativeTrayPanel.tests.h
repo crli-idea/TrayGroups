@@ -120,6 +120,20 @@ static bool WhiteIconContrast() {
                    ImageList_Draw(images, 0, dc, 0, 0, ILD_NORMAL) &&
                    GetPixel(dc, 1, 1) == UiStyle::White && GetPixel(dc, 6, 6) == UiStyle::Muted &&
                    GetPixel(dc, 16, 16) == UiStyle::White;
+    // 白色图案附带小标记时，既要保留标记，也要能看清白色主体。
+    white[8 * 2] &= 0xfe;
+    NativeHandles::Icon marked(CreateIcon(nullptr, 16, 16, 1, 1, mask, white));
+    visible &= painter.Add(images, marked) == 1 &&
+               ImageList_Draw(images, 1, dc, 0, 0, ILD_NORMAL) &&
+               GetPixel(dc, 6, 6) == UiStyle::Muted && GetPixel(dc, 15, 16) == RGB(0, 0, 0) &&
+               GetPixel(dc, 16, 16) == UiStyle::White;
+    // 只有少量黑色像素的细线图标不应加深色衬底。
+    memset(white, 0, sizeof(white));
+    memset(mask, 0xff, sizeof(mask));
+    mask[8 * 2] = 0xfe;
+    NativeHandles::Icon dot(CreateIcon(nullptr, 16, 16, 1, 1, mask, white));
+    visible &= painter.Add(images, dot) == 2 && ImageList_Draw(images, 2, dc, 0, 0, ILD_NORMAL) &&
+               GetPixel(dc, 6, 6) == UiStyle::White && GetPixel(dc, 15, 16) == RGB(0, 0, 0);
     ImageList_Destroy(images);
     return visible;
 }
@@ -130,7 +144,8 @@ static bool NativePanelRegression(std::wstring &report) {
         report += (value ? L"PASS: " : L"FAIL: ") + std::wstring(name) + L"\n";
         ok &= value;
     };
-    check(WhiteIconContrast(), L"white icon remains visible on a light list with padded edges");
+    check(WhiteIconContrast(),
+          L"light icons retain their badges and sparse dark marks stay on white");
     auto previous = settingsConfig;
     auto previousState = matchState;
     FreeItems(items);
@@ -157,7 +172,9 @@ static bool NativePanelRegression(std::wstring &report) {
     }
     ungrouped.image = CopyIcon(appIcon);
     items.push_back(std::move(ungrouped));
-    OpenTrayPanel();
+    // 锚定主屏，避免鼠标停在副屏时两轮缩放测试都使用副屏的 96 DPI。
+    const POINT anchor = {100, 100};
+    OpenTrayPanel(anchor);
     RedrawWindow(popupWindow, nullptr, nullptr, RDW_INVALIDATE | RDW_UPDATENOW | RDW_ALLCHILDREN);
     wchar_t cls[64] = {};
     GetClassNameW(popupList, cls, 64);
@@ -165,6 +182,20 @@ static bool NativePanelRegression(std::wstring &report) {
               ListView_GetItemCount(popupList) == 12 &&
               popupGroups == settingsConfig.panel.groupOrder,
           L"one system ListView expands all groups in configured order with real icon snapshots");
+    auto groupTitle = [](int index) {
+        wchar_t text[128] = {};
+        LVGROUP group = {};
+        group.cbSize = sizeof(group);
+        group.mask = LVGF_HEADER;
+        group.pszHeader = text;
+        group.cchHeader = ARRAYSIZE(text);
+        if (ListView_GetGroupInfo(popupList, index, &group) == -1 || !group.pszHeader)
+            return std::wstring{};
+        return std::wstring(group.pszHeader);
+    };
+    check(groupTitle(0) == L"效率工具 (5)" && groupTitle(1) == L"影音娱乐 (3)" &&
+              groupTitle(2) == L"连接服务 (4)",
+          L"native group titles count only the icons displayed in each group");
     auto first = TileRect(0), fourth = TileRect(3), fifth = TileRect(4);
     check(first.top == fourth.top && fifth.top > first.top,
           L"system icon layout has four columns and wraps the fifth icon");
@@ -178,6 +209,8 @@ static bool NativePanelRegression(std::wstring &report) {
     check(!caption.empty() && ListView_GetStringWidth(popupList, caption.c_str()) < cellWidth,
           L"long executable names fit within their own icon column");
     SaveTestWindow(popupWindow, baseDir + L"\\native-panel-preview.bmp");
+    SaveTestWindow(popupWindow,
+                   baseDir + L"\\native-panel-" + Number(GetDpiForWindow(popupWindow)) + L".bmp");
     DWORD gdi = GetGuiResources(GetCurrentProcess(), GR_GDIOBJECTS);
     for (int repeat = 0; repeat < 15; ++repeat)
         RedrawWindow(popupWindow, nullptr, nullptr,
@@ -209,7 +242,7 @@ static bool NativePanelRegression(std::wstring &report) {
         items.push_back(snapshot[n % 12]);
         items.back().image = CopyIcon(appIcon);
     }
-    OpenTrayPanel();
+    OpenTrayPanel(anchor);
     RECT before, footer;
     GetWindowRect(popupWindow, &before);
     GetWindowRect(GetDlgItem(popupWindow, CaptureTimer::CaptureNowCommand), &footer);
@@ -219,8 +252,20 @@ static bool NativePanelRegression(std::wstring &report) {
     RECT client;
     GetClientRect(popupList, &client);
     MapWindowPoints(popupList, popupWindow, (POINT *)&client, 2);
+    report += L"Panel DPI=" + Number(GetDpiForWindow(popupWindow)) + L" list=" +
+              Number(client.top) + L".." + Number(client.bottom) + L" last=" + Number(last.top) +
+              L".." + Number(last.bottom) + L"\n";
     check(last.top >= client.top && last.bottom <= client.bottom,
           L"system scrolling reaches the final icon without covering fixed footer controls");
+    SendMessageW(popupList, WM_VSCROLL, SB_BOTTOM, 0);
+    last = TileRect(99);
+    check(last.top >= client.top && last.bottom <= client.bottom,
+          L"scrolling to the end keeps the last selection clear of the footer");
+    SendMessageW(popupList, WM_KEYDOWN, VK_HOME, 0);
+    RECT title = {};
+    check(ListView_GetGroupRect(popupList, 0, LVGGR_HEADER, &title) && title.top >= 0 &&
+              TileRect(0).bottom <= client.bottom,
+          L"Home scrolls the first group title and first icon into view");
     ListView_SetItemState(popupList, 99, LVIS_SELECTED | LVIS_FOCUSED,
                           LVIS_SELECTED | LVIS_FOCUSED);
     RECT after, footerAfter;
@@ -236,7 +281,7 @@ static bool NativePanelRegression(std::wstring &report) {
     check(!popupWindow && !popupList && !popupImages && popupIcons.empty(),
           L"Escape from footer releases the panel, image list and snapshots");
     settingsConfig.panel.width = 340;
-    OpenTrayPanel();
+    OpenTrayPanel(anchor);
     RECT previousControl = {}, bounds = {};
     GetWindowRect(popupWindow, &bounds);
     bool fits = GetWindowRect(GetDlgItem(popupWindow, CaptureStatusControl), &previousControl);
@@ -250,10 +295,27 @@ static bool NativePanelRegression(std::wstring &report) {
     }
     check(fits, L"status and all actions fit on one row at minimum panel width");
     ClosePopup();
+    items.resize(6);
+    for (auto &icon : items) {
+        icon.group = L"隐藏";
+        icon.image = CopyIcon(appIcon);
+    }
+    settingsConfig.panel.columns = 6;
+    settingsConfig.panel.iconSize = 44;
+    settingsConfig.panel.showNames = false;
     settingsConfig.panel.showCapture = false;
-    OpenTrayPanel();
+    OpenTrayPanel(anchor);
     check(!GetDlgItem(popupWindow, CaptureTimer::CaptureNowCommand),
           L"capture footer can be disabled");
+    RECT area = {};
+    GetClientRect(popupList, &area);
+    RECT left = {}, right = {};
+    check(ListView_GetItemRect(popupList, 0, &left, LVIR_ICON) &&
+              ListView_GetItemRect(popupList, 5, &right, LVIR_ICON) && left.top == right.top &&
+              left.left >= 0 && right.right <= area.right && right.bottom <= area.bottom &&
+              !(GetWindowLongW(popupList, GWL_STYLE) & (WS_VSCROLL | WS_HSCROLL)),
+          L"six large icons fit on a single row in a narrow panel without names or footer");
+    SaveTestWindow(popupWindow, baseDir + L"\\native-panel-narrow.bmp");
     ClosePopup();
     FreeItems(items);
     settingsConfig = previous;

@@ -1054,7 +1054,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, LPWSTR cmd, int) {
         wc.hInstance = instance;
         wc.lpszClassName = c.name;
         wc.hCursor = LoadCursorW(nullptr, IDC_ARROW);
-        wc.hbrBackground = (HBRUSH)(COLOR_WINDOW + 1);
+        wc.hbrBackground = GetSysColorBrush(c.proc == PopupProc ? COLOR_BTNFACE : COLOR_WINDOW);
         wc.style = c.style;
         wc.hIcon = appIcon;
         RegisterClassW(&wc);

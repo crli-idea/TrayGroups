@@ -8,8 +8,7 @@
 
 // 对话框使用系统主题。只为图标和 T 面板提供绘图辅助。
 namespace UiStyle {
-inline constexpr COLORREF Muted = RGB(83, 102, 118), White = RGB(255, 255, 255),
-                          Teal = RGB(49, 161, 139);
+inline constexpr COLORREF Muted = RGB(83, 102, 118), White = RGB(255, 255, 255);
 inline int Scale(HWND window, int value) {
     return MulDiv(value, GetDpiForWindow(window), 96);
 }
@@ -61,13 +60,39 @@ class IconPainter {
         info.bmiHeader.biBitCount = 32;
         return CreateDIBSection(dc, &info, DIB_RGB_COLORS, &pixels, nullptr, 0);
     }
-    bool NeedsContrast() const {
+    struct Coverage {
+        int dark = 0, light = 0, black = 0;
+    };
+    Coverage Measure() const {
         GdiFlush();
         const auto *data = static_cast<const RGBQUAD *>(pixels);
-        for (int i = 0; i < cell * cell; ++i)
-            if (data[i].rgbRed < 185 || data[i].rgbGreen < 185 || data[i].rgbBlue < 185)
-                return false;
-        return true;
+        Coverage coverage;
+        for (int i = 0; i < cell * cell; ++i) {
+            const auto &pixel = data[i];
+            if (pixel.rgbRed < 96 && pixel.rgbGreen < 96 && pixel.rgbBlue < 96)
+                ++coverage.black;
+            if (pixel.rgbRed < 185 || pixel.rgbGreen < 185 || pixel.rgbBlue < 185)
+                ++coverage.dark;
+            else
+                ++coverage.light;
+        }
+        return coverage;
+    }
+    bool NeedsContrast(HICON icon, int inset, COLORREF background) {
+        auto original = Measure();
+        if (original.dark == 0)
+            return true;
+        // 黑色主体或本身有足够对比度的图标沿用原背景。
+        if (original.black * 20 >= size * size || original.dark * 4 >= size * size)
+            return false;
+        // 少量深色像素可能只是角标。再用深色背景区分透明区与浅色主体。
+        Fill(dc, {0, 0, cell, cell}, Muted);
+        bool drawn = DrawIconEx(dc, inset, inset, icon, size, size, 0, nullptr, DI_NORMAL);
+        if (drawn && Measure().light > original.dark)
+            return true;
+        Fill(dc, {0, 0, cell, cell}, background);
+        DrawIconEx(dc, inset, inset, icon, size, size, 0, nullptr, DI_NORMAL);
+        return false;
     }
 
   public:
@@ -83,7 +108,7 @@ class IconPainter {
             int inset = (cell - size) / 2;
             if (!DrawIconEx(dc, inset, inset, icon, size, size, 0, nullptr, DI_NORMAL))
                 return ImageList_AddIcon(images, icon);
-            if (NeedsContrast()) {
+            if (NeedsContrast(icon, inset, background)) {
                 int margin = inset > 2 ? inset / 2 : 0;
                 int padding = margin ? inset : cell / 8;
                 Fill(dc, {0, 0, cell, cell}, background);

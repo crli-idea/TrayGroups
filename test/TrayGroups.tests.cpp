@@ -282,7 +282,7 @@ static bool HiddenPopupRegression(std::wstring& report) {
     MainProc(mainWindow,WM_APP+8,1,1);
     RECT original={};
     if(popupWindow){
-        RECT work=CursorWorkArea();
+        RECT work = PanelWorkArea(PanelAnchor());
         SetWindowPos(popupWindow,nullptr,work.left+60,work.top+60,0,0,SWP_NOSIZE|SWP_NOZORDER);
         GetWindowRect(popupWindow,&original);
     }
@@ -386,7 +386,8 @@ static bool GuidRegression(std::wstring& report) {
 static int UiSelfTest(bool layoutOnly) {
     INITCOMMONCONTROLSEX common={sizeof(common),ICC_LISTVIEW_CLASSES|ICC_TAB_CLASSES};InitCommonControlsEx(&common);
     NONCLIENTMETRICSW metrics={};metrics.cbSize=sizeof(metrics);SystemParametersInfoW(SPI_GETNONCLIENTMETRICS,sizeof(metrics),&metrics,0);appFont=CreateFontIndirectW(&metrics.lfMessageFont);appIcon=MakeAppIcon();
-    WNDCLASSW c={};c.hInstance=GetModuleHandleW(nullptr);c.hCursor=LoadCursorW(nullptr,IDC_ARROW);c.hbrBackground=(HBRUSH)(COLOR_WINDOW+1);c.hIcon=appIcon;c.lpfnWndProc=PopupProc;c.lpszClassName=PopupClass;c.style=CS_DBLCLKS;RegisterClassW(&c);
+    WNDCLASSW c={};c.hInstance=GetModuleHandleW(nullptr);c.hCursor=LoadCursorW(nullptr,IDC_ARROW);c.hbrBackground=GetSysColorBrush(COLOR_BTNFACE);c.hIcon=appIcon;c.lpfnWndProc=PopupProc;c.lpszClassName=PopupClass;c.style=CS_DBLCLKS;RegisterClassW(&c);
+    c.hbrBackground=GetSysColorBrush(COLOR_WINDOW);
     c.lpfnWndProc=TestProc;c.lpszClassName=L"Crli.TrayGroups.UiReceiver";RegisterClassW(&c);mainWindow=CreateWindowW(c.lpszClassName,L"",0,0,0,0,0,nullptr,nullptr,c.hInstance,nullptr);
     c.lpfnWndProc=ResourceProc;c.lpszClassName=L"Crli.TrayGroups.Resources";RegisterClassW(&c);
     CaptureTimer::MakeDirectories(baseDir+L"\\native-ui-capture");

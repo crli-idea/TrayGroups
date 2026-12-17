@@ -84,6 +84,13 @@ void PanelCases(Scenario scenario) {
               model.rows[13].status == Status::Candidate && !list[12].addressKnown &&
               !list[12].usesGuid && list[12].group.empty(),
           "a display candidate never grants a GUID or recovery ownership");
+    auto inferred = list[12];
+    ApplyHint(inferred, scenario.config);
+    Check(inferred.matchStatus.find(L"推测匹配") != std::wstring::npos &&
+              inferred.group == model.rows[12].group && !inferred.usesGuid &&
+              !inferred.addressKnown && !CanFold(inferred) &&
+              std::wstring(Reason(model.rows[12].status)) == L"guid-candidate",
+          "inferred matches label the display copy and keep the original CLI reason");
     Check(model.rows[14].status == Status::NoRule && model.rows[15].status == Status::NoRule &&
               model.rows[16].status == Status::Visible &&
               model.rows[17].status == Status::NoCallback,

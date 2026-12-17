@@ -5,11 +5,8 @@
 static HWND popupList = nullptr;
 static HIMAGELIST popupImages = nullptr;
 static HFONT popupFont = nullptr;
-static bool useGroupAccent = false;
 static std::vector<TrayItem> popupIcons;
-static TrayConfig::Panel popupOptions;
 static const UINT CaptureStatusControl = IDC_UI_SUBTITLE, PopupStatusTimer = 2201;
-static constexpr int PanelFooterHeight = 50;
 static int PanelPx(int value) {
     return MulDiv(value, popupWindow ? GetDpiForWindow(popupWindow) : 96, 96);
 }
@@ -62,9 +59,12 @@ static void ResolveDisplayImage(TrayItem &item) {
         }
     }
 }
-static RECT CursorWorkArea() {
-    POINT point;
+static POINT PanelAnchor() {
+    POINT point = {};
     GetCursorPos(&point);
+    return point;
+}
+static RECT PanelWorkArea(POINT point) {
     MONITORINFO monitor = {};
     monitor.cbSize = sizeof(monitor);
     GetMonitorInfoW(MonitorFromPoint(point, MONITOR_DEFAULTTONEAREST), &monitor);
@@ -116,6 +116,13 @@ static LRESULT CALLBACK PanelControlProc(HWND control, UINT message, WPARAM w, L
         if (control == popupList) {
             KillTimer(popupWindow, SingleTimer);
             pendingClick = -1;
+            if (w == VK_END || w == VK_HOME) {
+                // 带边框的组视图只保证文字可见，选中框可能仍压在边框下。
+                // 先让列表完成键盘选择，再将首尾行完整滚进客户区。
+                auto result = DefSubclassProc(control, message, w, l);
+                SendMessageW(control, WM_VSCROLL, w == VK_END ? SB_BOTTOM : SB_TOP, 0);
+                return result;
+            }
         }
     }
     if (control == popupList && (message == WM_MOUSEWHEEL || message == WM_VSCROLL)) {
@@ -127,47 +134,8 @@ static LRESULT CALLBACK PanelControlProc(HWND control, UINT message, WPARAM w, L
     return DefSubclassProc(control, message, w, l);
 }
 static LRESULT CALLBACK PopupProc(HWND window, UINT message, WPARAM w, LPARAM l) {
-    if (message == WM_ERASEBKGND) {
-        RECT client;
-        GetClientRect(window, &client);
-        FillRect((HDC)w, &client, GetSysColorBrush(COLOR_WINDOW));
-        if (popupOptions.showCapture) {
-            client.top = client.bottom - PanelPx(PanelFooterHeight);
-            FillRect((HDC)w, &client, GetSysColorBrush(COLOR_BTNFACE));
-        }
-        return 1;
-    }
     if (message == WM_NOTIFY && ((NMHDR *)l)->hwndFrom == popupList) {
         auto *header = (NMHDR *)l;
-        if (header->code == NM_CUSTOMDRAW && useGroupAccent) {
-            auto &custom = *(NMLVCUSTOMDRAW *)l;
-            auto &draw = custom.nmcd;
-            if (draw.dwDrawStage == CDDS_PREPAINT)
-                return CDRF_NOTIFYPOSTPAINT;
-            if (draw.dwDrawStage != CDDS_POSTPAINT)
-                return CDRF_DODEFAULT;
-            for (int group = 0; group < (int)popupGroups.size(); ++group) {
-                RECT title = {};
-                if (!ListView_GetGroupRect(popupList, group, LVGGR_HEADER, &title) ||
-                    !RectVisible(draw.hdc, &title))
-                    continue;
-                int saved = SaveDC(draw.hdc);
-                FillRect(draw.hdc, &title, GetSysColorBrush(COLOR_WINDOW));
-                int mid = (title.top + title.bottom) / 2;
-                UiStyle::Fill(draw.hdc,
-                              {title.left + PanelPx(2), mid - PanelPx(6), title.left + PanelPx(5),
-                               mid + PanelPx(6)},
-                              UiStyle::Teal);
-                title.left += PanelPx(12);
-                SelectObject(draw.hdc, popupFont);
-                SetTextColor(draw.hdc, GetSysColor(COLOR_WINDOWTEXT));
-                SetBkMode(draw.hdc, TRANSPARENT);
-                DrawTextW(draw.hdc, popupGroups[group].c_str(), -1, &title,
-                          DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS | DT_NOPREFIX);
-                RestoreDC(draw.hdc, saved);
-            }
-            return CDRF_DODEFAULT;
-        }
         if (header->code == LVN_GETEMPTYMARKUP) {
             auto *empty = (NMLVEMPTYMARKUP *)l;
             empty->dwFlags = EMF_CENTERED;
@@ -245,9 +213,9 @@ static LRESULT CALLBACK PopupProc(HWND window, UINT message, WPARAM w, LPARAM l)
     }
     return DefWindowProcW(window, message, w, l);
 }
-static void OpenTrayPanel() {
+static void OpenTrayPanel(POINT position = PanelAnchor()) {
     ClosePopup();
-    popupOptions = settingsConfig.panel;
+    const auto &popupOptions = settingsConfig.panel;
     popupGroups.clear();
     auto model = TrayPanel::Build(items, settingsConfig);
     for (const auto &group : model.groups)
@@ -266,7 +234,7 @@ static void OpenTrayPanel() {
                      (row.Shown() ? L" show=" : L" skip=") + TrayPanel::Reason(row.status);
         }
     }
-    RECT work = CursorWorkArea();
+    RECT work = PanelWorkArea(position);
     popupWindow =
         CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_TOPMOST, PopupClass, L"托盘分组",
                         WS_POPUP | WS_BORDER | WS_CLIPCHILDREN, work.left + 8, work.top + 8, 420,
@@ -281,35 +249,16 @@ static void OpenTrayPanel() {
     if (SystemParametersInfoForDpi(SPI_GETNONCLIENTMETRICS, sizeof(metrics), &metrics, 0,
                                    GetDpiForWindow(popupWindow)))
         popupFont = CreateFontIndirectW(&metrics.lfMessageFont);
-    HIGHCONTRASTW contrast = {sizeof(contrast)};
-    useGroupAccent = popupFont &&
-                     SystemParametersInfoW(SPI_GETHIGHCONTRAST, sizeof(contrast), &contrast, 0) &&
-                     !(contrast.dwFlags & HCF_HIGHCONTRASTON);
     int width = std::min(PanelPx(popupOptions.width), (int)(work.right - work.left - PanelPx(12)));
-    int gap = PanelPx(12), footer = popupOptions.showCapture ? PanelPx(PanelFooterHeight) : gap;
-    int rows = 0;
-    for (const auto &group : model.groups)
-        rows += ((int)group.indices.size() + popupOptions.columns - 1) / popupOptions.columns;
-    int rowHeight = PanelPx(popupOptions.iconSize + (popupOptions.showNames ? 36 : 25));
-    int desired = rows * rowHeight + (int)popupGroups.size() * PanelPx(42);
-    int height = std::min(std::max(PanelPx(130), desired) + footer + gap,
-                          (int)(work.bottom - work.top - PanelPx(12)));
-    POINT position;
-    GetCursorPos(&position);
-    RECT bounds = {0, 0, width, height};
-    AdjustWindowRectExForDpi(&bounds, WS_POPUP | WS_BORDER, FALSE, WS_EX_TOOLWINDOW | WS_EX_TOPMOST,
-                             GetDpiForWindow(popupWindow));
-    int outerWidth = bounds.right - bounds.left, outerHeight = bounds.bottom - bounds.top;
-    position.x =
-        std::clamp((int)position.x - outerWidth / 2, (int)work.left, (int)work.right - outerWidth);
-    position.y =
-        std::clamp((int)position.y - outerHeight, (int)work.top, (int)work.bottom - outerHeight);
-    SetWindowPos(popupWindow, HWND_TOPMOST, position.x, position.y, outerWidth, outerHeight, 0);
+    int gap = PanelPx(8), footer = popupOptions.showCapture ? PanelPx(48) : gap;
+    int maxHeight = work.bottom - work.top - PanelPx(12);
+    int rowHeight = PanelPx(popupOptions.iconSize + (popupOptions.showNames ? 31 : 18));
+    // 先让系统列表在可用高度内完成排版，再按实际内容一次定位整个窗口。
     popupList = CreateWindowExW(
         0, WC_LISTVIEWW, L"分组图标",
-        WS_CHILD | WS_VISIBLE | WS_TABSTOP | LVS_ICON | LVS_SINGLESEL | LVS_AUTOARRANGE |
-            LVS_NOLABELWRAP | LVS_SHOWSELALWAYS | LVS_SHAREIMAGELISTS,
-        gap, gap, width - gap * 2, height - footer - gap, popupWindow,
+        WS_CHILD | WS_VISIBLE | WS_TABSTOP | WS_BORDER | LVS_ICON | LVS_SINGLESEL |
+            LVS_AUTOARRANGE | LVS_NOLABELWRAP | LVS_SHOWSELALWAYS | LVS_SHAREIMAGELISTS,
+        gap, gap, width - gap * 2, maxHeight - footer - gap, popupWindow,
         (HMENU)(INT_PTR)IDC_PANEL_ICONS, GetModuleHandleW(nullptr), nullptr);
     if (!popupList) {
         ClosePopup();
@@ -323,10 +272,12 @@ static void OpenTrayPanel() {
     UiStyle::IconPainter painter(size, size);
     popupImages = ImageList_Create(size, size, ILC_COLOR24, (int)model.count, 4);
     ListView_SetImageList(popupList, popupImages, LVSIL_NORMAL);
-    int maxHeight = work.bottom - work.top - PanelPx(12);
-    // 系统组视图会在首尾留边，同时为滚动条留位，避免最后一列被挤到下一行。
+    RECT listClient = {};
+    GetClientRect(popupList, &listClient);
+    int frame = maxHeight - footer - gap - listClient.bottom;
+    // 系统组视图在两侧留边，预先留出滚动条宽度，避免缩短窗口时最后一列换行。
     int scroll = GetSystemMetricsForDpi(SM_CXVSCROLL, GetDpiForWindow(popupWindow));
-    int cellWidth = (width - gap * 2 - scroll - PanelPx(4)) / popupOptions.columns;
+    int cellWidth = (listClient.right - scroll - PanelPx(4)) / popupOptions.columns;
     ListView_SetIconSpacing(popupList, cellWidth, rowHeight);
     ListView_EnableGroupView(popupList, TRUE);
     popupIcons.reserve(model.count);
@@ -335,7 +286,8 @@ static void OpenTrayPanel() {
         group.cbSize = sizeof(group);
         group.mask = LVGF_HEADER | LVGF_GROUPID;
         group.iGroupId = (int)n;
-        group.pszHeader = (LPWSTR)popupGroups[n].c_str();
+        auto title = popupGroups[n] + L" (" + Number(model.groups[n].indices.size()) + L")";
+        group.pszHeader = title.data();
         ListView_InsertGroup(popupList, -1, &group);
         for (size_t source : model.groups[n].indices) {
             auto &icon = items[source];
@@ -371,12 +323,12 @@ static void OpenTrayPanel() {
         if (ListView_GetGroupRect(popupList, n, LVGGR_GROUP, &header))
             content = std::max(content, (int)header.bottom);
     }
-    height = std::min(maxHeight, std::max(PanelPx(76), content + PanelPx(3)) + footer + gap);
-    bounds = {0, 0, width, height};
+    int height =
+        std::min(maxHeight, std::max(PanelPx(66), content + frame + PanelPx(3)) + footer + gap);
+    RECT bounds = {0, 0, width, height};
     AdjustWindowRectExForDpi(&bounds, WS_POPUP | WS_BORDER, FALSE, WS_EX_TOOLWINDOW | WS_EX_TOPMOST,
                              GetDpiForWindow(popupWindow));
-    outerHeight = bounds.bottom - bounds.top;
-    GetCursorPos(&position);
+    int outerWidth = bounds.right - bounds.left, outerHeight = bounds.bottom - bounds.top;
     position.x =
         std::clamp((int)position.x - outerWidth / 2, (int)work.left, (int)work.right - outerWidth);
     position.y =
@@ -384,13 +336,9 @@ static void OpenTrayPanel() {
     SetWindowPos(popupWindow, HWND_TOPMOST, position.x, position.y, outerWidth, outerHeight, 0);
     SetWindowPos(popupList, nullptr, gap, gap, width - gap * 2, height - footer - gap,
                  SWP_NOZORDER);
-    const int corner = PanelPx(32);
-    HRGN region = CreateRoundRectRgn(0, 0, outerWidth + 1, outerHeight + 1, corner, corner);
-    if (region && !SetWindowRgn(popupWindow, region, FALSE))
-        DeleteObject(region);
     if (popupOptions.showCapture) {
-        int top = height - footer + PanelPx(8), space = PanelPx(6);
-        int buttonWidth = std::min(PanelPx(76), (width - gap * 2 - PanelPx(102)) / 3 - space);
+        int top = height - footer + PanelPx(6), space = PanelPx(6);
+        int buttonWidth = std::min(PanelPx(82), (width - gap * 2 - PanelPx(102)) / 3 - space);
         int firstButton = width - gap - 3 * buttonWidth - 2 * space;
         HWND status = CreateWindowExW(0, L"STATIC", CaptureTimer::StatusText(true).c_str(),
                                       WS_CHILD | WS_VISIBLE | SS_LEFT | SS_NOPREFIX, gap, top,

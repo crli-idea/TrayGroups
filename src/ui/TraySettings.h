@@ -51,7 +51,7 @@ static const wchar_t *VisibilityLabel(const TrayItem &item, TrayPanel::Status st
     case Status::Callback:
         return L"仅在面板";
     case Status::Candidate:
-        return L"面板候选";
+        return L"推测匹配";
     case Status::Pending:
         return L"待确认";
     case Status::NoCallback:

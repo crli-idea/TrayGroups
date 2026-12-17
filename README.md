@@ -4,6 +4,8 @@
 
 SSH 地址：`git@github.com:crli-idea/TrayGroups.git`
 
+1.9.2 单击 T 打开的面板采用与设置页一致的系统边框和按钮。组标题显示组内图标数，Home 和 End 可滚到列表首尾。浅色图标带彩色角标时也能显示深色衬底。分组页和图标详情将未核实 GUID 的推断结果标为「推测匹配」。
+
 1.9.1 参考 AltSnap 的紧凑设置窗口，采用 Windows 原生标签页、分组框、表头和按钮。分组页上方显示托盘和 T 面板的图标数量，下面可批量分组。壁纸预览与显示器信息并排，图片路径单独占一行。
 
 1.9.0 分组页只显示图标、分组、状态，悬停可查看程序名和完整提示。T 面板底部的截图状态和三个按钮收在同一排。命令行、分组页和 T 面板共用同一套显示判断。缺少点击回调的图标不再自动折叠。
@@ -43,7 +45,7 @@ SSH 地址：`git@github.com:crli-idea/TrayGroups.git`
 
 ## 版本记录
 
-1.8.2 修复从 Windows 向上箭头内点击 T 时面板候选消失的问题。展开箭头后系统可能暂时查不到已隐藏的 GUID。程序只在同一图标、同一规则且回调仍有效时沿用上次候选，退出后清空。
+1.8.2 修复从 Windows 向上箭头内点击 T 时推测匹配的图标消失的问题。展开箭头后系统可能暂时查不到已隐藏的 GUID。程序只在同一图标、同一规则且回调仍有效时沿用上次候选，退出后清空。
 
 1.8.1 修复单击 T 时漏掉已分组、但在程序启动前就已隐藏的图标。分组页优先列出已分组应用，保留程序、图标名称、分组和状态四列。T 面板按实际内容调整高度，名称限制在一行，悬停可看完整提示。
 
@@ -100,7 +102,7 @@ SSH 地址：`git@github.com:crli-idea/TrayGroups.git`
 |---|---|
 | 已折叠 | 已确认图标隐藏，且有可核验的注册地址。退出时只恢复本程序有记录的图标。 |
 | 仅在面板 | 图标已隐藏且匹配了分组。仍能通过原窗口回调操作，但没有可核实的恢复地址。 |
-| 面板候选 | 同一路径只剩一条未核实的 GUID 规则和一个未识别图标，系统仍识别该 GUID。面板按此推断显示，无法证明 GUID 对应关系。出现多个候选或明确取消分组时跳过。 |
+| 推测匹配 | 同一路径只剩一条未核实的 GUID 规则和一个未识别图标，系统仍识别该 GUID。面板按此推断显示，无法证明 GUID 对应关系。出现多个候选或明确取消分组时跳过。 |
 
 后两类图标仅供显示和点击，不自动改写分组规则，不加入恢复记录。点击前重新扫描并核对回调和进程身份。已退出的程序要等它重新注册托盘图标后才能操作。
 
@@ -275,7 +277,7 @@ Windows 保存实际桌面背景。你自行浏览选择的图片保留原路径
 
 运行 `build.ps1` 构建 TrayGroups 单一程序。截图源码在 `src/capture/`，截图测试在 `test/capture/`，所有新编译产物写入 `test/build/`。运行 `test/run-all.ps1` 执行全部测试。
 
-运行 `.\package.ps1 -Version v1.9.1` 生成 `.\TrayGroups-v1.9.1-windows-x64.zip`。便携包包含 `TrayGroups.exe`、干净的默认 `groups.ini`、`wallpapers.ini`、README 和两张 `resources/` 壁纸。INI 模板位于 `defaults/`，不包含个人分组或恢复记录。`config.json` 首次启动时生成。升级时保留自己已有的配置和恢复文件。打包脚本检查文件是否齐全，并校验版本标签与 EXE 版本一致。
+运行 `.\package.ps1 -Version v1.9.2` 生成 `.\TrayGroups-v1.9.2-windows-x64.zip`。便携包包含 `TrayGroups.exe`、干净的默认 `groups.ini`、`wallpapers.ini`、README 和两张 `resources/` 壁纸。INI 模板位于 `defaults/`，不包含个人分组或恢复记录。`config.json` 首次启动时生成。升级时保留自己已有的配置和恢复文件。打包脚本检查文件是否齐全，并校验版本标签与 EXE 版本一致。
 
 提交到 `main` 的 PR、推送到 `main` 和推送 `v*` 标签都会通过 GitHub Actions 先构建和测试，通过后才打包。在对应运行页面的 Artifacts 中可下载 Windows 便携包。推送 `v*` 标签时会额外自动创建 Release 并上传便携包。Release 需要仓库允许 Actions 的 `GITHUB_TOKEN` 写入内容。
 
@@ -285,7 +287,7 @@ Windows 保存实际桌面背景。你自行浏览选择的图片保留原路径
 
 本机发布版构建并验证通过后，更新 `C:\Small Soft\Tiny\TrayGroups\`。先用旧版 `TrayGroups.exe --stop` 正常退出，等待托盘图标恢复及主进程、恢复看护进程退出，再用 `test\build\TrayGroups.exe` 替换安装目录里的 EXE，最后运行安装目录里的 `TrayGroups.exe --background` 并确认新版本已启动。沿用安装目录中的 `groups.ini`、`config.json`、`wallpapers.ini`、恢复记录、截图及壁纸资源，发布 ZIP 里的默认配置仅供首次安装。更新前后核对三个配置文件的哈希。
 
-以本次版本为例，提交后执行 `git tag -a v1.9.1 -m "TrayGroups v1.9.1"`，再执行 `git push origin main v1.9.1`，最后确认 Actions 成功且 Release 的便携包可下载。
+以本次版本为例，提交后执行 `git tag -a v1.9.2 -m "TrayGroups v1.9.2"`，再执行 `git push origin main v1.9.2`，最后确认 Actions 成功且 Release 的便携包可下载。
 
 ## 本地调试日志
 

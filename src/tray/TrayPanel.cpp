@@ -108,7 +108,7 @@ void ApplyHint(TrayItem &copy, const TrayConfig::Settings &config) {
         return;
     copy.group = rule->second;
     copy.key = copy.panelHint;
-    copy.matchStatus = L"仅供面板显示：同路径唯一候选，未核实 GUID";
+    copy.matchStatus = L"推测匹配（同一路径只剩一个可能的图标，尚未核实 GUID）";
 }
 Decision Decide(const TrayItem &icon, const TrayConfig::Settings &config) {
     if (icon.pending)
