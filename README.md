@@ -4,6 +4,14 @@
 
 SSH 地址：`git@github.com:crli-idea/TrayGroups.git`
 
+## 检查更新
+
+从 1.12.0 起，右键托盘的 **T → 检查更新**，或者打开 **设置 → 关于 → 检查更新**。仅在手动点击时连接 GitHub，可在检查或下载时取消。发现新版会显示当前版本与新版本，确认后才下载并安装。首次安装请下载 ZIP。
+
+更新器会核对下载的 SHA-256 和程序版本。安装前请应用或取消编辑中的设置。程序会等待截图写完、还原图标、退出恢复看护，然后只替换 `TrayGroups.exe` 并在后台重新启动。`groups.ini`、已有截图和壁纸沿用原文件。更新器运行文件位于 `data/TrayGroups.Update.exe`，旧版备份为 `data/backup/TrayGroups-previous.exe`。如果新版启动失败或在最初 2.5 秒内退出，更新器会尝试回退并启动旧版。
+
+## 版本记录
+
 1.11.0 删除了独立截图程序和重复的设置、资源窗口。双屏截图按可用内存调整每次读取的行数，面板只复制实际显示的图标。点击时优先核对当前工具栏命令，定位失败后再扫描。
 
 1.10.0 统一使用程序目录下的 `groups.ini`。定时截图按下一个截图时刻设置计时器。移动分组只更新有变动的图标，点击时减少重复读取，普通刷新只读取一次恢复记录。
@@ -255,6 +263,7 @@ Top=100
 | `src/ui/TrayInspector.h` / `.cpp` | 图标详情与失效规则对话框，独立编辑副本 |
 | `src/wallpaper/DesktopWallpaper.h` / `.cpp` | 通用显示器 EDID/设备路径身份、Windows 壁纸读取、校验与应用 |
 | `src/ui/WallpaperPage.h` / `.cpp` | 独立壁纸属性页、小预览、识别标记和草稿编辑 |
+| `src/update/` | 手动检查、下载验证、正常退出握手、替换与失败回退 |
 | `src/capture/CaptureTimer.h` | 截图模块供主程序调用的公共接口声明 |
 | `src/capture/ScreenCaptureTimer.cpp` | 独立编译的截图调度、编码和设置实现 |
 | `src/common/` | UTF-8/文件工具、资源采样和本地日志 |
@@ -324,9 +333,9 @@ IntervalMinutes=10
 
 运行 `build.ps1` 构建 TrayGroups 单一程序。截图源码在 `src/capture/`，截图测试在 `test/capture/`，所有新编译产物写入 `test/build/`。运行 `test/run-all.ps1` 执行全部测试。
 
-运行 `.\package.ps1 -Version v1.11.0` 生成 `.\TrayGroups-v1.11.0-windows-x64.zip`。便携包包含 `TrayGroups.exe`、干净的默认 `groups.ini`、README 和两张 `resources/` 壁纸。INI 模板位于 `defaults/`，不包含个人分组或恢复记录。升级时保留自己已有的配置和恢复文件。打包脚本检查文件是否齐全，并校验版本标签与 EXE 版本一致。
+运行 `.\package.ps1 -Version v1.12.0` 生成 `.\TrayGroups-v1.12.0-windows-x64.zip`。便携包包含 `TrayGroups.exe`、干净的默认 `groups.ini`、README 和两张 `resources/` 壁纸。INI 模板位于 `defaults/`，不包含个人分组或恢复记录。升级时保留自己已有的配置和恢复文件。打包脚本检查文件是否齐全，并校验版本标签与 EXE 版本一致。
 
-提交到 `main` 的 PR、推送到 `main` 和推送 `v*` 标签都会通过 GitHub Actions 先构建和测试，通过后才打包。在对应运行页面的 Artifacts 中可下载 Windows 便携包。推送 `v*` 标签时会额外自动创建 Release 并上传便携包。Release 需要仓库允许 Actions 的 `GITHUB_TOKEN` 写入内容。
+提交到 `main` 的 PR、推送到 `main` 和推送 `v*` 标签都会通过 GitHub Actions 先构建和测试，通过后才打包。在对应运行页面的 Artifacts 中可下载 Windows 便携包。推送 `v*` 标签时会额外自动创建 Release，上传便携包、同一次构建的 `TrayGroups.exe` 和 `TrayGroups-update.txt`。更新清单只有一行，格式为 `v主版本.次版本.修订号 SHA256小写十六进制`。Release 需要仓库允许 Actions 的 `GITHUB_TOKEN` 写入内容。
 
 发布约定：每次完成 bug 修复或新增功能，都必须递增版本号、验证后提交，并为该提交创建及推送 `v版本号` 标签，触发自动构建和 Release。bug 修复递增补丁版本（例如 `v1.1.2`），新增功能递增次版本（例如 `v1.7.2`）；修改 `src/app/AppVersion.h` 中的数字与文本版本即可同步 EXE 资源、启动日志和托盘提示。标签发布后不覆盖或复用，后续修复使用新版本。仅推送 `main` 不算完成上述发布流程。
 
@@ -334,7 +343,7 @@ IntervalMinutes=10
 
 本机发布版构建并验证通过后，更新 `C:\Small Soft\Tiny\TrayGroups\`。先用旧版 `TrayGroups.exe --stop` 正常退出，等待托盘图标恢复及主进程、恢复看护进程退出，再用 `test\build\TrayGroups.exe` 替换安装目录里的 EXE，最后运行安装目录里的 `TrayGroups.exe --background` 并确认新版本已启动。沿用安装目录中的 `groups.ini`、恢复记录、截图及壁纸资源。首次迁移时核对原分组、截图参数、壁纸映射和备份文件，后续同格式升级核对配置文件哈希。
 
-以本次版本为例，提交后执行 `git tag -a v1.11.0 -m "TrayGroups v1.11.0"`，再执行 `git push origin main v1.11.0`，最后确认 Actions 成功且 Release 的便携包可下载。
+以本次版本为例，提交后执行 `git tag -a v1.12.0 -m "TrayGroups v1.12.0"`，再执行 `git push origin main v1.12.0`，最后确认 Actions 成功且 Release 的便携包可下载。
 
 ## 本地调试日志
 

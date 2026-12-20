@@ -40,6 +40,7 @@ using TrayPanel::FriendlyIconName;
 #include "../common/DebugLog.h"
 #include "../common/AppPaths.h"
 #include "AppVersion.h"
+#include "../update/UpdateHost.h"
 #include "../ui/TraySettingsIds.h"
 #include "../capture/CaptureTimer.h"
 #ifdef NATIVE_TEST_BUILD
@@ -53,7 +54,7 @@ static TrayIdentity::MatchState matchState;
 static TrayIdentity::Matcher matcher(settingsConfig, matchState);
 static AppLifecycle lifecycle;
 
-static const wchar_t *AppClass = L"Crli.TrayGroups.Native";
+static const wchar_t *AppClass = Update::HostClass;
 static const wchar_t *PopupClass = L"Crli.TrayGroups.Popup";
 static const UINT TrayCallback = WM_APP + 1;
 static const UINT StopApp = WM_APP + 3;
@@ -395,6 +396,14 @@ static HWND Control(HWND parent, const wchar_t *cls, const wchar_t *text, DWORD 
     return c;
 }
 
+static void CheckForUpdates() {
+    HWND owner = settingsWindow ? settingsWindow : mainWindow;
+    if (Update::Running()) {
+        MessageBoxW(owner, L"更新窗口已打开，请完成当前检查。", L"TrayGroups", MB_ICONINFORMATION);
+    } else if (lifecycle.CanFold() && !Update::Start(baseDir)) {
+        MessageBoxW(owner, L"无法启动更新器，请检查程序目录的写入权限。", L"TrayGroups", MB_ICONWARNING);
+    }
+}
 #include "../ui/TraySettings.h"
 
 static LRESULT CALLBACK ResourceProc(HWND h, UINT msg, WPARAM w, LPARAM l) {
@@ -474,7 +483,8 @@ enum TrayMenuCommand : UINT {
     OpenLogCommand = 8,
     ToggleLogCommand = 9,
     WallpaperCommand = 10,
-    ReapplyWallpaperCommand = 11
+    ReapplyWallpaperCommand = 11,
+    CheckUpdateCommand = 12
 };
 
 static HMENU CreateRootMenu() {
@@ -492,6 +502,7 @@ static HMENU CreateRootMenu() {
     AppendMenuW(menu, MF_STRING | (DebugLog::enabled.load() ? MF_CHECKED : 0), ToggleLogCommand,
                 L"记录本地调试日志");
     AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
+    AppendMenuW(menu, MF_STRING, CheckUpdateCommand, L"检查更新…");
     AppendMenuW(menu, MF_STRING, RestoreCommand, L"恢复本程序隐藏的全部图标");
     AppendMenuW(menu, MF_STRING, ExitCommand, L"退出（恢复原图标）");
     return menu;
@@ -554,6 +565,9 @@ static bool HandleTrayCommand(HWND owner, UINT command) {
         }
         return true;
     }
+    case CheckUpdateCommand:
+        CheckForUpdates();
+        return true;
     case ReloadCommand:
         PostMessageW(owner, RefreshApp, 0, 0);
         return true;
@@ -632,6 +646,16 @@ static LRESULT CALLBACK MainProc(HWND h, UINT msg, WPARAM w, LPARAM l) {
     if (msg == WM_TIMER && w == ReFoldTimer) {
         CheckAfterClick(h);
         return 0;
+    }
+    if (msg == Update::RequestExit) {
+        // 下载期间可能又编辑了设置。安装前在 UI 线程做最后一次检查。
+        if (!Update::Running() || w != Update::childId || !lifecycle.CanFold() ||
+            (settingsWindow && IsWindowEnabled(GetDlgItem(settingsWindow, IDC_APPLY))))
+            return 0;
+        auto guard = recoveryGuard ? GetProcessId(recoveryGuard) : 0;
+        if (!PostMessageW(h, StopApp, 0, 0))
+            return 0;
+        return guard ? guard : Update::NoGuard;
     }
     if (msg == StopApp) {
         // 先切换状态并停刷新，再恢复图标，避免等待截图时又被计时器隐藏。

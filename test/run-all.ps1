@@ -4,6 +4,7 @@ $failures = [System.Collections.Generic.List[string]]::new()
 & (Join-Path $PSScriptRoot 'cli.ps1') -Executable (Join-Path $PSScriptRoot 'build\TrayGroups.exe')
 
 foreach ($script in @(
+    (Join-Path $PSScriptRoot 'update.ps1'),
     (Join-Path $PSScriptRoot 'core-modules.ps1'),
     (Join-Path $PSScriptRoot 'wallpaper.ps1'),
     (Join-Path $PSScriptRoot 'recovery-lifecycle.ps1'),

@@ -1,0 +1,98 @@
+﻿#ifndef UNICODE
+#define UNICODE
+#endif
+#define _WIN32_WINNT 0x0A00
+#include "../src/update/Install.h"
+#include "../src/app/AppVersion.h"
+#include <cstdio>
+
+using namespace Update;
+using namespace TraySupport;
+static bool passed = true, allowExit = false, failStart = false;
+static unsigned stops = 0, starts = 0;
+static HANDLE stopped;
+static void Check(bool ok, const char *label) {
+    printf("%s %s\n", ok ? "PASS" : "FAIL", label);
+    passed &= ok;
+}
+static LRESULT CALLBACK Host(HWND h, UINT msg, WPARAM w, LPARAM l) {
+    if (msg != RequestExit)
+        return DefWindowProcW(h, msg, w, l);
+    ++stops;
+    if (!allowExit)
+        return 0;
+    SetEvent(stopped);
+    return NoGuard;
+}
+static bool StartFixture(const std::wstring &path) {
+    ++starts;
+    return !failStart || ReadText(path) == L"original";
+}
+int wmain(int argc, wchar_t **argv) {
+    if (argc != 3)
+        return 2;
+    std::wstring root = argv[1], target = root + L"\\TrayGroups.exe", data = root + L"\\data";
+    CreateDirectoryW(data.c_str(), nullptr);
+    auto ini = root + L"\\groups.ini", capture = root + L"\\Captures.png",
+         wallpaper = root + L"\\wallpaper.jpg";
+    WriteText(ini, L"[Icons]\nkeep=工具");
+    WriteText(capture, L"capture");
+    WriteText(wallpaper, L"wallpaper");
+    WriteText(target, L"original");
+    Version first{}, second{};
+    Check(ParseVersion("1.10.0", first) && ParseVersion("1.9.99", second) && first > second &&
+              !(first > first),
+          "numeric version ordering and no reinstall of same version");
+    for (auto bad : {"", "1.2", "01.2.3", "1.2.3-rc", "1.2.3/other", "1.65536.0", "-1.2.3"})
+        Check(!ParseVersion(bad, first), "invalid or prerelease version is rejected");
+    Handle file(
+        CreateFileW(argv[2], GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, 0, nullptr));
+    if (!file)
+        return 3;
+    Bytes bytes(GetFileSize(file, nullptr));
+    DWORD got = 0;
+    if (!ReadFile(file, bytes.data(), (DWORD)bytes.size(), &got, nullptr) || got != bytes.size())
+        return 4;
+    auto line = std::string("v" TRAYGROUPS_VERSION_TEXT " ") + Sha256(bytes) + "\r\n";
+    Release r;
+    Check(!ParseManifest(Bytes(line.begin(), line.end() - 4), r) &&
+              ParseManifest(Bytes(line.begin(), line.end()), r) &&
+              MatchesVersion(argv[2], r.version),
+          "manifest and executable agree on version");
+    WNDCLASSW wc{};
+    wc.hInstance = GetModuleHandleW(nullptr);
+    wc.lpfnWndProc = Host;
+    wc.lpszClassName = L"TrayGroups.UpdateTest";
+    RegisterClassW(&wc);
+    HWND window = CreateWindowW(wc.lpszClassName, L"", 0, 0, 0, 0, 0, HWND_MESSAGE, nullptr,
+                                wc.hInstance, nullptr);
+    Handle event(CreateEventW(nullptr, TRUE, FALSE, nullptr));
+    stopped = event;
+    std::wstring error;
+    auto apply = [&] {
+        ResetEvent(stopped);
+        return Apply(window, stopped, target, data, bytes, r, error, StartFixture);
+    };
+    bytes.back() ^= 1;
+    Check(!apply() && stops == 0 && ReadText(target) == L"original",
+          "damaged downloads never stop the application");
+    bytes.back() ^= 1;
+    ++r.version[2];
+    Check(!apply() && stops == 0, "mismatched EXE version is rejected before shutdown");
+    --r.version[2];
+    Check(!apply() && stops == 1 && starts == 0 && ReadText(target) == L"original",
+          "host refusal leaves current EXE running");
+    allowExit = true;
+    failStart = true;
+    Check(!apply() && starts == 2 && ReadText(target) == L"original",
+          "failed launch rolls back and restarts the original");
+    failStart = false;
+    Check(apply() && starts == 3 && MatchesVersion(target, r.version) &&
+              ReadText(data + L"\\backup\\TrayGroups-previous.exe") == L"original",
+          "successful install keeps backup and launches new EXE");
+    Check(ReadText(ini) == L"[Icons]\nkeep=工具" && ReadText(capture) == L"capture" &&
+              ReadText(wallpaper) == L"wallpaper",
+          "configuration and personal files survive rollback and install");
+    DestroyWindow(window);
+    return passed ? 0 : 1;
+}

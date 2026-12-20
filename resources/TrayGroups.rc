@@ -1,5 +1,8 @@
 #include <windows.h>
 #include "../src/app/AppVersion.h"
+#ifdef EMBED_UPDATER
+301 RCDATA "../test/build/TrayGroups.Update.exe"
+#endif
 1 ICON "TrayGroups.ico"
 1 RT_MANIFEST "TrayGroups.manifest"
 1 VERSIONINFO
@@ -167,14 +170,15 @@ CAPTION "关于"
 FONT 9, "Segoe UI", 400, 0, 1
 BEGIN
     ICON 1, IDC_UI_ICON, 15, 19, 20, 20
-    LTEXT "", IDC_ABOUT_VERSION, 48, 16, 276, 12
+    LTEXT "", IDC_ABOUT_VERSION, 48, 16, 175, 12
+    PUSHBUTTON "检查更新…", IDC_CHECK_UPDATE, 252, 14, 77, 15
     LTEXT "托盘分组、定时截图和多屏壁纸", -1, 48, 32, 276, 12
     GROUPBOX "便携配置", -1, 5, 60, 334, 116
-    LTEXT "图标分组", -1, 15, 78, 83, 12
+    LTEXT "所有设置", -1, 15, 78, 83, 12
     LTEXT "groups.ini", -1, 102, 78, 225, 12
-    LTEXT "定时截图", -1, 15, 98, 83, 12
-    LTEXT "config.json", -1, 102, 98, 225, 12
-    LTEXT "显示器壁纸", -1, 15, 118, 83, 12
-    LTEXT "wallpapers.ini", -1, 102, 118, 225, 12
-    LTEXT "配置保存在程序目录中。升级时请保留这些文件。", -1, 15, 144, 314, 24
+    LTEXT "默认截图目录", -1, 15, 98, 83, 12
+    LTEXT "Captures/", -1, 102, 98, 225, 12
+    LTEXT "日志与备份", -1, 15, 118, 83, 12
+    LTEXT "data/", -1, 102, 118, 225, 12
+    LTEXT "检查更新时连接 GitHub。确认安装后只替换程序，保留个人设置、截图和壁纸。", -1, 15, 144, 314, 24
 END

@@ -495,8 +495,10 @@ static int UiSelfTest(bool layoutOnly) {
         configPath = baseDir + L"\\layout-test.ini";
         std::wstring report;
         ShowSettings();
-        if (!settingsWindow)
+        if (!settingsWindow) {
+            WriteText(baseDir + L"\\layout-test.txt", L"FAIL: settings window creation failed\n");
             return 1;
+        }
         bool ok = CheckLayoutSample(report);
         ok &= SettingsLayoutRegression(report);
         SendMessageW(settingsWindow, WM_SYSCOMMAND, SC_CLOSE, 0);

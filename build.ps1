@@ -8,7 +8,13 @@ New-Item -ItemType Directory -Path $buildOutput -Force | Out-Null
 $resourceObject = Join-Path $buildOutput 'TrayGroups.resources.o'
 Push-Location (Join-Path $PSScriptRoot 'resources')
 try {
-    & (Join-Path $mingwBin 'windres.exe') -i TrayGroups.rc -o $resourceObject
+    $updater = Join-Path $buildOutput 'TrayGroups.Update.exe'
+    $updateResource = Join-Path $buildOutput 'Updater.resources.o'
+    & (Join-Path $mingwBin 'windres.exe') -i Updater.rc -o $updateResource
+    if ($LASTEXITCODE -ne 0) { throw 'Update resource build failed.' }
+    & (Join-Path $mingwBin 'g++.exe') -std=c++17 -Os -s -static -fno-exceptions -fno-rtti -municode -mwindows '-Wl,--nxcompat,--dynamicbase' -o $updater "$PSScriptRoot\src\update\Updater.cpp" $updateResource -lcomctl32 -lwinhttp -lbcrypt -lversion
+    if ($LASTEXITCODE -ne 0) { throw 'Updater build failed.' }
+    & (Join-Path $mingwBin 'windres.exe') -D EMBED_UPDATER -i TrayGroups.rc -o $resourceObject
     if ($LASTEXITCODE -ne 0) { throw 'Icon resource build failed.' }
 } finally { Pop-Location }
 $sources = @('app\TrayGroups.cpp','config\TrayConfig.cpp','tray\TrayIdentity.cpp','tray\TrayPanel.cpp','tray\TrayGuid.cpp','tray\TrayDiagnostics.cpp','ui\TrayInspector.cpp','ui\WallpaperPage.cpp','wallpaper\DesktopWallpaper.cpp','capture\ScreenCaptureTimer.cpp') | ForEach-Object { Join-Path $PSScriptRoot "src\$_" }

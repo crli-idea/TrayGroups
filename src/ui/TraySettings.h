@@ -359,6 +359,10 @@ static INT_PTR SettingsCommands(HWND h, UINT msg, WPARAM w, LPARAM l) {
             ApplyGroupEdit();
             return TRUE;
         }
+        if (id == IDC_CHECK_UPDATE) {
+            CheckForUpdates();
+            return TRUE;
+        }
         if (id == IDC_RESOURCES) {
             ShowResources();
             return TRUE;
@@ -581,7 +585,8 @@ static void ShowSettings(int page) {
     sheet.ppsp = pages;
     sheet.pfnCallback = SettingsSheetCallback;
     auto created = PropertySheetW(&sheet);
-    if (created <= 0) {
+    // 无模式属性页返回 HWND，不能按有符号整数的正负判断是否成功。
+    if (!IsWindow((HWND)created)) {
         settingsWindow = nullptr;
         fillingSettings = false;
         LogError(L"设置属性页创建失败");

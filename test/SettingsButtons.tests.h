@@ -131,6 +131,9 @@ static bool TrayMenuRegression(std::wstring &report, const TrayItem &fixture, bo
         SendMessageW(mainWindow, WM_COMMAND, command, 0);
         return true;
     };
+    auto previousRequests = Update::testRequests;
+    check(choose(CheckUpdateCommand) && Update::testRequests == previousRequests + 1,
+          L"tray update command starts one manual check");
     check(choose(SettingsCommand) && settingsWindow && TabCtrl_GetCurSel(settingsTabs) == 0,
           L"tray Settings opens the grouping page");
     check(choose(CaptureTimer::SettingsCommand) && TabCtrl_GetCurSel(settingsTabs) == 2,
@@ -302,6 +305,10 @@ static bool SettingsButtonsRegression(std::wstring &report) {
         }
         return available;
     };
+    auto requests = Update::testRequests;
+    check(click(5, IDC_CHECK_UPDATE) && Update::testRequests == requests + 1,
+          L"About starts the same update check as the tray menu");
+    SelectSettingsPage(0);
     auto selectFixture = [&]() -> int {
         for (int n = 0; n < (int)settingsItems.size(); ++n)
             if (settingsItems[n].owner == mainWindow && settingsItems[n].id == notification.uID) {
@@ -400,6 +407,14 @@ static bool SettingsButtonsRegression(std::wstring &report) {
     clicked.insert({4, IDC_WALL_BROWSE});
     clicked.insert({4, IDC_WALL_DEFAULT});
     SetDlgItemInt(settingsPages[1], IDC_PANEL_WIDTH, 480, FALSE);
+    Update::child = CreateEventW(nullptr,TRUE,FALSE,nullptr);
+    Update::childId = GetCurrentProcessId();
+    MSG stop{};
+    check(IsWindowEnabled(GetDlgItem(settingsWindow,IDC_APPLY)) &&
+          !MainProc(mainWindow,Update::RequestExit,Update::childId,0) &&
+          !PeekMessageW(&stop,mainWindow,StopApp,StopApp,PM_REMOVE),
+          L"an update cannot close the tray while edits are pending");
+    Update::child.Reset();
     check(click(-1, IDCANCEL) && !settingsWindow && settingsConfig.panel.width != 480,
           L"Cancel button destroys the sheet and discards unapplied changes");
     ShowSettings();

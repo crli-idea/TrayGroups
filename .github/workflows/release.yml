@@ -32,6 +32,10 @@ jobs:
         shell: pwsh
         run: .\build.ps1
 
+      - name: Test update verification and rollback
+        shell: pwsh
+        run: .\test\update.ps1
+
       - name: Test tray scenarios and read-only CLI
         shell: pwsh
         run: .\test\cli.ps1 -Executable .\test\build\TrayGroups.exe
@@ -67,6 +71,13 @@ jobs:
           path: TrayGroups-${{ env.RELEASE_TAG }}-windows-x64.zip
           if-no-files-found: error
 
+      - name: Generate update manifest for the packaged executable
+        if: github.ref_type == 'tag'
+        shell: pwsh
+        run: |
+          $digest = (Get-FileHash -LiteralPath .\test\build\TrayGroups.exe -Algorithm SHA256).Hash.ToLowerInvariant()
+          "$env:RELEASE_TAG $digest" | Set-Content -Encoding ascii .\test\build\TrayGroups-update.txt
+
       - name: Publish release
         if: github.ref_type == 'tag'
         uses: softprops/action-gh-release@v2
@@ -76,7 +87,10 @@ jobs:
           body: |
             Portable Windows release with TrayGroups grouping and scheduled multi-monitor capture in one executable.
 
-            Configuration and screenshot output stay beside the executable. Extract it to a writable folder before running.
-          files: TrayGroups-${{ env.RELEASE_TAG }}-windows-x64.zip
+            Download the ZIP for a new installation. The EXE and update manifest are for the built-in updater.
+          files: |
+            TrayGroups-${{ env.RELEASE_TAG }}-windows-x64.zip
+            test/build/TrayGroups.exe
+            test/build/TrayGroups-update.txt
           fail_on_unmatched_files: true
           make_latest: true
