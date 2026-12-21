@@ -4,6 +4,12 @@
 #include <string>
 #include "../common/NativeHandles.h"
 
+// Explorer 可能将 HWND 零扩展，CreateWindow 返回符号扩展值。只统一窗口句柄，
+// 不截断远程指针，也不接受高位异常的值作为另一个窗口的别名。
+inline HWND TrayOwner(uint64_t value) {
+    return value <= MAXDWORD ? (HWND)(LONG_PTR)(LONG)value : (HWND)(ULONG_PTR)value;
+}
+
 // 持久分组规则与运行时身份分开：PID、进程启动时间、窗口及编号只用于本次生命周期核验。
 // TrayItem::image 按值复制时复制图标，移动时转移所有权，析构自动释放。
 struct RuntimeIdentity {

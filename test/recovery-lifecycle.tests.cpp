@@ -137,16 +137,16 @@ static void JournalTests(){
     hidden.clear();RestoreAllOwnedIcons();
     Check(!PresentHidden(8101)&&PresentHidden(8102)&&hidden.empty(),L"Restore All imports the disk journal and preserves the pre-hidden icon");
     Check(ReadText(configPath).find(L"CustomSetting=keep")!=std::wstring::npos&&ReadText(configPath).find(L"FoldOriginalIcons=0")!=std::wstring::npos,L"restore pauses folding without overwriting unrelated settings");
-    Hidden missing=Record(a);missing.id=missing.runtime.id=8199;hidden={missing};WriteRecovery();hidden.clear();RecoverIcons();
+    Hidden missing=Record(a);missing.id=missing.runtime.id=8199;hidden={missing};WriteRecovery();hidden.clear();RestoreHidden();
     auto pending=ReadText(recoveryPath);RestoreUnassigned();settingsConfig.foldIcons=true;items.clear();FoldAssigned();
     Check(!hidden.empty()&&!pending.empty()&&ReadText(recoveryPath).find(L"8199")!=std::wstring::npos,L"failed startup recovery survives the following refresh instead of losing its journal");
     // Clear this test's deliberately unresolvable record.
     hidden.clear();DeleteFileW(recoveryPath.c_str());RestoreHidden();items={a,b};
-    Hidden original=Record(b);original.originalHidden=true;hidden={original};WriteRecovery();hidden.clear();RecoverIcons();
+    Hidden original=Record(b);original.originalHidden=true;hidden={original};WriteRecovery();hidden.clear();RestoreHidden();
     Check(PresentHidden(8102)&&hidden.empty(),L"WasHidden=1 records never unhide a previously hidden icon");
     hidden={original};WriteRecovery();hidden.clear();items={a,b};items[1].group.clear();RestoreUnassigned();
     Check(PresentHidden(8102)&&hidden.empty(),L"refresh also preserves an originally hidden icon when its group is removed");
-    Hidden stale=Record(b);stale.runtime.started--;hidden={stale};WriteRecovery();hidden.clear();RecoverIcons();
+    Hidden stale=Record(b);stale.runtime.started--;hidden={stale};WriteRecovery();hidden.clear();RestoreHidden();
     Check(PresentHidden(8102)&&hidden.empty(),L"stale process lifetime after restart cannot modify a new icon");
     bool foldCandidate=Until([&]{
         auto current=ReadTray(false);

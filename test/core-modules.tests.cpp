@@ -31,14 +31,18 @@ int main() {
 
     TrayConfig::Settings config;
     config.assignments[key]=L"工具";
-    config.groupLabelSizes[L"工具"]=18;
+    const std::wstring legacy = L"[GroupLabelSizes]\n工具=18\n[GroupLabelWidths]\n工具=220\n[GroupLabelHeights]\n工具=32\n";
+    WriteText(path, L"[Settings]\nDefaultGroupLabelSize=17\n" + legacy);
     bool saved=config.Save(path);
     TrayConfig::Settings loaded;
     loaded.Load(path);
     config.assignments[key]=L"尚未应用";
-    Check(saved&&loaded.assignments[key]==L"工具"&&loaded.GroupLabelSize(L"工具")==18,
+    Check(saved&&loaded.assignments[key]==L"工具",
           "independent settings objects retain Unicode rules without shared globals");
 
+    auto merged = ReadText(path);
+    Check(merged.find(legacy)!=std::wstring::npos && merged.find(L"DefaultGroupLabelSize=17")!=std::wstring::npos &&
+          loaded.Merge(merged)==merged, "saving repeatedly preserves retired label settings without duplication");
     WriteText(path,ReadText(path)+L"\n[Custom]\nValue=keep\n");
     bool positioned=config.SaveWindowPosition(path,-500,80);
     loaded.Load(path);
@@ -50,6 +54,16 @@ int main() {
     Check(paused&&!loaded.foldIcons&&loaded.settingsX==-500&&loaded.assignments[key]==L"工具"&&
           ReadText(path).find(L"Value=keep")!=std::wstring::npos,
           "restore pause changes only the folding flag");
+
+    const std::wstring bom = L"\ufeff[Settings]\r\nFoldOriginalIcons=1\r\n[Icons]\r\n  PATH|abc = 工具\r\n";
+    WriteText(path, bom);
+    Check(TrayConfig::PauseFolding(path) && TrayConfig::RefineIconRule(path,L"path|abc",L"path-class|abc|x",L"工具") &&
+          ReadText(path)==L"\ufeff[Settings]\r\nFoldOriginalIcons=0\r\n[Icons]\r\n  path-class|abc|x = 工具\r\n",
+          "pause and refine preserve BOM, indentation, CRLF and Unicode group");
+    const auto duplicateRules = bom + L"path|abc=工具\n";
+    WriteText(path, duplicateRules);
+    Check(!TrayConfig::RefineIconRule(path,L"path|abc",L"path-class|abc|x",L"工具") && ReadText(path)==duplicateRules,
+          "conflicting icon keys cannot be replaced during refinement");
 
     TrayItem another=icon;
     another.ownerClass=L"SecondClass";

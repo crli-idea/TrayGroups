@@ -5,7 +5,6 @@
 #include <objbase.h>
 
 static bool recoveryHealthy = true;
-static unsigned lastRestoredCount = 0;
 static NativeHandles::Handle recoveryGuard;
 static std::wstring legacyRecoveryPath;
 
@@ -69,7 +68,7 @@ static bool ReadRecoveryFile(const std::wstring &path, std::vector<Hidden> &reco
             if (values.size() < 4 || values[2] > MAXDWORD || values[1] > MAXDWORD)
                 return false;
             Hidden old;
-            old.owner = (HWND)(ULONG_PTR)values[0];
+            old.owner = TrayOwner(values[0]);
             old.id = (UINT)values[1];
             old.runtime = {(DWORD)values[2], values[3], old.owner, old.id};
             if (values.size() > 4)
@@ -130,7 +129,7 @@ static bool ReadRecoveryFile(const std::wstring &path, std::vector<Hidden> &reco
             record.runtime.started = number;
             fields |= 2;
         } else if (key == L"ownerwindow") {
-            record.owner = record.runtime.owner = (HWND)(ULONG_PTR)number;
+            record.owner = record.runtime.owner = TrayOwner(number);
             fields |= 4;
         } else if (key == L"iconid") {
             if (number > MAXDWORD)
@@ -273,18 +272,39 @@ static std::vector<Hidden> RestoreBatch(const std::vector<Hidden> &records) {
     return pending;
 }
 static void RestoreHidden() {
-    lastRestoredCount = 0;
     if (!ImportRecovery() || hidden.empty())
         return;
     auto pending = RestoreBatch(hidden);
-    lastRestoredCount = (unsigned)(hidden.size() - pending.size());
+    const auto resolved = hidden.size() - pending.size();
     hidden = std::move(pending);
     WriteRecovery();
-    DebugLog::Write(L"RESTORE verified resolved=" + Number(lastRestoredCount) + L" pending=" +
+    DebugLog::Write(L"RESTORE verified resolved=" + Number(resolved) + L" pending=" +
                     Number(hidden.size()));
 }
-static void RecoverIcons() {
-    RestoreHidden();
+// 常驻实例、独立恢复和看护共用同一把锁，防止交接时并发改写恢复文件。
+class InstanceLock {
+    NativeHandles::Handle mutex{
+        CreateMutexW(nullptr, FALSE, L"Local\\Crli.TrayGroups.Native.Instance")};
+
+  public:
+    bool acquired;
+    explicit InstanceLock(DWORD timeout) {
+        DWORD result = mutex ? WaitForSingleObject(mutex, timeout) : WAIT_FAILED;
+        acquired = result == WAIT_OBJECT_0 || result == WAIT_ABANDONED;
+    }
+    ~InstanceLock() {
+        if (acquired)
+            ReleaseMutex(mutex);
+    }
+};
+static bool RetryRestore() {
+    for (unsigned attempt = 0; attempt < 15; ++attempt) {
+        RestoreHidden();
+        if (!recoveryHealthy || hidden.empty())
+            return recoveryHealthy && hidden.empty();
+        Sleep(150);
+    }
+    return false;
 }
 static void PrepareRuntimeFiles() {
     auto directory = AppPaths::Prepare(baseDir);
@@ -314,13 +334,11 @@ static bool EnsureRecoveryGuard() {
 #else
     if (recoveryGuard && WaitForSingleObject(recoveryGuard, 0) == WAIT_TIMEOUT)
         return true;
-    if (recoveryGuard) {
-        recoveryGuard = nullptr;
-    }
+    recoveryGuard = nullptr;
     DWORD pid = GetCurrentProcessId();
     uint64_t started = ProcessStart(GetCurrentProcess());
     std::wstring readyName = GuardReadyName(pid, started);
-    HANDLE ready = CreateEventW(nullptr, TRUE, FALSE, readyName.c_str());
+    NativeHandles::Handle ready(CreateEventW(nullptr, TRUE, FALSE, readyName.c_str()));
     if (!ready)
         return false;
     std::wstring command = L"\"" + ExePath() + L"\" --recovery-watch " + Number(pid) + L" " +
@@ -338,7 +356,6 @@ static bool EnsureRecoveryGuard() {
         ok = WaitForSingleObject(ready, 3000) == WAIT_OBJECT_0 &&
              WaitForSingleObject(recoveryGuard, 0) == WAIT_TIMEOUT;
     }
-    CloseHandle(ready);
     DebugLog::Write(L"RECOVERY guard ready=" + Number(ok));
     if (!ok)
         LogError(L"恢复看护未就绪，本次不会隐藏图标");
@@ -363,42 +380,24 @@ static int RunRecoveryWatch(const std::wstring &arguments) {
     DebugLog::Initialize(baseDir);
     DWORD pid = (DWORD)pidValue;
     DebugLog::Write(L"RECOVERY guard started owner=" + Number(pid) + L" journal=" + recoveryPath);
-    HANDLE parent = OpenProcess(SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid);
-    if (!parent || ProcessStart(parent) != started) {
-        if (parent)
-            CloseHandle(parent);
+    NativeHandles::Handle parent(
+        OpenProcess(SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid));
+    if (!parent || ProcessStart(parent) != started)
         return 2;
-    }
-    HANDLE ready = OpenEventW(EVENT_MODIFY_STATE, FALSE, GuardReadyName(pid, started).c_str());
-    if (!ready) {
-        CloseHandle(parent);
+    NativeHandles::Handle ready(
+        OpenEventW(EVENT_MODIFY_STATE, FALSE, GuardReadyName(pid, started).c_str()));
+    if (!ready)
         return 2;
-    }
     SetEvent(ready);
-    CloseHandle(ready);
+    ready.Reset();
     SetPriorityClass(GetCurrentProcess(), BELOW_NORMAL_PRIORITY_CLASS);
     WaitForSingleObject(parent, INFINITE);
-    CloseHandle(parent);
-    // Serialize with a newly launched version so two processes cannot rewrite
-    // the same journal while one is recovering the former owner's changes.
-    HANDLE gate = CreateMutexW(nullptr, FALSE, L"Local\\Crli.TrayGroups.Native.Instance");
-    if (!gate)
+    parent.Reset();
+    InstanceLock gate(10000);
+    if (!gate.acquired)
         return 3;
-    DWORD acquired = WaitForSingleObject(gate, 10000);
-    if (acquired != WAIT_OBJECT_0 && acquired != WAIT_ABANDONED) {
-        CloseHandle(gate);
-        return 3;
-    }
     DebugLog::Write(L"RECOVERY guard observed parent exit pid=" + Number(pid));
-    for (unsigned attempt = 0; attempt < 15; attempt++) {
-        RestoreHidden();
-        if (!recoveryHealthy || hidden.empty())
-            break;
-        Sleep(150);
-    }
-    bool ok = recoveryHealthy && hidden.empty();
+    bool ok = RetryRestore();
     DebugLog::Write(L"RECOVERY guard finished pending=" + Number(hidden.size()));
-    ReleaseMutex(gate);
-    CloseHandle(gate);
     return ok ? 0 : 1;
 }

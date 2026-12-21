@@ -73,7 +73,7 @@ class Callback final : public NotifyCallback {
         record.event = event;
         record.executable = item->executable ? item->executable : L"";
         record.tip = item->tip ? item->tip : L"";
-        record.owner = item->owner;
+        record.owner = TrayOwner((ULONG_PTR)item->owner);
         record.id = item->id;
         record.guid = item->guid;
         record.preference = item->preference;
@@ -135,6 +135,7 @@ bool FindLiveAddress(const Snapshot &snapshot, HWND owner, UINT id, const std::w
                      GUID &guid, bool &usesGuid) {
     guid = {};
     usesGuid = false;
+    owner = TrayOwner((ULONG_PTR)owner);
     if (!snapshot.Ok() || !owner || !IsWindow(owner) || executable.empty())
         return false;
     DWORD pid = 0;

@@ -113,7 +113,7 @@ static int SelfTest() {
     // Simulate loss of in-memory state and restore solely from the recovery journal.
     for(auto& item:items)item.group=L"RecoveryTest";FoldAssigned();
     bool journalReady=hidden.size()==2&&GetFileAttributesW(recoveryPath.c_str())!=INVALID_FILE_ATTRIBUTES;
-    hidden.clear();RecoverIcons();
+    hidden.clear();RestoreHidden();
     auto recovered=ReadTray();bool allRecovered=true;unsigned recoveredCount=0;
     for(const auto& item:recovered)if(item.owner==h&&(item.id==401||item.id==402)){
         recoveredCount++;if(item.state&TBSTATE_HIDDEN)allRecovered=false;
@@ -192,7 +192,7 @@ static bool IdentityRegression(std::wstring& report) {
     auto previousConfig=configPath;configPath=baseDir+L"\\default-identity.ini";DeleteFileW(configPath.c_str());LoadSettings();
     check(settingsConfig.iconMatch==L"path-guid",L"new configuration defaults to full-path and actual GUID identity");
     configPath=previousConfig;settingsConfig.iconMatch=L"path-class-id";
-    configPath=baseDir+L"\\identity-config.ini";settingsConfig.assignments.clear();settingsConfig.programAssignments.clear();settingsConfig.pathAssignments.clear();settingsConfig.groupLabelSizes.clear();settingsConfig.groupLabelWidths.clear();settingsConfig.groupLabelHeights.clear();settingsConfig.iconMatch=L"path-class-id";
+    configPath=baseDir+L"\\identity-config.ini";settingsConfig.assignments.clear();settingsConfig.programAssignments.clear();settingsConfig.pathAssignments.clear();settingsConfig.iconMatch=L"path-class-id";
     TrayItem a;a.process=L"explorer.exe";a.path=L"C:\\Windows\\explorer.exe";a.ownerClass=L"BluetoothNotificationAreaIconWindowClass";a.id=0;a.tip=L"蓝牙设备";
     TrayItem b=a;b.ownerClass=L"VolumeWindow";b.tip=L"耳机: 12%";
     TrayItem c=b;c.path=L"D:\\Other\\explorer.exe";
@@ -225,12 +225,12 @@ static bool IdentityRegression(std::wstring& report) {
     check(matcher.GroupFor(c)==L"独立路径"&&matcher.GroupFor(a)==L"按提示",L"only the selected naming mode applies");
     a.path=L"C:\\test=folder\\explorer.exe";a.tip=L"Name=first|second\nnext";auto escaped=IconKey(a,settingsConfig.iconMatch);settingsConfig.assignments[escaped]=L"转义";
     check(escaped.find(L'=')==std::wstring::npos&&RulePath(escaped)==Lower(a.path),L"INI delimiters and multiline tooltip escaped without changing the saved path");
-    settingsConfig.groupLabelSizes[L"连接"]=9;settingsConfig.groupLabelSizes[L"音量"]=24;settingsConfig.settingsX=-500;settingsConfig.settingsY=80;settingsConfig.haveSettingsPosition=true;
+    WriteText(configPath,L"[GroupLabelSizes]\n连接=9\n音量=24\n");
+    settingsConfig.settingsX=-500;settingsConfig.settingsY=80;settingsConfig.haveSettingsPosition=true;
     settingsConfig.assignments[IconKey(c,settingsConfig.iconMatch)]=L"";
-    bool saved=SaveSettings();settingsConfig.assignments.clear();settingsConfig.pathAssignments.clear();settingsConfig.groupLabelSizes.clear();settingsConfig.groupLabelWidths.clear();settingsConfig.groupLabelHeights.clear();LoadSettings();
-    check(saved&&settingsConfig.assignments.count(escaped)&&matcher.GroupFor(c).empty()&&settingsConfig.GroupLabelSize(L"连接")==9&&settingsConfig.GroupLabelSize(L"音量")==24&&settingsConfig.haveSettingsPosition&&settingsConfig.settingsX==-500&&settingsConfig.settingsY==80&&settingsConfig.iconMatch==L"path-class-tip",L"INI round-trip: identities, explicit exclusions, paths, per-group sizes and negative window coordinates");
+    bool saved=SaveSettings();settingsConfig.assignments.clear();settingsConfig.pathAssignments.clear();LoadSettings();
+    check(saved&&settingsConfig.assignments.count(escaped)&&matcher.GroupFor(c).empty()&&ReadText(configPath).find(L"连接=9\n音量=24")!=std::wstring::npos&&settingsConfig.haveSettingsPosition&&settingsConfig.settingsX==-500&&settingsConfig.settingsY==80&&settingsConfig.iconMatch==L"path-class-tip",L"INI round-trip: identities, explicit exclusions, paths, per-group sizes and negative window coordinates");
     WriteText(configPath,ReadText(configPath)+L"\n[Unknown]\nValue=keep\n");
-    check(LabelSize(2)==8&&LabelSize(100)==32,L"font size bounds");
     settingsConfig.assignments.clear();settingsConfig.programAssignments.clear();settingsConfig.pathAssignments.clear();matchState.pendingRules.clear();matchState.ruleBindings.clear();settingsConfig.iconMatch=L"path-class-id";
     TrayItem first;first.path=L"C:\\test\\same.exe";first.process=L"same.exe";first.ownerClass=L"SameClass";first.id=7;first.owner=(HWND)101;first.callback=WM_APP+30;first.runtime={1234,1000,first.owner,7};
     TrayItem second=first;second.owner=(HWND)102;second.runtime.owner=second.owner;
@@ -267,7 +267,7 @@ static bool HiddenPopupRegression(std::wstring& report) {
     std::wstring oldConfig=configPath,oldRecovery=recoveryPath;
     configPath=baseDir+L"\\hidden-popup-config.ini";recoveryPath=baseDir+L"\\hidden-popup-restore.tsv";
     settingsConfig.assignments.clear();settingsConfig.programAssignments.clear();settingsConfig.pathAssignments.clear();matchState.pendingRules.clear();matchState.ruleBindings.clear();
-    settingsConfig.groupLabelSizes.clear();settingsConfig.groupLabelWidths.clear();settingsConfig.groupLabelHeights.clear();settingsConfig.iconMatch=L"path-class-id";settingsConfig.foldIcons=true;
+    settingsConfig.iconMatch=L"path-class-id";settingsConfig.foldIcons=true;
     testingOwnIcons=true;
     NOTIFYICONDATAW icon={};icon.cbSize=sizeof(icon);icon.hWnd=mainWindow;icon.uFlags=NIF_MESSAGE|NIF_TIP|NIF_ICON;
     icon.uCallbackMessage=ActCallback;icon.hIcon=LoadIconW(nullptr,IDI_INFORMATION);
@@ -488,7 +488,7 @@ static bool GuidRegression(std::wstring& report) {
         RestoreHidden();
         check(hidden.empty()&&VisibleAtRuntime(identity.runtime),L"GUID-addressed tray icon restores normally");
         Refresh();check(hidden.size()==1&&!VisibleAtRuntime(identity.runtime),L"GUID-addressed icon folds again after restore");
-        hidden.clear();RecoverIcons();
+        hidden.clear();RestoreHidden();
         check(VisibleAtRuntime(identity.runtime)&&GetFileAttributesW(recoveryPath.c_str())==INVALID_FILE_ATTRIBUTES,L"GUID icon restores from persisted journal after in-memory state is lost");
     }
     RestoreHidden();Shell_NotifyIconW(NIM_DELETE,&icon);
@@ -533,12 +533,12 @@ static int UiSelfTest(bool layoutOnly) {
         return ok ? 0 : 1;
     }
     UINT testDpi=GetDpiForWindow(mainWindow);std::wstring report;bool ok=IdentityRegression(report);auto check=[&](bool result,const wchar_t* name){report+=(result?L"PASS: ":L"FAIL: ")+std::wstring(name)+L"\n";if(!result)ok=false;};
-    configPath=baseDir+L"\\ui-test-config.ini";settingsConfig.assignments.clear();settingsConfig.programAssignments.clear();settingsConfig.pathAssignments.clear();settingsConfig.groupLabelSizes.clear();settingsConfig.groupLabelWidths.clear();settingsConfig.groupLabelHeights.clear();settingsConfig.iconMatch=L"path-class-id";settingsConfig.haveSettingsPosition=false;
+    configPath=baseDir+L"\\ui-test-config.ini";settingsConfig.assignments.clear();settingsConfig.programAssignments.clear();settingsConfig.pathAssignments.clear();settingsConfig.iconMatch=L"path-class-id";settingsConfig.haveSettingsPosition=false;
     if(!HiddenPopupRegression(report))ok=false;
     if(!GuidRegression(report))ok=false;
     if(!PreHiddenPanelRegression(report))ok=false;
     if(!InspectorRegression(report))ok=false;
-    configPath=baseDir+L"\\ui-test-config.ini";settingsConfig.assignments.clear();settingsConfig.programAssignments.clear();settingsConfig.pathAssignments.clear();settingsConfig.groupLabelSizes.clear();settingsConfig.groupLabelWidths.clear();settingsConfig.groupLabelHeights.clear();settingsConfig.foldIcons=false;settingsConfig.iconMatch=L"path-class-id";settingsConfig.haveSettingsPosition=false;
+    configPath=baseDir+L"\\ui-test-config.ini";settingsConfig.assignments.clear();settingsConfig.programAssignments.clear();settingsConfig.pathAssignments.clear();settingsConfig.foldIcons=false;settingsConfig.iconMatch=L"path-class-id";settingsConfig.haveSettingsPosition=false;
     settingsConfig=TrayConfig::Settings{};settingsConfig.foldIcons=false;settingsConfig.iconMatch=L"path-class-id";SaveSettings();
     ShowSettings();check(settingsWindow&&IsWindowVisible(settingsWindow)&&ListView_GetItemCount(listWindow)>0,L"settings window visible with detected program icons");
     if(!settingsWindow||ListView_GetItemCount(listWindow)==0){WriteText(baseDir+L"\\ui-self-test.txt",report);return 1;}
@@ -651,7 +651,7 @@ static int UiSelfTest(bool layoutOnly) {
     if(settingsWindow)SendMessageW(settingsWindow,WM_CLOSE,0,0);
     // Real Explorer icons owned only by the test: exactly one T despite many groups.
     SyncNotifications();testingOwnIcons=true;WaitForButtonIcon(1);auto tray=ReadTray();int count=0;for(const auto& i:tray)if(i.owner==mainWindow)count++;
-    check(notificationIcons.size()==1&&notificationIcons.count(1)&&count==1,L"exactly one T tray entry; no numbered group icon");
+    check(trayRegistered && count==1 && std::any_of(tray.begin(),tray.end(),[](const auto &i){return i.owner==mainWindow && i.id==1;}),L"exactly one T tray entry; no numbered group icon");
     FreeItems(tray);testingOwnIcons=false;
     if(!SettingsButtonsRegression(report))ok=false;
     if(!NativePanelRegression(report))ok=false;

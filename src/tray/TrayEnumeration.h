@@ -39,7 +39,7 @@ struct TrayScanContext {
         TrayItem item;
         item.toolbar = toolbar;
         item.command = button.idCommand;
-        item.owner = (HWND)data.owner;
+        item.owner = data.Owner();
         item.id = data.id;
         item.callback = data.callback;
         item.version = data.version;
@@ -76,14 +76,14 @@ static void ReadToolbar(HWND toolbar, TrayScanContext &scan) {
             RemoteTrayData data = {};
             if (!Send(toolbar, TB_GETBUTTON, j, (LPARAM)memory, ok) || !ok ||
                 !ReadMemory(process, (ULONG_PTR)memory, button) || !button.dwData ||
-                !ReadMemory(process, button.dwData, data) || !IsWindow((HWND)data.owner))
+                !ReadMemory(process, button.dwData, data) || !IsWindow(data.Owner()))
                 continue;
             // 仅点击核验时跳过其他程序的路径、窗口类及提示读取。保留所有同地址位置。
             if (scan.target &&
-                (scan.target->owner != (HWND)data.owner || scan.target->id != data.id))
+                (scan.target->owner != data.Owner() || scan.target->id != data.id))
                 continue;
             DWORD ownerPid = 0;
-            GetWindowThreadProcessId((HWND)data.owner, &ownerPid);
+            GetWindowThreadProcessId(data.Owner(), &ownerPid);
             if (ownerPid == GetCurrentProcessId()
 #ifdef NATIVE_TEST_BUILD
                 && !testingOwnIcons

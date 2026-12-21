@@ -13,7 +13,6 @@ static TrayIdentity::Matcher settingsMatcher(settingsDraft, settingsMatchState);
 static constexpr int SettingsPageCount = 6;
 static HWND settingsTabs = nullptr, settingsPages[SettingsPageCount] = {};
 static CaptureTimer::Preferences captureDraft;
-static int settingsWidth = 1000, settingsHeight = 680;
 
 static std::wstring ControlText(HWND control) {
     std::wstring text(GetWindowTextLengthW(control) + 1, L'\0');
@@ -21,19 +20,17 @@ static std::wstring ControlText(HWND control) {
     return Trim(text);
 }
 static void FillGroupChoices() {
-    std::set<std::wstring> groups;
-    for (const auto *rules : {&settingsDraft.assignments, &settingsDraft.pathAssignments,
-                              &settingsDraft.programAssignments})
-        for (const auto &rule : *rules)
-            if (!rule.second.empty())
-                groups.insert(rule.second);
-    for (HWND combo : {groupEdit}) {
-        auto text = ControlText(combo);
-        SendMessageW(combo, CB_RESETCONTENT, 0, 0);
-        for (const auto &group : groups)
-            SendMessageW(combo, CB_ADDSTRING, 0, (LPARAM)group.c_str());
-        SetWindowTextW(combo, text.c_str());
-    }
+    auto text = ControlText(groupEdit);
+    SendMessageW(groupEdit, CB_RESETCONTENT, 0, 0);
+    for (const auto &group : settingsDraft.GroupNames())
+        SendMessageW(groupEdit, CB_ADDSTRING, 0, (LPARAM)group.c_str());
+    SetWindowTextW(groupEdit, text.c_str());
+}
+static constexpr const wchar_t *MatchModes[] = {L"path-class-id", L"path-id", L"path-class-tip",
+                                                L"path-guid"};
+static const wchar_t *SelectedMatchMode() {
+    auto index = SendMessageW(matchEdit, CB_GETCURSEL, 0, 0);
+    return MatchModes[index >= 0 && (size_t)index < std::size(MatchModes) ? index : 0];
 }
 static void SelectComboText(HWND combo) {
     int row = (int)SendMessageW(combo, CB_GETCURSEL, 0, 0);
@@ -116,12 +113,9 @@ static void FillSettings(std::vector<TrayItem> scan = ReadTray()) {
     SendMessageW(listWindow, WM_SETREDRAW, TRUE, 0);
     InvalidateRect(listWindow, nullptr, TRUE);
     FillGroupChoices();
-    SendMessageW(matchEdit, CB_SETCURSEL,
-                 settingsDraft.iconMatch == L"path-guid"        ? 3
-                 : settingsDraft.iconMatch == L"path-id"        ? 1
-                 : settingsDraft.iconMatch == L"path-class-tip" ? 2
-                                                                : 0,
-                 0);
+    for (size_t i = 0; i < std::size(MatchModes); ++i)
+        if (settingsDraft.iconMatch == MatchModes[i])
+            SendMessageW(matchEdit, CB_SETCURSEL, i, 0);
     SendMessageW(foldCheck, BM_SETCHECK, settingsDraft.foldIcons ? BST_CHECKED : BST_UNCHECKED, 0);
     SetWindowTextW(groupEdit, L"");
     groupEditing = false;
@@ -129,15 +123,9 @@ static void FillSettings(std::vector<TrayItem> scan = ReadTray()) {
 }
 static bool ApplyGroupEdit() {
     int row = -1;
-    wchar_t text[128];
-    GetWindowTextW(groupEdit, text, 128);
-    std::wstring group = Trim(text);
-    int scope = (int)SendMessageW(scopeEdit, CB_GETCURSEL, 0, 0),
-        match = (int)SendMessageW(matchEdit, CB_GETCURSEL, 0, 0);
-    settingsDraft.iconMatch = match == 3   ? L"path-guid"
-                              : match == 1 ? L"path-id"
-                              : match == 2 ? L"path-class-tip"
-                                           : L"path-class-id";
+    auto group = ControlText(groupEdit);
+    int scope = (int)SendMessageW(scopeEdit, CB_GETCURSEL, 0, 0);
+    settingsDraft.iconMatch = SelectedMatchMode();
     std::vector<int> selected;
     while ((row = ListView_GetNextItem(listWindow, row, LVNI_SELECTED)) != -1)
         selected.push_back(row);
@@ -233,11 +221,8 @@ static bool ReadNumber(HWND page, int id, unsigned minimum, unsigned maximum, in
     return true;
 }
 static bool ReadCaptureDraft(CaptureTimer::Preferences &value) {
-    wchar_t directory[32768] = {}, format[256] = {};
-    GetDlgItemTextW(settingsPages[2], IDC_CAPTURE_DIRECTORY, directory, 32768);
-    GetDlgItemTextW(settingsPages[2], IDC_CAPTURE_FORMAT, format, 256);
-    value.directory = Trim(directory);
-    value.format = Trim(format);
+    value.directory = ControlText(GetDlgItem(settingsPages[2], IDC_CAPTURE_DIRECTORY));
+    value.format = ControlText(GetDlgItem(settingsPages[2], IDC_CAPTURE_FORMAT));
     int interval = 10;
     if (!ReadNumber(settingsPages[2], IDC_CAPTURE_INTERVAL, 1, 1440, interval))
         return false;
@@ -247,11 +232,7 @@ static bool ReadCaptureDraft(CaptureTimer::Preferences &value) {
 static bool ApplySettings(HWND h, bool closing) {
     if (groupEditing && !ApplyGroupEdit())
         return false;
-    int mode = (int)SendMessageW(matchEdit, CB_GETCURSEL, 0, 0);
-    settingsDraft.iconMatch = mode == 3   ? L"path-guid"
-                              : mode == 1 ? L"path-id"
-                              : mode == 2 ? L"path-class-tip"
-                                          : L"path-class-id";
+    settingsDraft.iconMatch = SelectedMatchMode();
     settingsDraft.foldIcons = SendMessageW(foldCheck, BM_GETCHECK, 0, 0) == BST_CHECKED;
     if (!ReadNumber(settingsPages[1], IDC_PANEL_WIDTH, 340, 600, settingsDraft.panel.width) ||
         !ReadNumber(settingsPages[1], IDC_PANEL_ICON_SIZE, 20, 44, settingsDraft.panel.iconSize) ||
@@ -509,6 +490,9 @@ static int CALLBACK SettingsSheetCallback(HWND window, UINT message, LPARAM) {
     return 0;
 }
 static RECT SettingsRect() {
+    RECT bounds{};
+    GetWindowRect(settingsWindow, &bounds);
+    int settingsWidth = bounds.right - bounds.left, settingsHeight = bounds.bottom - bounds.top;
     RECT desired = {settingsDraft.settingsX, settingsDraft.settingsY,
                     settingsDraft.settingsX + settingsWidth,
                     settingsDraft.settingsY + settingsHeight};
@@ -555,9 +539,6 @@ static void ShowSettings(int page) {
         SetForegroundWindow(settingsWindow);
         return;
     }
-    settingsDraft = settingsConfig;
-    settingsMatchState = matchState;
-    captureDraft = CaptureTimer::GetPreferences();
     fillingSettings = true;
     HINSTANCE instance = GetModuleHandleW(nullptr);
     const int templates[] = {IDD_GROUPS,   IDD_APPEARANCE, IDD_CAPTURE,
@@ -609,23 +590,12 @@ static void ShowSettings(int page) {
     for (auto text : {L"路径 + 窗口类别 + 图标编号", L"路径 + 图标编号",
                       L"路径 + 窗口类别 + 提示文字", L"自动 · 优先使用完整路径，冲突时细分"})
         SendMessageW(matchEdit, CB_ADDSTRING, 0, (LPARAM)text);
-    if (!appIcon)
-        appIcon = MakeAppIcon();
     for (int size : {ICON_BIG, ICON_SMALL})
         SendMessageW(settingsWindow, WM_SETICON, size, (LPARAM)(HICON)appIcon);
-    RECT bounds;
-    GetWindowRect(settingsWindow, &bounds);
-    settingsWidth = bounds.right - bounds.left;
-    settingsHeight = bounds.bottom - bounds.top;
+    ReloadSettingsPage();
     RECT placement = SettingsRect();
     SetWindowPos(settingsWindow, nullptr, placement.left, placement.top, 0, 0,
                  SWP_NOSIZE | SWP_NOZORDER);
-    FillSettings();
-    fillingSettings = true;
-    FillPanelSettings();
-    SetDlgItemTextW(settingsPages[2], IDC_CAPTURE_DIRECTORY, captureDraft.directory.c_str());
-    SetDlgItemTextW(settingsPages[2], IDC_CAPTURE_FORMAT, captureDraft.format.c_str());
-    SetDlgItemInt(settingsPages[2], IDC_CAPTURE_INTERVAL, captureDraft.intervalMinutes, FALSE);
     SendDlgItemMessageW(settingsPages[2], IDC_CAPTURE_DIRECTORY, EM_SETLIMITTEXT, 32767, 0);
     SendDlgItemMessageW(settingsPages[2], IDC_CAPTURE_FORMAT, EM_SETLIMITTEXT, 255, 0);
     SendDlgItemMessageW(settingsPages[2], IDC_CAPTURE_INTERVAL, EM_SETLIMITTEXT, 4, 0);

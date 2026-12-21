@@ -27,7 +27,6 @@
 #include "AppLifecycle.h"
 #include "TrayCli.h"
 using namespace TraySupport;
-using TrayConfig::LabelSize;
 using TrayIdentity::GuidKey;
 using TrayIdentity::IconKey;
 using TrayIdentity::ProcessStart;
@@ -76,10 +75,9 @@ static std::wstring baseDir, configPath, recoveryPath;
 static bool refreshing = false;
 static UINT taskbarCreated;
 static int pendingClick = -1, reFoldAttempts = 0;
-static unsigned notificationCount = 0;
+static constexpr UINT TrayIconId = 1;
+static bool trayRegistered = false;
 static unsigned forwardingFailures = 0;
-static std::map<UINT, std::wstring> notificationGroups;
-static std::map<UINT, NativeHandles::Icon> notificationIcons;
 static std::wstring latestError;
 #ifdef NATIVE_TEST_BUILD
 static bool testingOwnIcons = false;
@@ -155,6 +153,9 @@ struct RemoteTrayData {
     uint64_t owner;
     uint32_t id, callback, reserved, version;
     uint64_t icon;
+    HWND Owner() const {
+        return TrayOwner(owner);
+    }
 };
 static_assert(sizeof(RemoteTrayData) == 32, "Unexpected Explorer tray layout");
 static void FreeItems(std::vector<TrayItem> &list) {
@@ -171,77 +172,26 @@ static void ResolveTrayGuids(std::vector<TrayItem> &list);
 static HICON MakeAppIcon() {
     HICON embedded =
         (HICON)LoadImageW(GetModuleHandleW(nullptr), MAKEINTRESOURCEW(1), IMAGE_ICON, 32, 32, 0);
-    if (embedded)
-        return embedded;
-    HDC dc = GetDC(nullptr), mem = CreateCompatibleDC(dc);
-    BITMAPV5HEADER header = {};
-    header.bV5Size = sizeof(header);
-    header.bV5Width = 32;
-    header.bV5Height = -32;
-    header.bV5Planes = 1;
-    header.bV5BitCount = 32;
-    header.bV5Compression = BI_BITFIELDS;
-    header.bV5RedMask = 0x00ff0000;
-    header.bV5GreenMask = 0x0000ff00;
-    header.bV5BlueMask = 0x000000ff;
-    header.bV5AlphaMask = 0xff000000;
-    void *pixels = nullptr;
-    HBITMAP color =
-        CreateDIBSection(dc, (BITMAPINFO *)&header, DIB_RGB_COLORS, &pixels, nullptr, 0);
-    HBITMAP old = (HBITMAP)SelectObject(mem, color);
-    DWORD *p = (DWORD *)pixels;
-    for (int y = 0; y < 32; y++)
-        for (int x = 0; x < 32; x++)
-            p[y * 32 + x] = ((x - 16) * (x - 16) + (y - 16) * (y - 16) < 225) ? 0xff2378bb : 0;
-    SetBkMode(mem, TRANSPARENT);
-    SetTextColor(mem, RGB(255, 255, 255));
-    HFONT f = CreateFontW(-21, 0, 0, 0, FW_BOLD, FALSE, FALSE, FALSE, DEFAULT_CHARSET, 0, 0,
-                          ANTIALIASED_QUALITY, 0, L"Segoe UI");
-    HFONT of = (HFONT)SelectObject(mem, f);
-    RECT r = {0, 1, 32, 32};
-    std::wstring text = L"T";
-    DrawTextW(mem, text.c_str(), -1, &r, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
-    SelectObject(mem, of);
-    DeleteObject(f);
-    for (int i = 0; i < 1024; i++)
-        if (p[i] & 0x00ffffff)
-            p[i] |= 0xff000000;
-    SelectObject(mem, old);
-    HBITMAP mask = CreateBitmap(32, 32, 1, 1, nullptr);
-    ICONINFO ii = {};
-    ii.fIcon = TRUE;
-    ii.hbmColor = color;
-    ii.hbmMask = mask;
-    HICON icon = CreateIconIndirect(&ii);
-    DeleteObject(mask);
-    DeleteObject(color);
-    DeleteDC(mem);
-    ReleaseDC(nullptr, dc);
-    return icon;
+    // 正式版与测试版都嵌入 T 图标。资源不可用时复制系统图标，保持句柄独立所有权。
+    return embedded ? embedded : CopyIcon(LoadIconW(nullptr, IDI_APPLICATION));
 }
 static void DeleteNotifications() {
-    for (auto &p : notificationIcons) {
-        NOTIFYICONDATAW n = {};
-        n.cbSize = sizeof(n);
-        n.hWnd = mainWindow;
-        n.uID = p.first;
-        Shell_NotifyIconW(NIM_DELETE, &n);
-    }
-    notificationIcons.clear();
-    notificationGroups.clear();
-    notificationCount = 0;
+    if (!trayRegistered)
+        return;
+    NOTIFYICONDATAW n = {sizeof(n), mainWindow, TrayIconId};
+    Shell_NotifyIconW(NIM_DELETE, &n);
+    trayRegistered = false;
 }
-static void AddNotification(UINT id, const std::wstring &group, NativeHandles::Icon icon) {
-    NOTIFYICONDATAW n = {};
-    n.cbSize = sizeof(n);
-    n.hWnd = mainWindow;
-    n.uID = id;
+static void SyncNotifications() {
+    if (trayRegistered)
+        return;
+    if (!appIcon)
+        appIcon = MakeAppIcon();
+    NOTIFYICONDATAW n = {sizeof(n), mainWindow, TrayIconId};
     n.uFlags = NIF_MESSAGE | NIF_ICON | NIF_TIP;
     n.uCallbackMessage = TrayCallback;
-    n.hIcon = icon;
-    std::wstring tip =
-        id == 1 ? L"TrayGroups " TRAYGROUPS_VERSION_W L" · 左键分组和截图，右键菜单" : group;
-    wcsncpy_s(n.szTip, tip.c_str(), _TRUNCATE);
+    n.hIcon = appIcon;
+    wcscpy_s(n.szTip, L"TrayGroups " TRAYGROUPS_VERSION_W L" · 左键分组和截图，右键菜单");
     BOOL registered = Shell_NotifyIconW(NIM_ADD, &n);
     if (!registered) {
         DWORD error = GetLastError();
@@ -252,33 +202,12 @@ static void AddNotification(UINT id, const std::wstring &group, NativeHandles::I
     if (registered) {
         n.uVersion = NOTIFYICON_VERSION_4;
         BOOL versioned = Shell_NotifyIconW(NIM_SETVERSION, &n);
-        DebugLog::Write(L"TRAY registered id=" + Number(id) + L" version4=" + Number(versioned));
-        notificationIcons[id] = std::move(icon);
-        notificationGroups[id] = group;
-        notificationCount++;
+        DebugLog::Write(L"TRAY registered id=" + Number(TrayIconId) + L" version4=" +
+                        Number(versioned));
+        trayRegistered = true;
     } else {
         LogError(L"添加 T 图标失败，Win32=" + Number(GetLastError()));
     }
-}
-
-static std::set<std::wstring> GroupNames() {
-    std::set<std::wstring> groups;
-    for (const auto &i : settingsConfig.assignments)
-        if (!i.second.empty())
-            groups.insert(i.second);
-    for (const auto &i : settingsConfig.pathAssignments)
-        if (!i.second.empty())
-            groups.insert(i.second);
-    for (const auto &i : settingsConfig.programAssignments)
-        if (!i.second.empty())
-            groups.insert(i.second);
-    return groups;
-}
-static void SyncNotifications() {
-    if (notificationIcons.size() == 1 && notificationIcons.count(1))
-        return;
-    DeleteNotifications();
-    AddNotification(1, L"", appIcon ? CopyIcon(appIcon) : MakeAppIcon());
 }
 
 static void RefineConflicts(const std::vector<TrayItem> &previous, std::vector<TrayItem> &current) {
@@ -364,8 +293,9 @@ static std::wstring ResourceReport() {
         L"托盘项目：%llu\r\n已折叠原图标：%llu    转发失败：%u\r\n\r\n"
         L"最近截图采样峰值（专用工作集）：%.2f MiB\r\n不强制清空工作集。",
         actual.privateWorking / 1048576.0, actual.privateCommit / 1048576.0,
-        actual.working / 1048576.0, percent, cpu, threads, handles, (unsigned)GroupNames().size(),
-        (unsigned long long)items.size(), (unsigned long long)hidden.size(), forwardingFailures,
+        actual.working / 1048576.0, percent, cpu, threads, handles,
+        (unsigned)settingsConfig.GroupNames().size(), (unsigned long long)items.size(),
+        (unsigned long long)hidden.size(), forwardingFailures,
         CaptureTimer::PeakPrivateWorkingSet() / 1048576.0);
     std::wstring result = report;
     if (!latestError.empty())
@@ -389,7 +319,8 @@ static void CheckForUpdates() {
     if (Update::Running()) {
         MessageBoxW(owner, L"更新窗口已打开，请完成当前检查。", L"TrayGroups", MB_ICONINFORMATION);
     } else if (lifecycle.CanFold() && !Update::Start(baseDir)) {
-        MessageBoxW(owner, L"无法启动更新器，请检查程序目录的写入权限。", L"TrayGroups", MB_ICONWARNING);
+        MessageBoxW(owner, L"无法启动更新器，请检查程序目录的写入权限。", L"TrayGroups",
+                    MB_ICONWARNING);
     }
 }
 #include "../ui/TraySettings.h"
@@ -595,10 +526,10 @@ static LRESULT CALLBACK MainProc(HWND h, UINT msg, WPARAM w, LPARAM l) {
         UINT id = legacy ? (UINT)w : HIWORD(l), event = LOWORD(l);
         if (event != WM_MOUSEMOVE)
             DebugLog::Write(L"TRAY callback id=" + Number(id) + L" event=" + Number(event) +
-                            L" known=" + Number(notificationGroups.count(id)));
+                            L" known=" + Number(trayRegistered && id == TrayIconId));
         // The single T entry always uses ID 1. Explorer can retain it while our
         // registration cache is being rebuilt; cache loss must not disable input.
-        if (id != 1)
+        if (id != TrayIconId)
             return 0;
         if (event == WM_CONTEXTMENU || (legacy && event == WM_RBUTTONUP))
             PostMessageW(h, WM_APP + 8, 2, 0);
@@ -609,7 +540,7 @@ static LRESULT CALLBACK MainProc(HWND h, UINT msg, WPARAM w, LPARAM l) {
     if (msg == WM_APP + 8) {
         if (w == 2)
             RootMenu();
-        else if (l == 1) {
+        else if (l == TrayIconId) {
             if (popupWindow)
                 ClosePopup();
             else {
@@ -697,11 +628,9 @@ static LRESULT CALLBACK MainProc(HWND h, UINT msg, WPARAM w, LPARAM l) {
         return 0;
     }
     if (msg == taskbarCreated) {
-        notificationGroups.clear();
-        notificationCount = 0;
-        notificationIcons.clear();
+        trayRegistered = false;
         SetTimer(h, RefreshTimer, 30000, nullptr);
-        RecoverIcons();
+        RestoreHidden();
         Refresh();
         return 0;
     }
@@ -756,7 +685,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, LPWSTR cmd, int) {
             TrayCli::Output("Cannot read restore-icons.ini\r\n", STD_ERROR_HANDLE);
             return 2;
         }
-        auto snapshot = TrayPanel::UniqueIcons(ReadTrayLocations(), existing);
+        auto snapshot = TrayPanel::UniqueIcons(ReadTrayLocations(), TrayOwner((ULONG_PTR)existing));
         matcher.ResolveGroups(snapshot);
         TrayPanel::ResolveHints(snapshot, settingsConfig, {}, ExplorerProbe());
         return TrayCli::Output(TrayCli::Report(snapshot, settingsConfig, args == L"--panel"));
@@ -776,41 +705,24 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, LPWSTR cmd, int) {
             PostMessageW(existing, RestoreAllApp, 0, 0);
             return 0;
         }
-        HANDLE gate = CreateMutexW(nullptr, FALSE, L"Local\\Crli.TrayGroups.Native.Instance");
-        DWORD acquired = gate ? WaitForSingleObject(gate, 10000) : WAIT_FAILED;
-        if (acquired != WAIT_OBJECT_0 && acquired != WAIT_ABANDONED) {
-            if (gate)
-                CloseHandle(gate);
+        InstanceLock gate(10000);
+        if (!gate.acquired)
             return 1;
-        }
         PrepareRuntimeFiles();
         LoadSettings();
         settingsConfig.foldIcons = false;
         TrayConfig::PauseFolding(configPath);
         MigrateLegacyRecovery();
-        for (unsigned attempt = 0; attempt < 15; attempt++) {
-            RecoverIcons();
-            if (!recoveryHealthy || hidden.empty())
-                break;
-            Sleep(150);
-        }
-        bool ok = recoveryHealthy && hidden.empty();
-        ReleaseMutex(gate);
-        CloseHandle(gate);
-        return ok ? 0 : 1;
+        return RetryRestore() ? 0 : 1;
     }
     if (existing) {
         if (args != L"--background")
             PostMessageW(existing, WM_COMMAND, SettingsCommand, 0);
         return 0;
     }
-    HANDLE mutex = CreateMutexW(nullptr, FALSE, L"Local\\Crli.TrayGroups.Native.Instance");
-    DWORD acquired = mutex ? WaitForSingleObject(mutex, 3000) : WAIT_FAILED;
-    if (acquired != WAIT_OBJECT_0 && acquired != WAIT_ABANDONED) {
-        if (mutex)
-            CloseHandle(mutex);
+    InstanceLock instanceLock(3000);
+    if (!instanceLock.acquired)
         return 0;
-    }
     INITCOMMONCONTROLSEX common = {sizeof(common), ICC_LISTVIEW_CLASSES | ICC_TAB_CLASSES};
     InitCommonControlsEx(&common);
     LOGFONTW font = {};
@@ -851,13 +763,11 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, LPWSTR cmd, int) {
     if (GetFileAttributesW(configPath.c_str()) == INVALID_FILE_ATTRIBUTES && SaveSettings())
         configText = ReadText(configPath);
     MigrateLegacyRecovery();
-    RecoverIcons();
+    RestoreHidden();
     mainWindow = CreateWindowExW(WS_EX_TOOLWINDOW, AppClass, L"TrayGroups 托盘分组器", WS_POPUP, 0,
                                  0, 0, 0, nullptr, nullptr, instance, nullptr);
-    if (!mainWindow) {
-        CloseHandle(mutex);
+    if (!mainWindow)
         return 1;
-    }
     ShowWindow(mainWindow, SW_HIDE);
     CaptureTimer::Initialize(mainWindow, baseDir, std::move(configText));
     WTSRegisterSessionNotification(mainWindow, NOTIFY_FOR_THIS_SESSION);
@@ -880,8 +790,6 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, LPWSTR cmd, int) {
     if (appFont)
         DeleteObject(appFont);
     appIcon = nullptr;
-    ReleaseMutex(mutex);
-    CloseHandle(mutex);
     return 0;
 }
 

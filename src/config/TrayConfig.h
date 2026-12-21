@@ -1,11 +1,11 @@
 #pragma once
 #include <map>
+#include <set>
 #include <string>
 #include <vector>
 
 // 只管理 groups.ini 的可持久化设置；运行时绑定和恢复日志不属于配置。
 namespace TrayConfig {
-int LabelSize(int value);
 bool ValidMatch(const std::wstring &value);
 
 // 系统图标视图尺寸采用 96 DPI 逻辑像素；字体和组标题遵循系统主题。
@@ -18,18 +18,15 @@ struct Panel {
 struct Settings {
     Panel panel;
     std::wstring iconMatch = L"path-guid";
-    int defaultLabelSize = 12, settingsX = 0, settingsY = 0;
+    int settingsX = 0, settingsY = 0;
     bool haveSettingsPosition = false, foldIcons = true, debugLogging = true;
-    std::map<std::wstring, int> groupLabelSizes, groupLabelWidths, groupLabelHeights;
     std::map<std::wstring, std::wstring> assignments, programAssignments, pathAssignments;
 
     void Load(const std::wstring &path);
     void Parse(const std::wstring &text);
     std::wstring Merge(const std::wstring &original) const;
     bool Save(const std::wstring &path) const;
-    int GroupLabelSize(const std::wstring &name) const;
-    int GroupLabelWidth(const std::wstring &name) const;
-    int GroupLabelHeight(const std::wstring &name) const;
+    std::set<std::wstring> GroupNames() const;
 
     // 关闭设置窗口只合并位置，不能顺带保存用户尚未应用的分组编辑。
     bool SaveWindowPosition(const std::wstring &path, int left, int top);

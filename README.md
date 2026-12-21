@@ -12,6 +12,8 @@ SSH 地址：`git@github.com:crli-idea/TrayGroups.git`
 
 ## 版本记录
 
+1.12.2 修复 Explorer 与程序对同一窗口句柄的高位表示不同时可能漏认图标的问题。简化单个 T 图标的注册和释放，合并独立恢复与崩溃看护的重试逻辑。新配置省略失效的标签尺寸选项，已有配置保留这些数据。
+
 1.12.1 修复普通托盘图标重新出现后无法再次折叠的问题。Explorer 成功返回注册列表却遗漏某个可见图标时，程序通过窗口和图标编号直接向 Shell 核验地址，并复核进程、回调和工具栏命令。已有恢复记录必须一致。注册信息冲突、GUID 身份不符或核验失败时跳过操作。
 
 1.11.0 删除了独立截图程序和重复的设置、资源窗口。双屏截图按可用内存调整每次读取的行数，面板只复制实际显示的图标。点击时优先核对当前工具栏命令，定位失败后再扫描。
@@ -170,7 +172,7 @@ GUID 来自 Explorer 的注册信息。窗口类别中的随机地址会去除�
 | 设置 | 配置节 |
 |---|---|
 | 托盘分组与匹配 | `[Settings]`、`[Icons]`、`[Paths]`、`[Programs]` |
-| 面板外观与窗口位置 | `[Panel]`、`[GroupOrder]`、`[GroupLabelSizes]`、`[GroupLabelWidths]`、`[GroupLabelHeights]`、`[Window]` |
+| 面板外观与窗口位置 | `[Panel]`、`[GroupOrder]`、`[Window]` |
 | 定时截图 | `[Capture]` |
 | 壁纸显示方式、分辨率默认图、每台显示器的选择 | `[Wallpaper]`、`[ByResolution]`、`[Monitors]` |
 
@@ -193,7 +195,6 @@ GUID 来自 Explorer 的注册信息。窗口类别中的随机地址会去除�
 [Settings]
 FoldOriginalIcons=1
 IconMatch=path-class-id
-DefaultGroupLabelSize=12
 
 [Programs]
 ; 显式规则：同名程序的全部图标
@@ -335,7 +336,7 @@ IntervalMinutes=10
 
 运行 `build.ps1` 构建 TrayGroups 单一程序。截图源码在 `src/capture/`，截图测试在 `test/capture/`，所有新编译产物写入 `test/build/`。运行 `test/run-all.ps1` 执行全部测试。
 
-运行 `.\package.ps1 -Version v1.12.1` 生成 `.\TrayGroups-v1.12.1-windows-x64.zip`。便携包包含 `TrayGroups.exe`、干净的默认 `groups.ini`、README 和两张 `resources/` 壁纸。INI 模板位于 `defaults/`，不包含个人分组或恢复记录。升级时保留自己已有的配置和恢复文件。打包脚本检查文件是否齐全，并校验版本标签与 EXE 版本一致。
+运行 `.\package.ps1 -Version v1.12.2` 生成 `.\TrayGroups-v1.12.2-windows-x64.zip`。便携包包含 `TrayGroups.exe`、干净的默认 `groups.ini`、README 和两张 `resources/` 壁纸。INI 模板位于 `defaults/`，不包含个人分组或恢复记录。升级时保留自己已有的配置和恢复文件。打包脚本检查文件是否齐全，并校验版本标签与 EXE 版本一致。
 
 提交到 `main` 的 PR、推送到 `main` 和推送 `v*` 标签都会通过 GitHub Actions 先构建和测试，通过后才打包。在对应运行页面的 Artifacts 中可下载 Windows 便携包。推送 `v*` 标签时会额外自动创建 Release，上传便携包、同一次构建的 `TrayGroups.exe` 和 `TrayGroups-update.txt`。更新清单只有一行，格式为 `v主版本.次版本.修订号 SHA256小写十六进制`。Release 需要仓库允许 Actions 的 `GITHUB_TOKEN` 写入内容。
 
@@ -345,7 +346,7 @@ IntervalMinutes=10
 
 本机发布版构建并验证通过后，更新 `C:\Small Soft\Tiny\TrayGroups\`。先用旧版 `TrayGroups.exe --stop` 正常退出，等待托盘图标恢复及主进程、恢复看护进程退出，再用 `test\build\TrayGroups.exe` 替换安装目录里的 EXE，最后运行安装目录里的 `TrayGroups.exe --background` 并确认新版本已启动。沿用安装目录中的 `groups.ini`、恢复记录、截图及壁纸资源。首次迁移时核对原分组、截图参数、壁纸映射和备份文件，后续同格式升级核对配置文件哈希。
 
-以本次版本为例，提交后执行 `git tag -a v1.12.1 -m "TrayGroups v1.12.1"`，再执行 `git push origin main v1.12.1`，最后确认 Actions 成功且 Release 的便携包可下载。
+以本次版本为例，提交后执行 `git tag -a v1.12.2 -m "TrayGroups v1.12.2"`，再执行 `git push origin main v1.12.2`，最后确认 Actions 成功且 Release 的便携包可下载。
 
 ## 本地调试日志
 

@@ -23,7 +23,7 @@ class ToolbarReader {
                Send(toolbar, TB_GETBUTTON, index, (LPARAM)memory, read) && read &&
                ReadMemory(process, (ULONG_PTR)memory, button) && button.idCommand == item.command &&
                button.dwData && ReadMemory(process, button.dwData, data) &&
-               (HWND)data.owner == item.owner && data.id == item.id &&
+               data.Owner() == item.owner && data.id == item.id &&
                data.callback == item.callback;
     }
     bool LoadImage(TrayItem &item) const {

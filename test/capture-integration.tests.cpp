@@ -134,6 +134,16 @@ template<class Check> static void CheckRecoveryJournal(Check check){
     DeleteFileW(recoveryPath.c_str());recoveryHealthy=true;
     std::wstring old=Number((ULONG_PTR)mainWindow)+L"\t"+Number(record.id)+L"\t"+Number(record.runtime.pid)+L"\t"+Number(record.runtime.started)+L"\n";
     WriteText(recoveryPath,old);parsed.clear();check(ReadRecoveryFile(recoveryPath,parsed)&&parsed.size()==1&&parsed[0].runtime==record.runtime,L"legacy TSV ownership journals remain readable");
+    // 同一 HWND 的 Explorer 零扩展值和本机符号扩展值必须匹配，其他编号仍须区分。
+    RemoteTrayData remote{};
+    remote.owner=0x80db119eULL;
+    auto native=(HWND)(ULONG_PTR)0xffffffff80db119eULL;
+    WriteText(recoveryPath,Number(remote.owner)+L"\t42\t83\t100\n");
+    parsed.clear();
+    check(remote.Owner()==native && ReadRecoveryFile(recoveryPath,parsed) && parsed.size()==1 &&
+          parsed[0].runtime==RuntimeIdentity{83,100,native,42} &&
+          !(parsed[0].runtime==RuntimeIdentity{83,100,native,43}) && TrayOwner(0x80db119fULL)!=native,
+          L"Explorer and recovery match a sign-extended HWND while preserving icon and window identity");
     DeleteFileW(recoveryPath.c_str());hidden.clear();recoveryPath=previous;
 }
 template<class Check> static void CheckRuleRefinement(Check check) {
@@ -261,13 +271,13 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,LPWSTR,int){
     CaptureTimer::HandleMenu(CaptureTimer::PauseCommand);
     check(WaitForCompletion() && captures == 1 && CaptureTimer::nextTime > CaptureTimer::Now(),
           L"duplicate, late, locked and paused timers do not take a second screenshot");
-    notificationGroups[1]=L"";
+    trayRegistered=true;
     for(bool legacy:{false,true}){
         MainProc(mainWindow,TrayCallback,1,legacy?WM_LBUTTONUP:MAKELPARAM(NIN_SELECT,1));
         MSG click={};bool found=PeekMessageW(&click,mainWindow,WM_APP+8,WM_APP+8,PM_REMOVE)!=0;
         check(found&&click.wParam==1&&click.lParam==1,legacy?L"legacy tray click opens T panel":L"version 4 tray click opens T panel");
     }
-    notificationGroups.clear();
+    trayRegistered=false;
     for(bool right:{false,true}){
         MainProc(mainWindow,TrayCallback,0,MAKELPARAM(right?WM_CONTEXTMENU:NIN_SELECT,1));
         MSG click={};bool found=PeekMessageW(&click,mainWindow,WM_APP+8,WM_APP+8,PM_REMOVE)!=0;
@@ -290,6 +300,6 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,LPWSTR,int){
     check(ReadText(DebugLog::path).find(L"COMPLETE received success=1")!=std::wstring::npos,L"local log records capture completion");
     WriteText(DebugLog::path,std::wstring(1024*1024,L'x'));DebugLog::Write(L"ROTATED marker");
     check(GetFileAttributesW((DebugLog::path+L".1").c_str())!=INVALID_FILE_ATTRIBUTES&&ReadText(DebugLog::path).find(L"ROTATED marker")!=std::wstring::npos,L"debug log rotates at one MiB");
-    CaptureTimer::Shutdown();notificationGroups.clear();DestroyWindow(mainWindow);mainWindow=nullptr;
+    CaptureTimer::Shutdown();trayRegistered=false;DestroyWindow(mainWindow);mainWindow=nullptr;
     WriteText(baseDir+L"\\report.txt",report);return ok?0:1;
 }
