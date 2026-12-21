@@ -27,7 +27,6 @@ bool FindLiveAddress(const Snapshot &snapshot, HWND owner, UINT id, const std::w
                      GUID &guid, bool &usesGuid);
 bool FindLiveGuid(const Snapshot &snapshot, HWND owner, UINT id, const std::wstring &executable,
                   GUID &guid);
-void Resolve(std::vector<TrayItem> &items);
 std::wstring Hex(HRESULT result);
 std::wstring GuidText(const GUID &guid);
 } // namespace TrayGuid

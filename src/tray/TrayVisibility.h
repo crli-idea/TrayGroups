@@ -59,6 +59,70 @@ static TrayPanel::Probe ExplorerProbe() {
             CommandMatches};
 }
 
+// Explorer 有时漏报已重新显示的普通图标。先排除快照冲突，再向 Shell 直接查询
+// 窗口和编号。只判断地址是否有效，不使用矩形位置，也不猜测 GUID。
+static bool VerifyWindowAddress(const TrayItem &item, const TrayGuid::Snapshot &snapshot,
+                                const std::vector<Hidden> &journal, const TrayPanel::Probe &probe) {
+    if (!snapshot.Ok() || item.addressKnown || item.usesGuid || (item.state & TBSTATE_HIDDEN) ||
+        !item.runtime.Valid() || item.runtime.owner != item.owner || item.runtime.id != item.id ||
+        !item.callback || item.path.empty() || item.ownerClass.empty())
+        return false;
+    for (const auto &record : snapshot.records)
+        if (record.owner == item.owner && record.id == item.id)
+            return false; // 有记录但核验失败，不能退回普通地址。
+    for (const auto &record : journal) {
+        if (record.owner != item.owner || record.id != item.id)
+            continue;
+        if (record.originalHidden || record.usesGuid || !record.callback || record.path.empty() ||
+            record.ownerClass.empty() || !RecoveryMatches(record, item))
+            return false;
+    }
+    HRESULT result = probe.lookup(item.owner, item.id, {});
+    // 收起的溢出区可返回 S_FALSE，地址仍由 Shell 识别。
+    return (result == S_OK || result == S_FALSE) && probe.commandMatches(item);
+}
+#ifdef NATIVE_TEST_BUILD
+static RuntimeIdentity testMissingRegistration;
+#endif
+static void ResolveTrayGuids(std::vector<TrayItem> &list) {
+    if (list.empty())
+        return;
+    auto snapshot = TrayGuid::ReadSnapshot();
+#ifdef NATIVE_TEST_BUILD
+    if (testMissingRegistration.Valid() && testMissingRegistration.pid == GetCurrentProcessId()) {
+        auto &records = snapshot.records;
+        records.erase(std::remove_if(records.begin(), records.end(),
+                                     [](const auto &r) {
+                                         return r.owner == testMissingRegistration.owner &&
+                                                r.id == testMissingRegistration.id;
+                                     }),
+                      records.end());
+    }
+#endif
+    auto probe = ExplorerProbe();
+    for (auto &item : list) {
+        item.addressKnown = TrayGuid::FindLiveAddress(snapshot, item.owner, item.id, item.path,
+                                                      item.guid, item.usesGuid);
+        if (item.addressKnown)
+            continue;
+        if (!(item.state & TBSTATE_HIDDEN)) {
+            item.addressKnown = VerifyWindowAddress(item, snapshot, hidden, probe);
+            if (item.addressKnown && DebugLog::enabled)
+                DebugLog::Write(L"ADDRESS source=shell-window-id process=" + item.process +
+                                L" id=" + Number(item.id));
+            continue;
+        }
+        // 原本就隐藏的图标不能通过普通地址推断所有权，仍只允许同一生命周期的恢复记录。
+        for (const auto &record : hidden)
+            if (RecoveryMatches(record, item)) {
+                item.usesGuid = record.usesGuid;
+                item.guid = record.guid;
+                item.addressKnown = true;
+                break;
+            }
+    }
+}
+
 // 同一批内工具栏也可能重排。每次写入前都重新核验命令、回调和进程生命周期。
 static bool RequestVisibility(const TrayItem &item, bool hide) {
     if (!item.addressKnown || !CommandMatches(item))

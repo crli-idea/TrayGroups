@@ -69,7 +69,12 @@ static int SelfTest() {
         if(!NativeVisibility(i,false)){pass=false;failures+=L"Native restore failed: "+Number(i.id)+L"\n";}
         after=ReadTray();match=std::find_if(after.begin(),after.end(),[&](const TrayItem& t){return t.owner==h&&t.id==i.id;});if(match==after.end()||(match->state&TBSTATE_HIDDEN))pass=false;FreeItems(after);checks++;
     }
-    if(!addedA||!addedB||found!=2){pass=false;failures+=L"Missing test notification icons\n";}
+    if(!addedA||!addedB||found!=2){
+        pass=false;
+        failures+=L"Missing test notification icons, owner="+Number((ULONG_PTR)h)+L"\n";
+        for(const auto &i:own)if(i.runtime.pid==GetCurrentProcessId())
+            failures+=L"actual owner="+Number((ULONG_PTR)i.owner)+L" id="+Number(i.id)+L"\n";
+    }
     FreeItems(own);own=ReadTray();
     // Exercise popup handlers directly against isolated icons, including deferred
     // single-click and WM_CONTEXTMENU for v4. The test popup stays invisible.
@@ -137,7 +142,21 @@ static int SelfTest() {
         FreeItems(items);items=std::move(collision);RestoreUnassigned();
         auto after=ReadTray();bool restored=false;
         for(const auto& item:after)if(item.owner==h&&item.id==duplicateIcon.uID)restored=!(item.state&TBSTATE_HIDDEN)&&item.pending;
-        if(!added||pendingCount!=2||!restored||!hidden.empty()){pass=false;failures+=L"live identity collision failed to restore the test icon\n";}
+        if (!added || pendingCount != 2 || !restored || !hidden.empty()) {
+            pass=false;
+            failures+=L"live identity collision failed: id="+Number(duplicateIcon.uID)+
+                      L" added="+Number(added)+L" pending="+Number(pendingCount)+
+                      L" restored="+Number(restored)+L" journal="+Number(hidden.size())+
+                      L" owner="+Number((ULONG_PTR)h)+L" duplicate="+Number((ULONG_PTR)duplicate)+L"\n";
+            for (const auto *scan : {&items, &after}) {
+                for (const auto &item : *scan)
+                    if (item.key==key || item.runtime.pid==GetCurrentProcessId())
+                        failures+=std::wstring(scan==&items ? L"before" : L"after")+
+                                  L" owner="+Number((ULONG_PTR)item.owner)+L" state="+Number(item.state)+
+                                  L" known="+Number(item.addressKnown)+L" pending="+Number(item.pending)+
+                                  L" key="+item.key+L"\n";
+            }
+        }
         checks++;FreeItems(after);Shell_NotifyIconW(NIM_DELETE,&duplicateIcon);DestroyWindow(duplicate);
     }else pass=false;
     settingsConfig.assignments=savedAssignments;settingsConfig.programAssignments=savedPrograms;settingsConfig.pathAssignments=savedPaths;matchState.pendingRules.clear();matchState.ruleBindings.clear();
@@ -319,9 +338,8 @@ static bool HiddenPopupRegression(std::wstring& report) {
             if(action==1)SendMessageW(popupList,WM_LBUTTONDBLCLK,MK_LBUTTON,point);
             else {PostMessageW(popupList,action==0?WM_LBUTTONDOWN:WM_RBUTTONDOWN,action==0?MK_LBUTTON:MK_RBUTTON,point);
                   PostMessageW(popupList,action==0?WM_LBUTTONUP:WM_RBUTTONUP,0,point);}
-            // Drive the single-click timer explicitly so desktop focus changes
-            // during an automated screenshot cannot cancel the pending action.
-            if(action==0&&popupWindow)SendMessageW(popupWindow,WM_TIMER,SingleTimer,0);
+            // 先处理入队的按下和松开，等列表发出 NM_CLICK 后再触发单击计时器。
+            if(action==0&&popupWindow)PostMessageW(popupWindow,WM_TIMER,SingleTimer,0);
             auto expected=CallbackSequence(701,4,action,POINT{});
             bool delivered=PumpUntil(expected.size()),same=testEvents.size()==expected.size();
             if(same)for(size_t n=0;n<expected.size();n++)if(testEvents[n].second!=expected[n].second)same=false;
@@ -362,8 +380,12 @@ static bool HiddenPopupRegression(std::wstring& report) {
     ClosePopup();
     // Simulate a program revealing its own icon after receiving an operation.
     check(NativeVisibility(identity,false)&&VisibleAtRuntime(identity.runtime),L"simulate application revealing the previously folded icon after a click");
+    // 模拟工具栏中图标重新出现，但 COM 快照遗漏这一项。仅屏蔽测试进程自己的注册记录。
+    testMissingRegistration = identity.runtime;
     Refresh();
-    check(!VisibleAtRuntime(identity.runtime)&&hidden.size()==1,L"refresh folds a reappearing icon again without duplicating recovery records");
+    testMissingRegistration = {};
+    check(!VisibleAtRuntime(identity.runtime) && hidden.size() == 1 && OwnsHidden(identity),
+          L"refresh refolds a revealed icon missing from COM without duplicating its journal");
     // 中途重新出现的图标应当立即折回，不等最后一次完整刷新。
     check(!NeedsReFoldScan(), L"stable hidden group needs no intermediate full scan");
     check(NativeVisibility(identity, false) && NeedsReFoldScan(),

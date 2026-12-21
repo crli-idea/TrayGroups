@@ -183,14 +183,6 @@ bool FindLiveGuid(const Snapshot &snapshot, HWND owner, UINT id, const std::wstr
     bool usesGuid = false;
     return FindLiveAddress(snapshot, owner, id, executable, guid, usesGuid) && usesGuid;
 }
-void Resolve(std::vector<TrayItem> &items) {
-    if (items.empty())
-        return;
-    auto snapshot = ReadSnapshot();
-    for (auto &item : items)
-        item.addressKnown =
-            FindLiveAddress(snapshot, item.owner, item.id, item.path, item.guid, item.usesGuid);
-}
 std::wstring Hex(HRESULT result) {
     wchar_t text[16];
     swprintf_s(text, L"0x%08lx", (unsigned long)result);

@@ -50,3 +50,5 @@
 `capture/run.ps1` 用 Windows 解码器抽查 PNG 的 RGB 值、跨条带边界、末行和黑色空白区域，同时检查重名与编码失败时的临时文件清理。`capture-integration.ps1` 检查命令号复用、回调变化、按需复制面板图片和 `data/` 迁移冲突。`wallpaper.ps1` 覆盖跨页面提交、配置被外部修改以及文件无法替换时的壁纸回滚。`recovery-lifecycle.ps1` 验证旧版根目录记录能被 `--restore` 导入，并在正常退出和主进程崩溃后检查 `data/restore-icons.ini`。
 
 先构建正式版，再运行 `test/update.ps1`。测试使用本地样本检查版本排序、清单格式、错误摘要、EXE 版本不一致、拒绝退出、文件替换、启动失败回退及保留个人文件。界面回归验证托盘和关于页入口，以及存在未保存编辑时拒绝退出。测试不访问 GitHub。发布后可在 PowerShell 中运行 `test/build/TrayGroups.Update.exe --check | ConvertFrom-Json` 读取线上版本，或用 `--verify` 下载到内存并核对摘要。这两个命令均不安装程序。
+
+`capture-integration.ps1` 使用隔离工具栏模拟 COM 漏报、地址冲突、进程重建和命令复用，并检查空配置与发布模板的日志默认值。`run.ps1` 让测试图标重新可见，临时从 COM 快照移除这一个测试图标，验证能重新折叠且恢复记录只有一条。

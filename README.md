@@ -12,6 +12,8 @@ SSH 地址：`git@github.com:crli-idea/TrayGroups.git`
 
 ## 版本记录
 
+1.12.1 修复普通托盘图标重新出现后无法再次折叠的问题。Explorer 成功返回注册列表却遗漏某个可见图标时，程序通过窗口和图标编号直接向 Shell 核验地址，并复核进程、回调和工具栏命令。已有恢复记录必须一致。注册信息冲突、GUID 身份不符或核验失败时跳过操作。
+
 1.11.0 删除了独立截图程序和重复的设置、资源窗口。双屏截图按可用内存调整每次读取的行数，面板只复制实际显示的图标。点击时优先核对当前工具栏命令，定位失败后再扫描。
 
 1.10.0 统一使用程序目录下的 `groups.ini`。定时截图按下一个截图时刻设置计时器。移动分组只更新有变动的图标，点击时减少重复读取，普通刷新只读取一次恢复记录。
@@ -333,7 +335,7 @@ IntervalMinutes=10
 
 运行 `build.ps1` 构建 TrayGroups 单一程序。截图源码在 `src/capture/`，截图测试在 `test/capture/`，所有新编译产物写入 `test/build/`。运行 `test/run-all.ps1` 执行全部测试。
 
-运行 `.\package.ps1 -Version v1.12.0` 生成 `.\TrayGroups-v1.12.0-windows-x64.zip`。便携包包含 `TrayGroups.exe`、干净的默认 `groups.ini`、README 和两张 `resources/` 壁纸。INI 模板位于 `defaults/`，不包含个人分组或恢复记录。升级时保留自己已有的配置和恢复文件。打包脚本检查文件是否齐全，并校验版本标签与 EXE 版本一致。
+运行 `.\package.ps1 -Version v1.12.1` 生成 `.\TrayGroups-v1.12.1-windows-x64.zip`。便携包包含 `TrayGroups.exe`、干净的默认 `groups.ini`、README 和两张 `resources/` 壁纸。INI 模板位于 `defaults/`，不包含个人分组或恢复记录。升级时保留自己已有的配置和恢复文件。打包脚本检查文件是否齐全，并校验版本标签与 EXE 版本一致。
 
 提交到 `main` 的 PR、推送到 `main` 和推送 `v*` 标签都会通过 GitHub Actions 先构建和测试，通过后才打包。在对应运行页面的 Artifacts 中可下载 Windows 便携包。推送 `v*` 标签时会额外自动创建 Release，上传便携包、同一次构建的 `TrayGroups.exe` 和 `TrayGroups-update.txt`。更新清单只有一行，格式为 `v主版本.次版本.修订号 SHA256小写十六进制`。Release 需要仓库允许 Actions 的 `GITHUB_TOKEN` 写入内容。
 
@@ -343,11 +345,13 @@ IntervalMinutes=10
 
 本机发布版构建并验证通过后，更新 `C:\Small Soft\Tiny\TrayGroups\`。先用旧版 `TrayGroups.exe --stop` 正常退出，等待托盘图标恢复及主进程、恢复看护进程退出，再用 `test\build\TrayGroups.exe` 替换安装目录里的 EXE，最后运行安装目录里的 `TrayGroups.exe --background` 并确认新版本已启动。沿用安装目录中的 `groups.ini`、恢复记录、截图及壁纸资源。首次迁移时核对原分组、截图参数、壁纸映射和备份文件，后续同格式升级核对配置文件哈希。
 
-以本次版本为例，提交后执行 `git tag -a v1.12.0 -m "TrayGroups v1.12.0"`，再执行 `git push origin main v1.12.0`，最后确认 Actions 成功且 Release 的便携包可下载。
+以本次版本为例，提交后执行 `git tag -a v1.12.1 -m "TrayGroups v1.12.1"`，再执行 `git push origin main v1.12.1`，最后确认 Actions 成功且 Release 的便携包可下载。
 
 ## 本地调试日志
 
-默认写入 `data/TrayGroups.debug.log`，包含版本与实际运行路径、T 点击回调、登记状态、面板/菜单打开、截图排队、完成和 Win32 错误码。日志不记录截图像素。单文件达到约 1 MiB 时轮换为 `.log.1`，保留一份历史日志。右键 T 可打开日志或切换记录；也可在 `groups.ini` 的 `[Settings]` 下设置 `DebugLogging=0` 关闭记录。
+新安装和缺少 `DebugLogging` 的配置默认开启调试日志，升级保留用户设置。日志写入 `data/TrayGroups.debug.log`，包含版本与实际运行路径、T 点击回调、登记状态、面板/菜单打开、截图排队、完成和 Win32 错误码。日志不记录截图像素。单文件达到约 1 MiB 时轮换为 `.log.1`，保留一份历史日志。右键 T 可打开日志或切换记录；也可在 `groups.ini` 的 `[Settings]` 下设置 `DebugLogging=0` 关闭记录。
+
+`ADDRESS source=shell-window-id` 记录通过 Shell 补充核验的普通图标。`FOLD` 的 `accepted=1` 表示 Windows 接受请求，`FOLD verified` 的 `found=1 hidden=1` 表示再次扫描已确认图标隐藏。
 
 排查漏显时，开启日志后单击 T，查看最新的 `POPUP` 记录。`show=registered`、`show=callback`、`show=guid-candidate` 分别对应上面的三种状态。`skip=no-rule` 表示没有匹配分组，`skip=pending` 表示身份待确认，`skip=visible` 表示仍在 Windows 托盘，`skip=no-callback` 表示缺少可用回调。`FORWARD` 中的 `posted=1` 仅表示已投递点击消息。
 

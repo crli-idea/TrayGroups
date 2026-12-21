@@ -161,19 +161,7 @@ static void FreeItems(std::vector<TrayItem> &list) {
     list.clear();
 }
 static bool RecoveryMatches(const Hidden &record, const TrayItem &item);
-static void ResolveTrayGuids(std::vector<TrayItem> &list) {
-    TrayGuid::Resolve(list);
-    // NIS_HIDDEN 图标不在新的 COM 快照中；只从本程序落盘的同一运行时记录补回地址。
-    for (auto &item : list)
-        if (!item.addressKnown && (item.state & TBSTATE_HIDDEN))
-            for (const auto &record : hidden)
-                if (RecoveryMatches(record, item)) {
-                    item.usesGuid = record.usesGuid;
-                    item.guid = record.guid;
-                    item.addressKnown = true;
-                    break;
-                }
-}
+static void ResolveTrayGuids(std::vector<TrayItem> &list);
 #include "../tray/TrayEnumeration.h"
 
 #include "../tray/TrayVisibility.h"

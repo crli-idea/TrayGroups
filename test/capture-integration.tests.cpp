@@ -41,6 +41,51 @@ template<class Check> static void CheckTrayScanning(Check check,std::wstring& re
     check(equal,L"metadata scan preserves all 24 icon identities, tips and visibility states");
     check(equal&&lightImages==0&&fullImages==24,L"background scan creates no icon copies; UI scan retains all images");
     if (equal) {
+        // 使用真实隔离工具栏和模拟 Shell 查询，复现溢出区收起时返回 S_FALSE 的场景。
+        auto item = light[7];
+        TrayGuid::Snapshot snapshot;
+        snapshot.created = snapshot.registered = snapshot.unregistered = S_OK;
+        TrayPanel::Probe probe{false, [](HWND,UINT,const GUID &g) -> HRESULT {
+            return IsEqualGUID(g, GUID_NULL) ? S_FALSE : E_FAIL;
+        }, CommandMatches};
+        Hidden record{item.toolbar,item.owner,item.id,item.command,item.runtime};
+        record.path=item.path;
+        record.ownerClass=item.ownerClass;
+        record.callback=item.callback;
+        std::vector<Hidden> journal{record};
+        auto verify = [&] {return VerifyWindowAddress(item, snapshot, journal, probe);};
+        check(verify() && VerifyWindowAddress(item,snapshot,{},probe),
+              L"ordinary icon omitted by COM is verified by window and ID with or without a prior journal");
+        snapshot.registered = E_FAIL;
+        check(!verify(),L"failed COM enumeration is not an omitted registration");
+        snapshot.registered = S_OK;
+        TrayGuid::Record conflict;
+        conflict.owner=item.owner;
+        conflict.id=item.id;
+        conflict.guid.Data1=7;
+        snapshot.records.push_back(conflict);
+        check(!verify(), L"an unresolved or conflicting COM entry cannot become an ordinary address");
+        snapshot.records.clear();
+        journal[0].usesGuid=true;
+        check(!verify(),L"a previous GUID is never silently replaced by a window address");
+        journal[0]=record;
+        journal[0].runtime.started++;
+        check(!verify(),L"a stale owner lifetime cannot be reused for refolding");
+        journal[0]=record;
+        journal[0].callback++;
+        check(!verify(),L"a changed callback prevents a stale journal match");
+        journal[0]=record;
+        journal[0].originalHidden=true;
+        check(!verify(),L"the fallback ignores a previously hidden icon");
+        journal[0]=record;
+        item.state |= TBSTATE_HIDDEN;
+        check(!verify(), L"hidden toolbar rows do not gain new recovery ownership");
+        item=light[7];
+        item.command=light[8].command;
+        check(!verify(), L"an Explorer command now owned by another icon is rejected");
+        item=light[7];
+        probe.lookup=[](HWND,UINT,const GUID &) -> HRESULT {return E_FAIL;};
+        check(!verify(),L"no refold when both COM and direct Shell lookup fail");
         auto target = ReadClickTarget(light[7]);
         check(target.size() == 1 && SameRuntime(light[7], target.front()) && target.front().version == 4,
               L"direct command lookup verifies the original icon and reads its current protocol");
@@ -157,6 +202,8 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,LPWSTR,int){
     CheckRuleRefinement(check);
     CheckRecoveryJournal(check);
     std::wstring originalConfig=configPath;configPath=baseDir+L"\\..\\..\\..\\defaults\\groups.ini";LoadSettings();
+    check(settingsConfig.debugLogging && DebugLog::enabled.load() && TrayConfig::Settings{}.debugLogging,
+          L"both a new profile and the shipped INI enable debug logging by default");
     check(!ReadText(configPath).empty()&&settingsConfig.assignments.empty()&&settingsConfig.pathAssignments.empty()&&settingsConfig.programAssignments.empty()&&settingsConfig.iconMatch==L"path-guid"&&settingsConfig.foldIcons,L"shipped INI loads portable defaults without personal grouping rules");configPath=originalConfig;
     check(NativeResources::ThreadCount()>0,L"shared resource sampler reports this process's threads");
     WriteText(configPath, L"[Icons]\npath|fixture=工具\n[Settings]\nDebugLogging=1\n");

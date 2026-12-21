@@ -78,7 +78,11 @@ static void FoldAssigned(bool recoveryLoaded = false) {
         auto live = std::find_if(before.begin(), before.end(), [&](const TrayItem &candidate) {
             return !(candidate.state & TBSTATE_HIDDEN) && SameRuntime(item, candidate);
         });
-        if (live == before.end() || !RequestVisibility(*live, true)) {
+        bool accepted = live != before.end() && RequestVisibility(*live, true);
+        if (DebugLog::enabled)
+            DebugLog::Write(L"FOLD process=" + item.process + L" id=" + Number(item.id) +
+                            L" accepted=" + Number(accepted));
+        if (!accepted) {
             rejected.push_back(item.runtime);
             LogError(L"此图标不支持折叠，已保留原图标");
         }
@@ -95,6 +99,10 @@ static void FoldAssigned(bool recoveryLoaded = false) {
                     if (!(current.state & TBSTATE_HIDDEN))
                         visible = true;
                 }
+            if (DebugLog::enabled && TrayPanel::CanFold(item))
+                DebugLog::Write(L"FOLD verified process=" + item.process + L" id=" +
+                                Number(item.id) + L" found=" + Number(found) + L" hidden=" +
+                                Number(found && !visible));
             if (found) {
                 if (visible)
                     item.state &= ~TBSTATE_HIDDEN;
