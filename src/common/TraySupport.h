@@ -72,11 +72,6 @@ inline bool WriteAll(HANDLE file, const void* data, DWORD size) {
     DWORD written = 0;
     return WriteFile(file, data, size, &written, nullptr) && written == size;
 }
-inline bool WriteText(const std::wstring& path, const std::wstring& text) {
-    NativeHandles::Handle h(CreateFileW(path.c_str(), GENERIC_WRITE, FILE_SHARE_READ, nullptr, CREATE_ALWAYS, 0, nullptr));
-    auto                  bytes = Utf8(text);
-    return h && WriteAll(h, bytes.data(), (DWORD)bytes.size());
-}
 inline bool ReplaceFileAtomically(const std::wstring& from, const std::wstring& to) {
     return MoveFileExW(from.c_str(), to.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH);
 }

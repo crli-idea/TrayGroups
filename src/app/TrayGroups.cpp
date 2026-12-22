@@ -100,9 +100,6 @@ struct RemoteTrayData {
     HWND     Owner() const { return TrayOwner(owner); }
 };
 static_assert(sizeof(RemoteTrayData) == 32, "Unexpected Explorer tray layout");
-static void FreeItems(std::vector<TrayItem>& list) {
-    list.clear();
-}
 static bool RecoveryMatches(const Hidden& record, const TrayItem& item);
 static void ResolveTrayGuids(std::vector<TrayItem>& list);
 #include "../tray/TrayEnumeration.h"
@@ -311,7 +308,7 @@ static void ShutdownApp(HWND h) {
     WTSUnRegisterSessionNotification(h);
     RestoreHidden();
     DeleteNotifications();
-    FreeItems(app.icons);
+    app.icons.clear();
     PostQuitMessage(0);
 }
 static LRESULT CALLBACK MainProc(HWND h, UINT msg, WPARAM w, LPARAM l) {
@@ -424,7 +421,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, LPWSTR cmd, int) {
     if (existing || args == L"--stop" || args == L"--reload") {
         UINT msg = args == L"--stop" ? StopApp : args == L"--reload" ? RefreshApp : restore ? RestoreAllApp : WM_COMMAND;
         if (existing && args != L"--background")
-            PostMessageW(existing, msg, msg == WM_COMMAND ? SettingsCommand : 0, 0);
+            PostMessageW(existing, msg, msg == WM_COMMAND ? WPARAM(SettingsCommand) : 0, 0);
         return 0;
     }
     InstanceLock instanceLock(restore ? 10000 : 3000);

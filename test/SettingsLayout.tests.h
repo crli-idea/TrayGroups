@@ -30,7 +30,7 @@ static bool CheckLayoutSample(std::wstring& report) {
     for (size_t i = 0; i < app.panel.icons.size(); ++i)
         ok &= app.panel.icons[i].id == i + 1;
     ClosePopup();
-    FreeItems(app.icons);
+    app.icons.clear();
     report += ok ? L"PASS: sample list shows 24 icons, T contains exactly the 14 grouped icons\n"
                  : L"FAIL: settings summary or T panel disagrees with sample membership\n";
     return ok;
@@ -42,7 +42,7 @@ static bool SettingsLayoutRegression(std::wstring& report) {
         report += (value ? L"PASS: " : L"FAIL: ") + label + L"\n";
         passed &= value;
     };
-    check(TabCtrl_GetRowCount(app.sheet.tabs) == 1, L"all six settings tabs fit on a single row");
+    check(TabCtrl_GetRowCount(PropSheet_GetTabControl(app.sheet.window)) == 1, L"all six settings tabs fit on a single row");
     int visibleRows = ListView_GetCountPerPage(app.sheet.list);
     report += L"SettingsVisibleRows=" + Number(visibleRows) + L"\n";
     check(visibleRows >= 11, L"compact settings list shows at least 11 complete rows");

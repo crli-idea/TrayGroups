@@ -15,7 +15,7 @@ inline bool MatchesVersion(const std::wstring& file, const Version& expected) {
         count < sizeof(*version))
         return false;
     return version->dwSignature == VS_FFI_SIGNATURE && version->dwFileType == VFT_APP &&
-           version->dwFileVersionMS == MAKELONG(expected[1], expected[0]) && version->dwFileVersionLS == MAKELONG(0, expected[2]);
+           version->dwFileVersionMS == DWORD(MAKELONG(expected[1], expected[0])) && version->dwFileVersionLS == DWORD(MAKELONG(0, expected[2]));
 }
 inline bool Launch(const std::wstring& file) {
     auto process = TraySupport::LaunchProcess(file, L"--background", file.substr(0, file.find_last_of(L'\\')));

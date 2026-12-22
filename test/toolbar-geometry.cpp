@@ -1,5 +1,7 @@
 #define NATIVE_TEST_BUILD
 #include "../src/app/TrayGroups.cpp"
+
+#include "TestFiles.h"
 int WINAPI wWinMain(HINSTANCE,HINSTANCE,LPWSTR,int){
  auto current=ReadTray();std::wstring out;
  for(const auto& item:current){
@@ -10,5 +12,5 @@ int WINAPI wWinMain(HINSTANCE,HINSTANCE,LPWSTR,int){
   if(memory)VirtualFreeEx(process,memory,0,MEM_RELEASE);CloseHandle(process);
   out+=item.process+L"\t"+FriendlyIconName(item)+L"\t"+ClassOf(GetParent(item.toolbar))+L"\thidden="+Number((item.state&TBSTATE_HIDDEN)!=0)+L"\tindex="+Number(index)+L"\tcommand="+Number(item.command)+L"\ttoolbar="+Number(toolbarRect.left)+L","+Number(toolbarRect.top)+L"\tbutton="+Number(button.left)+L","+Number(button.top)+L","+Number(button.right)+L","+Number(button.bottom)+L"\n";
  }
- FreeItems(current);std::wstring path=ExePath();path.resize(path.find_last_of(L'\\'));WriteText(path+L"\\toolbar-geometry.tsv",out);return 0;
+ current.clear();std::wstring path=ExePath();path.resize(path.find_last_of(L'\\'));WriteText(path+L"\\toolbar-geometry.tsv",out);return 0;
 }

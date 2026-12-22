@@ -117,7 +117,7 @@ class IconPainter {
     }
 
   public:
-    IconPainter(int cell, int size) : cell(cell), size(size), bitmap(NativeHandles::Dib(dc, cell, cell, 32, &pixels)) {}
+    IconPainter(int cellSize, int iconSize) : cell(cellSize), size(iconSize), bitmap(NativeHandles::Dib(dc, cell, cell, 32, &pixels)) {}
     int Add(HIMAGELIST images, HICON icon, COLORREF background = White) {
         if (!images || !icon)
             return -1;

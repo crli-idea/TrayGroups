@@ -65,7 +65,7 @@ class Selection {
     HGDIOBJ previous;
 
   public:
-    Selection(HDC dc, HGDIOBJ object) : dc(dc), previous(SelectObject(dc, object)) {}
+    Selection(HDC target, HGDIOBJ object) : dc(target), previous(SelectObject(target, object)) {}
     ~Selection() {
         if (previous && previous != HGDI_ERROR)
             SelectObject(dc, previous);
@@ -79,8 +79,8 @@ class RemoteBuffer {
     void*  value;
 
   public:
-    RemoteBuffer(HANDLE process, SIZE_T bytes)
-        : process(process), value(VirtualAllocEx(process, nullptr, bytes, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE)) {}
+    RemoteBuffer(HANDLE target, SIZE_T bytes)
+        : process(target), value(VirtualAllocEx(target, nullptr, bytes, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE)) {}
     ~RemoteBuffer() {
         if (value)
             VirtualFreeEx(process, value, 0, MEM_RELEASE);

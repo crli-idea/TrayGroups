@@ -7,6 +7,8 @@
 #include <map>
 #include <tuple>
 
+#include "../TestFiles.h"
+
 namespace {
 using namespace GuidResearch;
 using TraySupport::Number;
@@ -127,11 +129,13 @@ bool HasRect(const GUID &guid) {
 Snapshot SnapshotReport(const wchar_t *name) {
     report += std::wstring(L"BEGIN ") + name + L"\n";
     SaveProgress();
+    auto started = GetTickCount64();
     Snapshot snapshot = ReadSnapshot();
+    auto elapsedMs = GetTickCount64() - started;
     report += std::wstring(name) + L": create=" + Hex(snapshot.created) + L" register=" +
               Hex(snapshot.registered) + L" unregister=" + Hex(snapshot.unregistered) +
               L" records=" + Number(snapshot.records.size()) + L" ms=" +
-              Number(snapshot.elapsedMs) + L"\n";
+              Number(elapsedMs) + L"\n";
     return snapshot;
 }
 using RuntimeKey = std::tuple<ULONG_PTR, UINT, DWORD, unsigned long long, std::wstring>;

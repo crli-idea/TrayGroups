@@ -36,10 +36,9 @@ struct TrayItem {
     std::wstring        matchStatus;
     std::wstring        panelHint; // 同一运行期内的显示候选，不能作为匹配或恢复地址。
 };
+// 恢复身份以 runtime 为准。工具栏命令会变化，恢复前必须从当前快照重新获取。
 struct Hidden {
-    HWND            toolbar = nullptr, owner = nullptr;
-    UINT            id      = 0;
-    int             command = 0;
+    HWND            toolbar = nullptr;
     RuntimeIdentity runtime;
     bool            originalHidden = false;
     std::wstring    path, ownerClass;

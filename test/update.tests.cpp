@@ -6,6 +6,8 @@
 #include "../src/app/AppVersion.h"
 #include <cstdio>
 
+#include "TestFiles.h"
+
 using namespace Update;
 using namespace TraySupport;
 static bool passed = true, allowExit = false, failStart = false;

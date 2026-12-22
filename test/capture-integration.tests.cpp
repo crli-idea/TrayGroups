@@ -1,6 +1,8 @@
 #define NATIVE_TEST_BUILD
 #include "../src/app/TrayGroups.cpp"
 
+#include "TestFiles.h"
+
 static bool                  outcome = true;
 static std::atomic<unsigned> captures{0};
 static std::atomic<int>      workerPriority{THREAD_PRIORITY_ERROR_RETURN};
@@ -68,7 +70,7 @@ template <class Check> static void CheckTrayScanning(Check check, std::wstring& 
         snapshot.created = snapshot.registered = snapshot.unregistered = S_OK;
         TrayPanel::Probe probe{false, [](HWND, UINT, const GUID& g) -> HRESULT { return IsEqualGUID(g, GUID_NULL) ? S_FALSE : E_FAIL; },
                                CommandMatches};
-        Hidden           record{item.toolbar, item.owner, item.id, item.command, item.runtime};
+        Hidden           record{item.toolbar, item.runtime};
         record.path       = item.path;
         record.ownerClass = item.ownerClass;
         record.callback   = item.callback;
@@ -124,15 +126,15 @@ template <class Check> static void CheckTrayScanning(Check check, std::wstring& 
         check(selected.size() == 1 && SameRuntime(light[7], selected.front()) && selected.front().tip.empty(),
               L"click scan reads just the selected runtime and skips labels");
     }
-    FreeItems(light);
-    FreeItems(full);
+    light.clear();
+    full.clear();
     LARGE_INTEGER frequency, start, end;
     QueryPerformanceFrequency(&frequency);
     auto measure = [&](bool images) {
         QueryPerformanceCounter(&start);
         for (int n = 0; n < 20; n++) {
             auto list = scan(images);
-            FreeItems(list);
+            list.clear();
         }
         QueryPerformanceCounter(&end);
         return (end.QuadPart - start.QuadPart) * 1000.0 / frequency.QuadPart;
@@ -151,9 +153,7 @@ template <class Check> static void CheckRecoveryJournal(Check check) {
     app.recovery.path     = app.root + L"\\durable-recovery.ini";
     app.recovery.records.clear();
     Hidden record;
-    record.owner         = app.window;
-    record.id            = 62100;
-    record.runtime       = {GetCurrentProcessId(), ProcessStart(GetCurrentProcess()), app.window, record.id};
+    record.runtime       = {GetCurrentProcessId(), ProcessStart(GetCurrentProcess()), app.window, 62100};
     record.usesGuid      = SUCCEEDED(CoCreateGuid(&record.guid));
     app.recovery.records = {record};
     bool wrote           = WriteRecovery();
@@ -187,7 +187,7 @@ template <class Check> static void CheckRecoveryJournal(Check check) {
     check(!app.recovery.healthy && ReadText(app.recovery.path) == corrupt, L"invalid ownership journals are preserved rather than overwritten");
     DeleteFileW(app.recovery.path.c_str());
     app.recovery.healthy = true;
-    std::wstring old     = Number((ULONG_PTR)app.window) + L"\t" + Number(record.id) + L"\t" + Number(record.runtime.pid) + L"\t" +
+    std::wstring old     = Number((ULONG_PTR)app.window) + L"\t" + Number(record.runtime.id) + L"\t" + Number(record.runtime.pid) + L"\t" +
                            Number(record.runtime.started) + L"\n";
     WriteText(app.recovery.path, old);
     parsed.clear();

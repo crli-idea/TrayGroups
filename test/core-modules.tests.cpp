@@ -5,6 +5,8 @@
 #include "../src/tray/TrayIdentity.h"
 #include <iostream>
 
+#include "TestFiles.h"
+
 static bool passed = true;
 static void Check(bool value, const char* message) {
     std::cout << (value ? "PASS " : "FAIL ") << message << '\n';

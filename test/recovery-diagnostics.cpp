@@ -1,6 +1,8 @@
 #define NATIVE_TEST_BUILD
 #include "../src/app/TrayGroups.cpp"
 
+#include "TestFiles.h"
+
 // Read-only snapshot. Does not change icon state or send application callbacks.
 int WINAPI wWinMain(HINSTANCE,HINSTANCE,LPWSTR,int){
     auto icons=ReadTrayLocations();unsigned hiddenCount=0;std::wstring report;
@@ -15,6 +17,6 @@ int WINAPI wWinMain(HINSTANCE,HINSTANCE,LPWSTR,int){
             L"\thidden="+Number(hidden)+L"\tguid="+(item.usesGuid?GuidKey(item.guid):L"none")+L"\n";
     }
     report+=L"entries="+Number(icons.size())+L" hidden="+Number(hiddenCount)+L"\n";
-    FreeItems(icons);std::wstring output=ExePath();output.resize(output.find_last_of(L'\\'));
+    icons.clear();std::wstring output=ExePath();output.resize(output.find_last_of(L'\\'));
     return WriteText(output+L"\\recovery-diagnostics.txt",report)?0:1;
 }

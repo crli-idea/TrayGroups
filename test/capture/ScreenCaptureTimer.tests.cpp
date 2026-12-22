@@ -1,5 +1,7 @@
 #define NATIVE_TEST_BUILD
 #include "../../src/capture/ScreenCaptureTimer.cpp"
+
+#include "../TestFiles.h"
 using namespace CaptureTimer;
 using TraySupport::WriteText;
 static std::wstring configPath;

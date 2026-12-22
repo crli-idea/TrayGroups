@@ -26,7 +26,7 @@ static bool VerifyWindowAddress(const TrayItem& item, const TrayGuid::Snapshot& 
         if (record.owner == item.owner && record.id == item.id)
             return false; // 有记录但核验失败，不能退回普通地址。
     for (const auto& record : journal) {
-        if (record.owner != item.owner || record.id != item.id)
+        if (record.runtime.owner != item.owner || record.runtime.id != item.id)
             continue;
         if (record.originalHidden || record.usesGuid || !record.callback || record.path.empty() || record.ownerClass.empty() ||
             !RecoveryMatches(record, item))

@@ -200,12 +200,12 @@ void EditCases() {
     Check(draft.Assign(Scope::Path, L"新分组", {0, 1}, missing, {}) == EditResult::MissingPath && !draft.RulesDiffer(running),
           "missing paths reject the batch before removing narrower rules");
     draft.Assign(Scope::Path, L"路径", {0}, shown, {});
-    Check(draft.config.assignments.empty() && draft.bindings.ruleBindings.empty() && draft.GroupFor(shown[0]) == L"路径",
+    Check(draft.config.assignments.empty() && draft.bindings.ruleBindings.empty() && draft.FindGroup(shown[0]).group == L"路径",
           "path scope replaces narrower rules and their bindings");
     draft.Assign(Scope::Program, L"程序", {0}, shown, {});
-    Check(draft.config.pathAssignments.empty() && draft.GroupFor(shown[0]) == L"程序", "program scope replaces prior path rules");
+    Check(draft.config.pathAssignments.empty() && draft.FindGroup(shown[0]).group == L"程序", "program scope replaces prior path rules");
     draft.Assign(Scope::Icon, L"", {0}, shown, shown);
-    Check(draft.config.assignments.count(key) && draft.GroupFor(shown[0]).empty(), "explicit ungroup overrides a program assignment");
+    Check(draft.config.assignments.count(key) && draft.FindGroup(shown[0]).group.empty(), "explicit ungroup overrides a program assignment");
     changes = session.Prepare(running, true);
     Check(changes.refreshTray && changes.saveConfig, "group edits require both saving and refreshing");
     draft                               = running;

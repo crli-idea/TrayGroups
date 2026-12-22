@@ -55,17 +55,11 @@ class Callback final : public NotifyCallback {
             delete this;
         return left;
     }
-    HRESULT STDMETHODCALLTYPE Notify(ULONG event, const NotifyItem* item) override {
+    HRESULT STDMETHODCALLTYPE Notify(ULONG, const NotifyItem* item) override {
         if (!item)
             return E_POINTER;
         // 指针仅在回调期间有效，复制数据；HICON 借用且不释放。
-        Record record{event,
-                      item->executable ? item->executable : L"",
-                      item->tip ? item->tip : L"",
-                      TrayOwner((ULONG_PTR)item->owner),
-                      item->id,
-                      item->guid,
-                      item->preference};
+        Record record{item->executable ? item->executable : L"", TrayOwner((ULONG_PTR)item->owner), item->id, item->guid, item->preference};
         if (record.owner && IsWindow(record.owner)) {
             GetWindowThreadProcessId(record.owner, &record.pid);
             record.processStarted = ProcessStarted(record.pid);
@@ -86,20 +80,19 @@ Snapshot ReadSnapshot() {
         snapshot.created = initialized;
         return snapshot;
     }
-    ULONGLONG   started = GetTickCount64();
     TrayNotify* service = nullptr;
     snapshot.created    = CoCreateInstance(TrayNotifyClass, nullptr, CLSCTX_LOCAL_SERVER, TrayNotify8Id, (void**)&service);
     if (SUCCEEDED(snapshot.created)) {
+        ULONG     cookie    = 0;
         Callback* callback  = new Callback;
-        snapshot.registered = service->RegisterCallback(callback, &snapshot.cookie);
+        snapshot.registered = service->RegisterCallback(callback, &cookie);
         if (SUCCEEDED(snapshot.registered)) {
-            snapshot.unregistered = service->UnregisterCallback(snapshot.cookie);
+            snapshot.unregistered = service->UnregisterCallback(cookie);
         }
         snapshot.records = std::move(callback->records);
         callback->Release();
         service->Release();
     }
-    snapshot.elapsedMs = GetTickCount64() - started;
     CoUninitialize();
     return snapshot;
 }

@@ -35,10 +35,10 @@ struct Grouping {
     void                 ResolveGroups(std::vector<TrayItem>& icons);
     void                 Preview(std::vector<TrayItem>& icons) const { Grouping(*this).ResolveGroups(icons); }
     MatchResult          FindGroup(const TrayItem& item, const std::map<std::wstring, unsigned>* counts = nullptr) const;
-    std::wstring         GroupFor(const TrayItem& item) const { return FindGroup(item).group; }
-    EditResult           Assign(Scope scope, const std::wstring& group, const std::vector<int>& selected, const std::vector<TrayItem>& shown,
-                                const std::vector<TrayItem>& live);
-    void                 ForgetRule(const std::wstring& key) {
+
+    EditResult Assign(Scope scope, const std::wstring& group, const std::vector<int>& selected, const std::vector<TrayItem>& shown,
+                      const std::vector<TrayItem>& live);
+    void       ForgetRule(const std::wstring& key) {
         config.assignments.erase(key);
         bindings.Forget(key);
     }

@@ -65,7 +65,7 @@ static void FillSettings(std::vector<TrayItem> scan = ScanIcons(true)) {
     app.sheet.filling = true;
     SendMessageW(app.sheet.list, WM_SETREDRAW, FALSE, 0);
     ListView_DeleteAllItems(app.sheet.list);
-    FreeItems(app.sheet.icons);
+    app.sheet.icons.clear();
     app.sheet.draft.ResolveGroups(scan);
     TrayPanel::ResolveHints(scan, app.sheet.draft.config, app.icons, ExplorerProbe());
     for (size_t index : TrayPanel::DisplayOrder(TrayPanel::Build(scan, app.sheet.draft.config)))
@@ -434,7 +434,6 @@ static void ShowSettings(int page) {
         return;
     }
     app.sheet.window = (HWND)created;
-    app.sheet.tabs   = PropSheet_GetTabControl(app.sheet.window);
     auto group = app.sheet.pages[0], advanced = app.sheet.pages[3];
     app.sheet.list  = GetDlgItem(group, IDC_ICON_LIST);
     app.sheet.group = GetDlgItem(group, IDC_GROUP);

@@ -134,11 +134,11 @@ static bool TrayMenuRegression(std::wstring &report, const TrayItem &fixture, bo
     auto previousRequests = Update::testRequests;
     check(choose(CheckUpdateCommand) && Update::testRequests == previousRequests + 1,
           L"tray update command starts one manual check");
-    check(choose(SettingsCommand) && app.sheet.window && TabCtrl_GetCurSel(app.sheet.tabs) == 0,
+    check(choose(SettingsCommand) && app.sheet.window && TabCtrl_GetCurSel(PropSheet_GetTabControl(app.sheet.window)) == 0,
           L"tray Settings opens the grouping page");
-    check(choose(CaptureTimer::SettingsCommand) && TabCtrl_GetCurSel(app.sheet.tabs) == 2,
+    check(choose(CaptureTimer::SettingsCommand) && TabCtrl_GetCurSel(PropSheet_GetTabControl(app.sheet.window)) == 2,
           L"tray Capture Settings selects the screenshot page");
-    check(choose(WallpaperCommand) && TabCtrl_GetCurSel(app.sheet.tabs) == 4,
+    check(choose(WallpaperCommand) && TabCtrl_GetCurSel(PropSheet_GetTabControl(app.sheet.window)) == 4,
           L"tray Wallpaper opens the wallpaper page");
     check(choose(ResourcesCommand) && app.resources.window && IsWindowVisible(app.resources.window),
           L"tray Resources shows the process information window");
@@ -456,7 +456,7 @@ static bool SettingsButtonsRegression(std::wstring &report) {
     ShowGroups();
     SendMessageW(GetDlgItem(app.panel.window, CaptureTimer::SettingsCommand), BM_CLICK, 0, 0);
     check(PumpButtonMessages([] { return app.sheet.window != nullptr; }) && !app.panel.window &&
-              TabCtrl_GetCurSel(app.sheet.tabs) == 2,
+              TabCtrl_GetCurSel(PropSheet_GetTabControl(app.sheet.window)) == 2,
           L"T panel Screenshot Settings button opens the unified capture property page");
     if (app.sheet.window)
         SendMessageW(app.sheet.window, WM_SYSCOMMAND, SC_CLOSE, 0);
@@ -492,6 +492,6 @@ static bool SettingsButtonsRegression(std::wstring &report) {
     app.rules.config = previous;
     app.rules.bindings = previousMatch;
     app.rules.config.Save(app.ini);
-    FreeItems(app.icons);
+    app.icons.clear();
     return ok;
 }

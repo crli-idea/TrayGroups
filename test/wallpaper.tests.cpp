@@ -7,6 +7,8 @@
 #include "../src/common/TraySupport.h"
 #include <algorithm>
 
+#include "TestFiles.h"
+
 static bool pass = true;
 static void Check(bool condition, const char *name) {
     printf("%s %s\n", condition ? "PASS" : "FAIL", name);

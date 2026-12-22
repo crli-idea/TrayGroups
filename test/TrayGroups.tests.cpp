@@ -4,6 +4,8 @@
 #include "TrayVisibility.tests.h"
 #include "guid-research/TrayNotifySnapshot.h"
 
+#include "TestFiles.h"
+
 static const UINT ActCallback = WM_APP + 2;
 // Isolated regression harness: two icons owned by this process, no clicks on user apps.
 static std::vector<std::pair<WPARAM, LPARAM>> testEvents;
@@ -125,7 +127,7 @@ static int SelfTest() {
             auto match = std::find_if(after.begin(), after.end(), [&](const TrayItem& t) { return t.owner == h && t.id == i.id; });
             if (match == after.end() || !(match->state & TBSTATE_HIDDEN))
                 pass = false;
-            FreeItems(after);
+            after.clear();
             if (!NativeVisibility(i, false)) {
                 pass = false;
                 failures += L"Native restore failed: " + Number(i.id) + L"\n";
@@ -134,7 +136,7 @@ static int SelfTest() {
             match = std::find_if(after.begin(), after.end(), [&](const TrayItem& t) { return t.owner == h && t.id == i.id; });
             if (match == after.end() || (match->state & TBSTATE_HIDDEN))
                 pass = false;
-            FreeItems(after);
+            after.clear();
             checks++;
         }
     if (!addedA || !addedB || found != 2) {
@@ -144,7 +146,7 @@ static int SelfTest() {
             if (i.runtime.pid == GetCurrentProcessId())
                 failures += L"actual owner=" + Number((ULONG_PTR)i.owner) + L" id=" + Number(i.id) + L"\n";
     }
-    FreeItems(own);
+    own.clear();
     own = ReadTray();
     // Exercise popup handlers directly against isolated icons, including deferred
     // single-click and WM_CONTEXTMENU for v4. The test popup stays invisible.
@@ -220,7 +222,7 @@ static int SelfTest() {
     for (auto& i : verify)
         if (i.owner == h && (i.id == 401 || i.id == 402) && !(i.state & TBSTATE_HIDDEN))
             pass = false;
-    FreeItems(verify);
+    verify.clear();
     checks++;
     RestoreHidden();
     if (!app.recovery.records.empty() || GetFileAttributesW(app.recovery.path.c_str()) != INVALID_FILE_ATTRIBUTES)
@@ -229,7 +231,7 @@ static int SelfTest() {
     for (auto& i : verify)
         if (i.owner == h && (i.id == 401 || i.id == 402) && (i.state & TBSTATE_HIDDEN))
             pass = false;
-    FreeItems(verify);
+    verify.clear();
     checks++;
 
     // Simulate loss of in-memory state and restore solely from the recovery journal.
@@ -253,14 +255,14 @@ static int SelfTest() {
         failures += L"Journal-only recovery failed\n";
     }
     checks++;
-    FreeItems(recovered);
+    recovered.clear();
 
     // A living owner with an unenumerated icon must keep its recovery journal.
     if (!app.icons.empty()) {
         auto unresolved       = app.icons[0];
         unresolved.id         = 62401;
         unresolved.runtime.id = 62401;
-        app.recovery.records.push_back({unresolved.toolbar, h, unresolved.id, unresolved.command, unresolved.runtime});
+        app.recovery.records.push_back({unresolved.toolbar, unresolved.runtime});
         WriteRecovery();
         MainProc(h, StopApp, 0, 0);
         if (app.recovery.records.empty() || !IsWindow(h) || GetFileAttributesW(app.recovery.path.c_str()) == INVALID_FILE_ATTRIBUTES) {
@@ -299,7 +301,7 @@ static int SelfTest() {
         for (const auto& item : collision)
             if ((item.owner == h || item.owner == duplicate) && item.id == duplicateIcon.uID && item.pending)
                 pendingCount++;
-        FreeItems(app.icons);
+        app.icons.clear();
         app.icons = std::move(collision);
         RestoreUnassigned();
         auto after    = ReadTray();
@@ -321,7 +323,7 @@ static int SelfTest() {
             }
         }
         checks++;
-        FreeItems(after);
+        after.clear();
         Shell_NotifyIconW(NIM_DELETE, &duplicateIcon);
         DestroyWindow(duplicate);
     } else
@@ -333,8 +335,8 @@ static int SelfTest() {
     app.rules.bindings.ruleBindings.clear();
     app.rules.config.foldIcons = originalFold;
     app.recovery.path          = originalRecovery;
-    FreeItems(app.icons);
-    FreeItems(own);
+    app.icons.clear();
+    own.clear();
     Shell_NotifyIconW(NIM_DELETE, &a);
     Shell_NotifyIconW(NIM_DELETE, &b);
     testingOwnIcons = false;
@@ -357,7 +359,7 @@ static int SelfTest() {
         pass = false;
     app.rules.config.assignments.clear();
     LoadSettings();
-    if (app.rules.config.assignments.size() != 2 || app.rules.GroupFor(network) != L"网络" || app.rules.config.foldIcons)
+    if (app.rules.config.assignments.size() != 2 || app.rules.FindGroup(network).group != L"网络" || app.rules.config.foldIcons)
         pass = false;
     DeleteFileW(app.ini.c_str());
     app.rules.config.assignments = original;
@@ -384,8 +386,8 @@ static int SelfTest() {
     if (!systemStates || !compared)
         pass = false;
     checks++;
-    FreeItems(systemBefore);
-    FreeItems(systemAfter);
+    systemBefore.clear();
+    systemAfter.clear();
     WriteText(app.root + L"\\self-test.txt",
               (pass ? L"PASS" : L"FAIL") + std::wstring(L": ") + Number(checks) +
                   L" checks: legacy/v4 left, double, right callbacks; actual Explorer test-icon enumeration and hide/restore; Unicode settings "
@@ -432,8 +434,8 @@ static bool IdentityRegression(std::wstring& report) {
     c.path                                                               = L"D:\\Other\\explorer.exe";
     app.rules.config.assignments[IconKey(a, app.rules.config.iconMatch)] = L"连接";
     app.rules.config.assignments[IconKey(b, app.rules.config.iconMatch)] = L"音量";
-    check(IconKey(a, app.rules.config.iconMatch) != IconKey(b, app.rules.config.iconMatch) && app.rules.GroupFor(a) == L"连接" &&
-              app.rules.GroupFor(b) == L"音量" && app.rules.GroupFor(c).empty(),
+    check(IconKey(a, app.rules.config.iconMatch) != IconKey(b, app.rules.config.iconMatch) && app.rules.FindGroup(a).group == L"连接" &&
+              app.rules.FindGroup(b).group == L"音量" && app.rules.FindGroup(c).group.empty(),
           L"same executable and same icon ID distinguished by owner class; different full paths stay separate");
     wchar_t systemDir[MAX_PATH] = {};
     GetSystemDirectoryW(systemDir, MAX_PATH);
@@ -462,7 +464,7 @@ static bool IdentityRegression(std::wstring& report) {
     auto changing     = b;
     changing.tip      = L"耳机: 87%";
     changing.owner    = (HWND)0x1234;
-    check(app.rules.GroupFor(changing) == L"音量", L"dynamic tooltip and window handle do not affect default identity");
+    check(app.rules.FindGroup(changing).group == L"音量", L"dynamic tooltip and window handle do not affect default identity");
     a.ownerClass = L"ATL:0000ABCD";
     b            = a;
     b.ownerClass = L"ATL:0000DEF0";
@@ -471,7 +473,7 @@ static bool IdentityRegression(std::wstring& report) {
     b                                                                    = a;
     app.rules.config.programAssignments[L"explorer.exe"]                 = L"整程序";
     app.rules.config.assignments[IconKey(a, app.rules.config.iconMatch)] = L"";
-    check(app.rules.GroupFor(a).empty(), L"explicit ungrouped icon overrides broad executable rule");
+    check(app.rules.FindGroup(a).group.empty(), L"explicit ungrouped icon overrides broad executable rule");
     std::vector<TrayItem> ambiguous = {a, b};
     app.rules.ResolveGroups(ambiguous);
     check(ambiguous[0].group.empty() && ambiguous[1].group.empty() && ambiguous[0].pending && ambiguous[1].pending,
@@ -484,12 +486,13 @@ static bool IdentityRegression(std::wstring& report) {
     app.rules.config.assignments.clear();
     app.rules.config.programAssignments.clear();
     app.rules.config.pathAssignments[Lower(c.path)] = L"独立路径";
-    check(app.rules.GroupFor(c) == L"独立路径" && app.rules.GroupFor(a).empty(), L"full-path grouping does not affect same filename elsewhere");
+    check(app.rules.FindGroup(c).group == L"独立路径" && app.rules.FindGroup(a).group.empty(),
+          L"full-path grouping does not affect same filename elsewhere");
     app.rules.config.iconMatch                                           = L"path-id";
     app.rules.config.assignments[IconKey(c, app.rules.config.iconMatch)] = L"按ID";
     app.rules.config.iconMatch                                           = L"path-class-tip";
     app.rules.config.assignments[IconKey(a, app.rules.config.iconMatch)] = L"按提示";
-    check(app.rules.GroupFor(c) == L"独立路径" && app.rules.GroupFor(a) == L"按提示", L"only the selected naming mode applies");
+    check(app.rules.FindGroup(c).group == L"独立路径" && app.rules.FindGroup(a).group == L"按提示", L"only the selected naming mode applies");
     a.path                                = L"C:\\test=folder\\explorer.exe";
     a.tip                                 = L"Name=first|second\nnext";
     auto escaped                          = IconKey(a, app.rules.config.iconMatch);
@@ -505,7 +508,7 @@ static bool IdentityRegression(std::wstring& report) {
     app.rules.config.assignments.clear();
     app.rules.config.pathAssignments.clear();
     LoadSettings();
-    check(saved && app.rules.config.assignments.count(escaped) && app.rules.GroupFor(c).empty() &&
+    check(saved && app.rules.config.assignments.count(escaped) && app.rules.FindGroup(c).group.empty() &&
               ReadText(app.ini).find(L"连接=9\n音量=24") != std::wstring::npos && app.rules.config.haveSettingsPosition &&
               app.rules.config.settingsX == -500 && app.rules.config.settingsY == 80 && app.rules.config.iconMatch == L"path-class-tip",
           L"INI round-trip: identities, explicit exclusions, paths, per-group sizes and negative window coordinates");
@@ -837,8 +840,8 @@ static bool HiddenPopupRegression(std::wstring& report) {
     Shell_NotifyIconW(NIM_DELETE, &icon);
     Shell_NotifyIconW(NIM_DELETE, &untouched);
     testingOwnIcons = false;
-    FreeItems(app.icons);
-    FreeItems(app.sheet.icons);
+    app.icons.clear();
+    app.sheet.icons.clear();
     app.rules.config.assignments.clear();
     app.rules.config.programAssignments.clear();
     app.rules.config.pathAssignments.clear();
@@ -869,7 +872,7 @@ static bool GuidRegression(std::wstring& report) {
             check(!GuidResearch::FindLiveGuid(snapshot, item.owner, item.id, item.path + L".wrong", resolved),
                   L"wrong executable path cannot claim a live GUID");
         }
-    FreeItems(actual);
+    actual.clear();
     bool oldFold               = app.rules.config.foldIcons;
     app.rules.config.foldIcons = true;
     testingOwnIcons            = true;
@@ -895,7 +898,7 @@ static bool GuidRegression(std::wstring& report) {
     DWORD addError = added ? ERROR_SUCCESS : GetLastError();
     icon.uVersion  = 4;
     Shell_NotifyIconW(NIM_SETVERSION, &icon);
-    FreeItems(app.icons);
+    app.icons.clear();
     app.icons = ReadTray();
     TrayItem identity;
     bool     found = false;
@@ -928,7 +931,7 @@ static bool GuidRegression(std::wstring& report) {
               L"missing GUID falls back to existing path class and numeric ID instead of inventing one");
         app.rules.config.assignments[IconKey(identity, L"path-class-id")] = L"GUID group";
         app.rules.ResolveGroups(app.icons);
-        check(app.rules.GroupFor(identity).empty(), L"old class-id rules are not aliases for the default GUID key");
+        check(app.rules.FindGroup(identity).group.empty(), L"old class-id rules are not aliases for the default GUID key");
         app.rules.config.assignments.clear();
         app.rules.config.iconMatch        = L"path-guid";
         app.rules.config.assignments[key] = L"GUID group";
@@ -937,7 +940,7 @@ static bool GuidRegression(std::wstring& report) {
         bool saved                        = SaveSettings();
         app.rules.config.assignments.clear();
         LoadSettings();
-        check(saved && app.rules.config.iconMatch == L"path-guid" && app.rules.GroupFor(identity) == L"GUID group",
+        check(saved && app.rules.config.iconMatch == L"path-guid" && app.rules.FindGroup(identity).group == L"GUID group",
               L"path plus GUID matching mode and assignment persist through INI save and load");
         app.ini = oldConfig;
         app.rules.ResolveGroups(app.icons);
@@ -968,7 +971,7 @@ static bool GuidRegression(std::wstring& report) {
     }
     RestoreHidden();
     Shell_NotifyIconW(NIM_DELETE, &icon);
-    FreeItems(app.icons);
+    app.icons.clear();
     testingOwnIcons            = false;
     app.rules.config.foldIcons = oldFold;
     app.recovery.path          = previousRecovery;
@@ -1077,8 +1080,8 @@ static int UiSelfTest(bool layoutOnly) {
         WriteText(app.root + L"\\ui-self-test.txt", report);
         return 1;
     }
-    check(TabCtrl_GetItemCount(app.sheet.tabs) == SettingsPageCount && IsWindowVisible(app.sheet.pages[0]) && !IsWindowVisible(app.sheet.pages[1]) &&
-              !IsWindowVisible(app.sheet.pages[2]),
+    check(TabCtrl_GetItemCount(PropSheet_GetTabControl(app.sheet.window)) == SettingsPageCount && IsWindowVisible(app.sheet.pages[0]) &&
+              !IsWindowVisible(app.sheet.pages[1]) && !IsWindowVisible(app.sheet.pages[2]),
           L"six system property pages with only the current page visible");
     check(SendMessageW(app.sheet.window, WM_GETICON, ICON_SMALL, 0) != 0, L"settings window has the T application icon");
     check((GetWindowLongPtrW(GetDlgItem(app.sheet.window, IDC_APPLY), GWL_STYLE) & BS_TYPEMASK) != BS_OWNERDRAW,
@@ -1109,7 +1112,7 @@ static int UiSelfTest(bool layoutOnly) {
     check(explorerCount < 2 || explorerUnique, L"actual Explorer-hosted icons have distinct persisted identities");
 
     // Use synthetic explorer rows for deterministic UI edits. Never click a user app.
-    FreeItems(app.sheet.icons);
+    app.sheet.icons.clear();
     ListView_DeleteAllItems(app.sheet.list);
     TrayItem a;
     a.process       = L"explorer.exe";
@@ -1158,8 +1161,8 @@ static int UiSelfTest(bool layoutOnly) {
     SelectSettingsPage(2);
     SelectSettingsPage(0);
     check(ControlText(app.sheet.group) == L"测试分组" && app.sheet.editing, L"switching tabs preserves unsaved Chinese group input");
-    check(ApplyGroupEdit() && app.sheet.draft.GroupFor(a) == L"测试分组" && app.sheet.draft.GroupFor(b).empty() &&
-              app.sheet.draft.GroupFor(d).empty() && app.sheet.draft.config.programAssignments.empty(),
+    check(ApplyGroupEdit() && app.sheet.draft.FindGroup(a).group == L"测试分组" && app.sheet.draft.FindGroup(b).group.empty() &&
+              app.sheet.draft.FindGroup(d).group.empty() && app.sheet.draft.config.programAssignments.empty(),
           L"default edit changes only selected explorer icon");
     SetDlgItemInt(app.sheet.pages[1], IDC_PANEL_WIDTH, 480, FALSE);
     SetDlgItemInt(app.sheet.pages[1], IDC_PANEL_ICON_SIZE, 32, FALSE);
@@ -1178,7 +1181,7 @@ static int UiSelfTest(bool layoutOnly) {
     SendMessageW(app.sheet.window, WM_CLOSE, 0, 0);
     LoadSettings();
     check(app.rules.config.panel.width != 540, L"cancel discards unapplied panel appearance edits");
-    check(app.rules.GroupFor(a).empty() && ReadText(app.ini).find(L"不保存的分组") == std::wstring::npos,
+    check(app.rules.FindGroup(a).group.empty() && ReadText(app.ini).find(L"不保存的分组") == std::wstring::npos,
           L"closing remembers position without saving unapplied group edits");
     ShowSettings();
     RECT actual;
@@ -1188,7 +1191,7 @@ static int UiSelfTest(bool layoutOnly) {
     if (!SettingsLayoutRegression(report))
         ok = false;
     RECT tabBounds, pageBounds;
-    GetWindowRect(app.sheet.tabs, &tabBounds);
+    GetWindowRect(PropSheet_GetTabControl(app.sheet.window), &tabBounds);
     GetWindowRect(app.sheet.pages[0], &pageBounds);
     check(pageBounds.top > tabBounds.top + MulDiv(15, GetDpiForWindow(app.sheet.window), 96), L"tab labels remain above the page content");
     SetFocus(GetDlgItem(app.sheet.window, IDC_APPLY));
@@ -1226,7 +1229,7 @@ static int UiSelfTest(bool layoutOnly) {
               CaptureTimer::GetPreferences().intervalMinutes == changedInterval,
           L"one system Apply commits panel dimensions and capture interval from different pages");
     ShowSettings(2);
-    check(TabCtrl_GetCurSel(app.sheet.tabs) == 2 && IsWindowVisible(app.sheet.pages[2]),
+    check(TabCtrl_GetCurSel(PropSheet_GetTabControl(app.sheet.window)) == 2 && IsWindowVisible(app.sheet.pages[2]),
           L"capture settings command selects the existing capture property page");
     SetDlgItemInt(app.sheet.pages[2], IDC_CAPTURE_INTERVAL, changedInterval + 1, FALSE);
     UpdateWindow(app.sheet.window);
@@ -1282,7 +1285,7 @@ static int UiSelfTest(bool layoutOnly) {
             count++;
     check(app.registered && count == 1 && std::any_of(tray.begin(), tray.end(), [](const auto& i) { return i.owner == app.window && i.id == 1; }),
           L"exactly one T tray entry; no numbered group icon");
-    FreeItems(tray);
+    tray.clear();
     testingOwnIcons = false;
     if (!SettingsButtonsRegression(report))
         ok = false;

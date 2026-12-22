@@ -38,8 +38,9 @@ static bool ReadRecoveryFile(const std::wstring& path, std::vector<Hidden>& reco
             (fields.count(L"callback") && (!read(L"callback", callback) || callback > MAXDWORD)) || (version == 3) != bool(fields.count(L"guid")))
             return false;
         HWND   window = TrayOwner(owner);
-        Hidden h{(HWND)(ULONG_PTR)toolbar, window,           (UINT)id,      0, {(DWORD)pid, started, window, (UINT)id}, bool(wasHidden),
-                 fields[L"path"],          fields[L"class"], (UINT)callback};
+        Hidden h{(HWND)(ULONG_PTR)toolbar, {(DWORD)pid, started, window, (UINT)id},
+                 bool(wasHidden),          fields[L"path"],
+                 fields[L"class"],         (UINT)callback};
         auto&  guid = fields[L"guid"];
         h.usesGuid  = !guid.empty();
         GUID empty{};
@@ -73,7 +74,7 @@ static bool ReadRecoveryFile(const std::wstring& path, std::vector<Hidden>& reco
             RuntimeIdentity runtime{(DWORD)values[2], values[3], window, id};
             valid = runtime.Valid();
             if (valid)
-                records.push_back({values.size() > 4 ? (HWND)(ULONG_PTR)values[4] : nullptr, window, id, 0, runtime});
+                records.push_back({values.size() > 4 ? (HWND)(ULONG_PTR)values[4] : nullptr, runtime});
         } else if (header) {
             valid   = finish();
             section = name;
@@ -124,9 +125,10 @@ static bool WriteRecovery(bool reuseUnchanged = false, const std::wstring* origi
     for (size_t n = 0; n < journal.records.size(); n++) {
         const auto& h = journal.records[n];
         text += L"\r\n[Icon" + Number(n + 1) + L"]\r\nPath=" + Escape(h.path) + L"\r\nClass=" + Escape(h.ownerClass) + L"\r\nProcessId=" +
-                Number(h.runtime.pid) + L"\r\nProcessStarted=" + Number(h.runtime.started) + L"\r\nOwnerWindow=" + Number((ULONG_PTR)h.owner) +
-                L"\r\nIconId=" + Number(h.id) + L"\r\nCallback=" + Number(h.callback) + L"\r\nToolbar=" + Number((ULONG_PTR)h.toolbar) +
-                L"\r\nWasHidden=" + Number(h.originalHidden) + L"\r\nGuid=" + (h.usesGuid ? GuidKey(h.guid) : L"") + L"\r\n";
+                Number(h.runtime.pid) + L"\r\nProcessStarted=" + Number(h.runtime.started) + L"\r\nOwnerWindow=" +
+                Number((ULONG_PTR)h.runtime.owner) + L"\r\nIconId=" + Number(h.runtime.id) + L"\r\nCallback=" + Number(h.callback) + L"\r\nToolbar=" +
+                Number((ULONG_PTR)h.toolbar) + L"\r\nWasHidden=" + Number(h.originalHidden) + L"\r\nGuid=" + (h.usesGuid ? GuidKey(h.guid) : L"") +
+                L"\r\n";
     }
     // 例行刷新可复用已落盘的同一份记录。首次隐藏仍走完整的持久化流程。
     bool legacy = journal.HasLegacy() && GetFileAttributesW(journal.legacyPath.c_str()) != INVALID_FILE_ATTRIBUTES;

@@ -3,6 +3,8 @@
 
 #include "TrayVisibility.tests.h"
 
+#include "TestFiles.h"
+
 static HWND         owner     = nullptr;
 static GUID         ownedGuid = {};
 static std::wstring report;
@@ -34,7 +36,7 @@ static bool PresentHidden(UINT id) {
     for (const auto& i : all)
         if (i.owner == owner && i.id == id)
             result = (i.state & TBSTATE_HIDDEN) != 0;
-    FreeItems(all);
+    all.clear();
     return result;
 }
 static TrayItem FindIcon(UINT id) {
@@ -43,7 +45,7 @@ static TrayItem FindIcon(UINT id) {
     for (const auto& i : all)
         if (i.owner == owner && i.id == id)
             found = i;
-    FreeItems(all);
+    all.clear();
     return found;
 }
 static bool AddIcons(HINSTANCE instance) {
@@ -75,7 +77,7 @@ static bool AddIcons(HINSTANCE instance) {
     return Shell_NotifyIconW(NIM_ADD, &n) && ok;
 }
 static Hidden Record(const TrayItem& item) {
-    Hidden r     = {item.toolbar, item.owner, item.id, item.command, item.runtime};
+    Hidden r     = {item.toolbar, item.runtime};
     r.path       = item.path;
     r.ownerClass = item.ownerClass;
     r.callback   = item.callback;
@@ -131,7 +133,7 @@ static void RecreatedIconTest(HINSTANCE instance) {
               L"restore uses the new registration and leaves the originally hidden icon alone");
         app.rules.ForgetRule(key);
         DeleteNotifications();
-        FreeItems(app.icons);
+        app.icons.clear();
     }
     if (added)
         Shell_NotifyIconW(NIM_DELETE, &icon);
@@ -166,7 +168,7 @@ static void BatchVisibilityTests() {
             item.group.clear();
     RestoreUnassigned();
     std::vector<Hidden> journal;
-    Check(ReadRecoveryFile(app.recovery.path, journal) && journal.size() == 1 && journal.front().id == 8105 &&
+    Check(ReadRecoveryFile(app.recovery.path, journal) && journal.size() == 1 && journal.front().runtime.id == 8105 &&
               VisibleAtRuntime(FindIcon(8101).runtime) && VisibleAtRuntime(FindIcon(8104).runtime) && PresentHidden(8102) && PresentHidden(8105),
           L"partial ungroup restores GUID and ordinary icons, keeping just the grouped record");
     app.recovery.records.clear();
@@ -205,9 +207,9 @@ static void JournalTests() {
           L"Restore All imports the disk journal and preserves the pre-hidden icon");
     Check(ReadText(app.ini).find(L"CustomSetting=keep") != std::wstring::npos && ReadText(app.ini).find(L"FoldOriginalIcons=0") != std::wstring::npos,
           L"restore pauses folding without overwriting unrelated settings");
-    Hidden missing = Record(a);
-    missing.id = missing.runtime.id = 8199;
-    app.recovery.records            = {missing};
+    Hidden missing       = Record(a);
+    missing.runtime.id   = 8199;
+    app.recovery.records = {missing};
     WriteRecovery();
     app.recovery.records.clear();
     RestoreHidden();
@@ -296,7 +298,7 @@ static void JournalTests() {
     app.window = owner = nullptr;
     app.lifecycle.CancelExit();
     CaptureTimer::stopRequested = false;
-    FreeItems(app.icons);
+    app.icons.clear();
     DeleteFileW(app.recovery.path.c_str());
 }
 static HANDLE FindGuard(DWORD parent) {
@@ -447,8 +449,8 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, LPWSTR, int) {
             if (first.runtime == last.runtime && first.toolbar == last.toolbar)
                 unchanged &= (first.state & TBSTATE_HIDDEN) == (last.state & TBSTATE_HIDDEN);
     Check(unchanged, L"all pre-existing user tray icon states are unchanged by these tests");
-    FreeItems(before);
-    FreeItems(after);
+    before.clear();
+    after.clear();
     WriteText(app.root + L"\\report.txt", report);
     return passed ? 0 : 1;
 }

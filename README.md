@@ -1,5 +1,7 @@
 # TrayGroups 托盘分组器（C++ 原生版）
 
+支持 Windows x64。程序通过 Win32 和 Explorer 管理托盘图标，截图、壁纸和更新也使用 Windows 接口。目前没有 Linux 版本。
+
 仓库：[crli-idea/TrayGroups](https://github.com/crli-idea/TrayGroups) · [下载最新版本](https://github.com/crli-idea/TrayGroups/releases/latest)
 
 SSH 地址：`git@github.com:crli-idea/TrayGroups.git`
@@ -11,6 +13,8 @@ SSH 地址：`git@github.com:crli-idea/TrayGroups.git`
 更新器会核对下载的 SHA-256 和程序版本。安装前请应用或取消编辑中的设置。程序会等待截图写完、还原图标、退出恢复看护，然后只替换 `TrayGroups.exe` 并在后台重新启动。`groups.ini`、已有截图和壁纸沿用原文件。更新器运行文件位于 `data/TrayGroups.Update.exe`，旧版备份为 `data/backup/TrayGroups-previous.exe`。如果新版启动失败或在最初 2.5 秒内退出，更新器会尝试回退并启动旧版。
 
 ## 版本记录
+
+1.12.6 清理托盘快照和恢复记录中重复保存的字段。恢复时仍核对进程启动时间、窗口和图标编号，沿用已有配置和恢复文件。测试文件写入和快照计时移入测试目录。
 
 1.12.5 按节读取配置，面板尺寸与设置页共用范围定义。合并分组匹配与编辑逻辑，扫描和点击复用工具栏读取代码。配置、截图和更新器统一管理临时文件。截图重名时仍自动追加编号，写入失败会保留原文件。
 
@@ -348,7 +352,7 @@ IntervalMinutes=10
 
 运行 `build.ps1` 构建 TrayGroups 单一程序。截图源码在 `src/capture/`，截图测试在 `test/capture/`，所有新编译产物写入 `test/build/`。运行 `test/run-all.ps1` 执行全部测试。
 
-运行 `.\package.ps1 -Version v1.12.5` 生成 `.\TrayGroups-v1.12.5-windows-x64.zip`。便携包包含 `TrayGroups.exe`、干净的默认 `groups.ini`、README 和两张 `resources/` 壁纸。INI 模板位于 `defaults/`，不包含个人分组或恢复记录。升级时保留自己已有的配置和恢复文件。打包脚本检查文件是否齐全，并校验版本标签与 EXE 版本一致。
+运行 `.\package.ps1 -Version v1.12.6` 生成 `.\TrayGroups-v1.12.6-windows-x64.zip`。便携包包含 `TrayGroups.exe`、干净的默认 `groups.ini`、README 和两张 `resources/` 壁纸。INI 模板位于 `defaults/`，不包含个人分组或恢复记录。升级时保留自己已有的配置和恢复文件。打包脚本检查文件是否齐全，并校验版本标签与 EXE 版本一致。
 
 提交到 `main` 的 PR、推送到 `main` 和推送 `v*` 标签都会通过 GitHub Actions 先构建和测试，通过后才打包。在对应运行页面的 Artifacts 中可下载 Windows 便携包。推送 `v*` 标签时会额外自动创建 Release，上传便携包、同一次构建的 `TrayGroups.exe` 和 `TrayGroups-update.txt`。更新清单只有一行，格式为 `v主版本.次版本.修订号 SHA256小写十六进制`。Release 需要仓库允许 Actions 的 `GITHUB_TOKEN` 写入内容。
 
@@ -358,7 +362,7 @@ IntervalMinutes=10
 
 本机发布版构建并验证通过后，更新 `C:\Small Soft\Tiny\TrayGroups\`。先用旧版 `TrayGroups.exe --stop` 正常退出，等待托盘图标恢复及主进程、恢复看护进程退出，再用 `test\build\TrayGroups.exe` 替换安装目录里的 EXE，最后运行安装目录里的 `TrayGroups.exe --background` 并确认新版本已启动。沿用安装目录中的 `groups.ini`、恢复记录、截图及壁纸资源。首次迁移时核对原分组、截图参数、壁纸映射和备份文件，后续同格式升级核对配置文件哈希。
 
-以本次版本为例，提交后执行 `git tag -a v1.12.5 -m "TrayGroups v1.12.5"`，再执行 `git push origin main v1.12.5`，最后确认 Actions 成功且 Release 的便携包可下载。
+以本次版本为例，提交后执行 `git tag -a v1.12.6 -m "TrayGroups v1.12.6"`，再执行 `git push origin main v1.12.6`，最后确认 Actions 成功且 Release 的便携包可下载。
 
 ## 本地调试日志
 

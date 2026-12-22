@@ -92,7 +92,7 @@ static bool PreHiddenPanelRegression(std::wstring& report) {
     testingOwnIcons = false;
     KillTimer(app.window, ReFoldTimer);
     app.refoldAttempts = 0;
-    FreeItems(app.icons);
+    app.icons.clear();
     app.rules.config   = previous;
     app.rules.bindings = previousState;
     return passed;
@@ -140,7 +140,7 @@ static bool NativePanelRegression(std::wstring& report) {
     check(WhiteIconContrast(), L"light icons retain their badges and sparse dark marks stay on white");
     auto previous      = app.rules.config;
     auto previousState = app.rules.bindings;
-    FreeItems(app.icons);
+    app.icons.clear();
     app.rules.config = TrayConfig::Settings{};
     TrayItem eligible;
     eligible.state        = TBSTATE_HIDDEN;
@@ -206,7 +206,7 @@ static bool NativePanelRegression(std::wstring& report) {
               std::none_of(app.panel.icons.begin(), app.panel.icons.end(), [](const TrayItem& icon) { return icon.image; }),
           L"panel releases scan icons after copying pixels into the image list");
     auto snapshot = app.icons;
-    FreeItems(app.icons);
+    app.icons.clear();
     LVITEMW firstImage        = {};
     firstImage.mask           = LVIF_IMAGE;
     wchar_t         text[128] = {};
@@ -288,7 +288,7 @@ static bool NativePanelRegression(std::wstring& report) {
           L"six large icons fit on a single row in a narrow panel without names or footer");
     SaveTestWindow(app.panel.window, app.root + L"\\native-panel-narrow.bmp");
     ClosePopup();
-    FreeItems(app.icons);
+    app.icons.clear();
     app.rules.config   = previous;
     app.rules.bindings = previousState;
     return ok;

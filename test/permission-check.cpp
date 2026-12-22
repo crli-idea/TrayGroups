@@ -1,5 +1,7 @@
 #define NATIVE_TEST_BUILD
 #include "../src/app/TrayGroups.cpp"
+
+#include "TestFiles.h"
 static std::wstring TokenState(DWORD pid) {
     HANDLE process=OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION,FALSE,pid),token=nullptr;
     if(!process)return L"queryError="+Number(GetLastError());
@@ -24,7 +26,7 @@ int WINAPI wWinMain(HINSTANCE,HINSTANCE,LPWSTR,int) {
         SetLastError(0);BOOL result=Shell_NotifyIconW(NIM_MODIFY,&data);DWORD error=GetLastError();
         report+=L"security same-state modify="+Number(result)+L" lastError="+Number(error)+L" CommandMatches="+Number(CommandMatches(item))+L"\n";
     }
-    FreeItems(current);
+    current.clear();
     // Show exactly how GUID registration changes the required addressing.
     WNDCLASSW cls={};cls.lpfnWndProc=DefWindowProcW;cls.hInstance=GetModuleHandleW(nullptr);cls.lpszClassName=L"Crli.GuidPermissionProbe";RegisterClassW(&cls);
     HWND window=CreateWindowW(cls.lpszClassName,L"",0,0,0,0,0,nullptr,nullptr,cls.hInstance,nullptr);

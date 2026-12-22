@@ -48,8 +48,7 @@ static void FoldAssigned(bool recoveryLoaded = false) {
         // 同一窗口/编号可能重新注册另一个 GUID，此时只保留已核验的新地址。
         auto  old   = std::find_if(records.begin(), records.end(), [&](const Hidden& h) { return h.runtime == item.runtime; });
         auto& entry = old == records.end() ? records.emplace_back() : *old;
-        entry       = {item.toolbar, item.owner,      item.id,       item.command, item.runtime, false,
-                       item.path,    item.ownerClass, item.callback, item.guid,    item.usesGuid};
+        entry       = {item.toolbar, item.runtime, false, item.path, item.ownerClass, item.callback, item.guid, item.usesGuid};
     }
     if (!WriteRecovery()) {
         records = std::move(previous);

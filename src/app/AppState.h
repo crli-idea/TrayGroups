@@ -6,7 +6,7 @@
 using ImageListOwner                   = NativeHandles::Unique<HIMAGELIST, ImageList_Destroy>;
 inline constexpr int SettingsPageCount = 6;
 struct SettingsWindow : SettingsDraft {
-    HWND                  window{}, tabs{}, pages[SettingsPageCount]{}, list{}, group{}, fold{}, scope{}, match{};
+    HWND                  window{}, pages[SettingsPageCount]{}, list{}, group{}, fold{}, scope{}, match{};
     bool                  editing = false, filling = false;
     std::vector<TrayItem> icons;
     ImageListOwner        images{};
