@@ -58,7 +58,7 @@ static void ShowAssignments() {
     auto summary = L"托盘图标 " + Number(app.sheet.icons.size()) + L"    T 面板 " + Number(folded);
     if (pending)
         summary += L"    待确认 " + Number(pending);
-    SetDlgItemTextW(app.sheet.pages[0], IDC_UI_SUBTITLE, summary.c_str());
+    SetDlgItemTextW(app.sheet.pages[GroupsPage], IDC_UI_SUBTITLE, summary.c_str());
 }
 // 设置列表只更新当前草稿。详情与规则对话框自行预览，取消后不影响上层。
 static void FillSettings(std::vector<TrayItem> scan = ScanIcons(true)) {
@@ -124,10 +124,11 @@ static void SelectSettingsPage(int page) {
         PropSheet_SetCurSel(app.sheet.window, nullptr, page);
 }
 // 双向绑定非分组字段。打开、重载和应用只维护一份控件、范围与配置字段的映射。
-static bool SyncOptions(CaptureTimer::Preferences& capture, bool reading) {
-    auto& sheet  = app.sheet;
-    auto& panel  = sheet.draft.config.panel;
-    auto  number = [&](int page, int id, auto& field, TrayConfig::Range range) {
+static bool SyncOptions(bool reading) {
+    auto& sheet   = app.sheet;
+    auto& panel   = sheet.draft.config.panel;
+    auto& capture = sheet.capture;
+    auto  number  = [&](int page, int id, auto& field, TrayConfig::Range range) {
         HWND parent = sheet.pages[page];
         if (!reading)
             return SetDlgItemInt(parent, id, field, FALSE) != FALSE;
@@ -144,23 +145,25 @@ static bool SyncOptions(CaptureTimer::Preferences& capture, bool reading) {
     };
     auto check = [&](int id, bool& field) {
         if (reading)
-            field = IsDlgButtonChecked(sheet.pages[1], id) == BST_CHECKED;
+            field = IsDlgButtonChecked(sheet.pages[AppearancePage], id) == BST_CHECKED;
         else
-            CheckDlgButton(sheet.pages[1], id, field ? BST_CHECKED : BST_UNCHECKED);
+            CheckDlgButton(sheet.pages[AppearancePage], id, field ? BST_CHECKED : BST_UNCHECKED);
     };
     auto text = [&](int id, std::wstring& field) {
         if (reading)
-            field = ControlText(GetDlgItem(sheet.pages[2], id));
+            field = ControlText(GetDlgItem(sheet.pages[CapturePage], id));
         else
-            SetDlgItemTextW(sheet.pages[2], id, field.c_str());
+            SetDlgItemTextW(sheet.pages[CapturePage], id, field.c_str());
     };
     check(IDC_PANEL_NAMES, panel.showNames);
     check(IDC_PANEL_CAPTURE, panel.showCapture);
     text(IDC_CAPTURE_DIRECTORY, capture.directory);
     text(IDC_CAPTURE_FORMAT, capture.format);
     using TrayConfig::Panel;
-    return number(1, IDC_PANEL_WIDTH, panel.width, Panel::Width) && number(1, IDC_PANEL_ICON_SIZE, panel.iconSize, Panel::IconSize) &&
-           number(1, IDC_PANEL_COLUMNS, panel.columns, Panel::Columns) && number(2, IDC_CAPTURE_INTERVAL, capture.intervalMinutes, {1, 1440});
+    return number(AppearancePage, IDC_PANEL_WIDTH, panel.width, Panel::Width) &&
+           number(AppearancePage, IDC_PANEL_ICON_SIZE, panel.iconSize, Panel::IconSize) &&
+           number(AppearancePage, IDC_PANEL_COLUMNS, panel.columns, Panel::Columns) &&
+           number(CapturePage, IDC_CAPTURE_INTERVAL, capture.intervalMinutes, {1, 1440});
 }
 static bool ApplySettings(HWND h, bool closing) {
     if (app.sheet.editing && !ApplyGroupEdit())
@@ -168,37 +171,27 @@ static bool ApplySettings(HWND h, bool closing) {
     auto& draft            = app.sheet.draft;
     draft.config.iconMatch = SelectedMatchMode();
     draft.config.foldIcons = SendMessageW(app.sheet.fold, BM_GETCHECK, 0, 0) == BST_CHECKED;
-    CaptureTimer::Preferences capture;
-    if (!SyncOptions(capture, true))
+    if (!SyncOptions(true))
         return false;
-    bool                     captureChanged = app.sheet.CaptureChanged(capture);
-    std::wstring             error;
-    PortableIni::Transaction update(app.ini);
-    if (captureChanged && !CaptureTimer::StagePreferences(capture, update.text, error)) {
-        SelectSettingsPage(2);
+    std::wstring error;
+    using Result = SettingsDraft::Result;
+    switch (app.sheet.Apply(app.rules, DebugLog::enabled.load(), app.ini, app.root, error)) {
+    case Result::InvalidCapture:
+        SelectSettingsPage(CapturePage);
         MessageBoxW(h, error.c_str(), L"截图设置无效", MB_ICONWARNING);
         return false;
-    }
-    auto changes = app.sheet.Prepare(app.rules, DebugLog::enabled.load());
-    // 所有页面共用一份草稿。系统壁纸和文件提交都成功后，才更新内存和计时器。
-    if (changes.saveConfig)
-        update.text = draft.config.Merge(update.text);
-    if (!WallpaperPage::Apply(app.sheet.pages[4], error, &update)) {
+    case Result::SaveFailed:
         MessageBoxW(h, error.c_str(), L"未能应用设置", MB_ICONERROR);
         return false;
-    }
-    if (captureChanged)
-        CaptureTimer::ApplyPreferences(capture);
-    app.sheet.capture = capture;
-    if (changes.saveConfig)
-        app.rules.config = draft.config;
-    if (changes.refreshTray) {
-        app.rules.bindings = draft.bindings;
+    case Result::RefreshTray:
         // 关闭折叠时才全部恢复。普通分组变更只处理新增和取消的图标。
         Refresh(!app.rules.config.foldIcons);
         draft = app.rules;
         if (!closing)
             FillSettings();
+        break;
+    case Result::Applied:
+        break;
     }
     for (HWND page : app.sheet.pages)
         PropSheet_UnChanged(h, page);
@@ -228,7 +221,7 @@ static void ShowSelectedIcon() {
 static INT_PTR CALLBACK SettingsPageProc(HWND page, UINT message, WPARAM w, LPARAM l) {
     auto& sheet     = app.sheet;
     auto& rules     = sheet.draft;
-    bool  wallpaper = page == sheet.pages[4];
+    bool  wallpaper = page == sheet.pages[MonitorsPage];
     switch (message) {
     case WM_INITDIALOG:
         sheet.pages[((PROPSHEETPAGEW*)l)->lParam] = page;
@@ -243,11 +236,11 @@ static INT_PTR CALLBACK SettingsPageProc(HWND page, UINT message, WPARAM w, LPAR
         switch (header.code) {
         case PSN_SETACTIVE:
             if (wallpaper)
-                WallpaperPage::Initialize(page, app.root);
+                WallpaperPage::Initialize(page, app.root, sheet.wallpaper);
             return FALSE;
         case PSN_APPLY: {
             // 所有页面共用一次提交，其他页只确认通知。
-            bool ok = page != sheet.pages[0] || ApplySettings(sheet.window, ((PSHNOTIFY*)l)->lParam != 0);
+            bool ok = page != sheet.pages[GroupsPage] || ApplySettings(sheet.window, ((PSHNOTIFY*)l)->lParam != 0);
             SetWindowLongPtrW(page, DWLP_MSGRESULT, ok ? PSNRET_NOERROR : PSNRET_INVALID_NOCHANGEPAGE);
             return TRUE;
         }
@@ -331,14 +324,14 @@ static LRESULT CALLBACK SettingsSheetProc(HWND window, UINT message, WPARAM w, L
         DestroyWindow(window);
         return 0;
     }
-    if (message == WM_TIMER && w == 1 && IsWindowVisible(app.sheet.pages[2])) {
-        SetDlgItemTextW(app.sheet.pages[2], IDC_CAPTURE_STATUS, CaptureTimer::StatusText().c_str());
+    if (message == WM_TIMER && w == 1 && IsWindowVisible(app.sheet.pages[CapturePage])) {
+        SetDlgItemTextW(app.sheet.pages[CapturePage], IDC_CAPTURE_STATUS, CaptureTimer::StatusText().c_str());
         return 0;
     }
     if (message == WM_EXITSIZEMOVE)
         RememberSettingsPosition(window);
     if (message == WM_DISPLAYCHANGE) {
-        WallpaperPage::Refresh(app.sheet.pages[4]);
+        WallpaperPage::Refresh(app.sheet.pages[MonitorsPage]);
     }
     if (message == WM_NCDESTROY) {
         KillTimer(window, 1);
@@ -375,12 +368,13 @@ static RECT SettingsRect() {
     RECT bounds{};
     GetWindowRect(app.sheet.window, &bounds);
     int         width = bounds.right - bounds.left, height = bounds.bottom - bounds.top;
-    int         x = app.sheet.draft.config.settingsX, y = app.sheet.draft.config.settingsY;
+    const auto& position = app.sheet.draft.config.position;
+    auto [x, y]          = position.value_or(TrayConfig::WindowPosition{});
     RECT        desired{x, y, x + width, y + height};
     MONITORINFO monitor{sizeof(monitor)};
     GetMonitorInfoW(MonitorFromRect(&desired, MONITOR_DEFAULTTONEAREST), &monitor);
     auto work = monitor.rcWork;
-    if (!app.sheet.draft.config.haveSettingsPosition) {
+    if (!position) {
         x = work.left + 40;
         y = work.top + 40;
     }
@@ -395,7 +389,7 @@ static void ReloadSettingsPage() {
     FillSettings();
     app.sheet.filling = true;
     app.sheet.capture = CaptureTimer::GetPreferences();
-    SyncOptions(app.sheet.capture, false);
+    SyncOptions(false);
     app.sheet.filling = false;
 }
 
@@ -407,9 +401,10 @@ static void ShowSettings(int page) {
         SetForegroundWindow(app.sheet.window);
         return;
     }
-    app.sheet.filling                       = true;
-    HINSTANCE      instance                 = GetModuleHandleW(nullptr);
-    const int      templates[]              = {IDD_GROUPS, IDD_APPEARANCE, IDD_CAPTURE, IDD_ADVANCED, IDD_WALLPAPER, IDD_ABOUT};
+    app.sheet.filling     = true;
+    HINSTANCE instance    = GetModuleHandleW(nullptr);
+    const int templates[] = {IDD_GROUPS, IDD_APPEARANCE, IDD_CAPTURE, IDD_ADVANCED, IDD_WALLPAPER, IDD_ABOUT};
+    static_assert(std::size(templates) == SettingsPageCount);
     PROPSHEETPAGEW pages[SettingsPageCount] = {};
     for (int n = 0; n < SettingsPageCount; ++n) {
         pages[n]             = {sizeof(pages[n]), PSP_PREMATURE, instance};
@@ -435,7 +430,7 @@ static void ShowSettings(int page) {
         LogError(L"设置属性页创建失败");
         return;
     }
-    auto group = app.sheet.pages[0], advanced = app.sheet.pages[3];
+    auto group = app.sheet.pages[GroupsPage], advanced = app.sheet.pages[AdvancedPage];
     app.sheet.list  = GetDlgItem(group, IDC_ICON_LIST);
     app.sheet.group = GetDlgItem(group, IDC_GROUP);
     app.sheet.scope = GetDlgItem(group, IDC_SCOPE);
@@ -454,11 +449,11 @@ static void ShowSettings(int page) {
     ReloadSettingsPage();
     RECT placement = SettingsRect();
     SetWindowPos(app.sheet.window, nullptr, placement.left, placement.top, 0, 0, SWP_NOSIZE | SWP_NOZORDER);
-    SendDlgItemMessageW(app.sheet.pages[2], IDC_CAPTURE_DIRECTORY, EM_SETLIMITTEXT, 32767, 0);
-    SendDlgItemMessageW(app.sheet.pages[2], IDC_CAPTURE_FORMAT, EM_SETLIMITTEXT, 255, 0);
-    SendDlgItemMessageW(app.sheet.pages[2], IDC_CAPTURE_INTERVAL, EM_SETLIMITTEXT, 4, 0);
-    SetDlgItemTextW(app.sheet.pages[2], IDC_CAPTURE_STATUS, CaptureTimer::StatusText().c_str());
-    SetDlgItemTextW(app.sheet.pages[5], IDC_ABOUT_VERSION, L"TrayGroups " TRAYGROUPS_WIDEN(TRAYGROUPS_VERSION_TEXT));
+    SendDlgItemMessageW(app.sheet.pages[CapturePage], IDC_CAPTURE_DIRECTORY, EM_SETLIMITTEXT, 32767, 0);
+    SendDlgItemMessageW(app.sheet.pages[CapturePage], IDC_CAPTURE_FORMAT, EM_SETLIMITTEXT, 255, 0);
+    SendDlgItemMessageW(app.sheet.pages[CapturePage], IDC_CAPTURE_INTERVAL, EM_SETLIMITTEXT, 4, 0);
+    SetDlgItemTextW(app.sheet.pages[CapturePage], IDC_CAPTURE_STATUS, CaptureTimer::StatusText().c_str());
+    SetDlgItemTextW(app.sheet.pages[AboutPage], IDC_ABOUT_VERSION, L"TrayGroups " TRAYGROUPS_VERSION_W);
     for (HWND current : app.sheet.pages)
         PropSheet_UnChanged(app.sheet.window, current);
     SetTimer(app.sheet.window, 1, 1000, nullptr);

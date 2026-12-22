@@ -111,11 +111,11 @@ static bool WallpaperPageButtons(std::wstring& report) {
               L"identity");
         SendDlgItemMessageW(page, IDC_WALL_POSITION, CB_SETCURSEL, DWPOS_SPAN, 0);
         SendMessageW(page, WM_COMMAND, MAKEWPARAM(IDC_WALL_POSITION, CBN_SELCHANGE), 0);
-        check(!WallpaperPage::Apply(page, error) && WallpaperTest::writes.empty(),
+        check(!app.sheet.wallpaper.Apply(app.root, error) && WallpaperTest::writes.empty(),
               L"independent wallpaper edits cannot silently use the global span mode");
         SendDlgItemMessageW(page, IDC_WALL_POSITION, CB_SETCURSEL, DWPOS_FIT, 0);
         SendMessageW(page, WM_COMMAND, MAKEWPARAM(IDC_WALL_POSITION, CBN_SELCHANGE), 0);
-        check(WallpaperPage::Apply(page, error) && WallpaperTest::writes.size() == 1 &&
+        check(app.sheet.wallpaper.Apply(app.root, error) && WallpaperTest::writes.size() == 1 &&
                   WallpaperTest::writes[0].first == WallpaperTest::snapshot.monitors[0].devicePath &&
                   WallpaperTest::snapshot.monitors[1].image == first && WallpaperTest::snapshot.position == DWPOS_FIT,
               L"wallpaper Apply targets exactly the edited device and applies explicitly selected "
@@ -140,11 +140,11 @@ static bool WallpaperPageButtons(std::wstring& report) {
         check(GetGuiResources(GetCurrentProcess(), GR_GDIOBJECTS) == baseline,
               L"repeated wallpaper selection releases thumbnail and Static bitmap copies");
         SetDlgItemTextW(page, IDC_WALL_IMAGE, L"C:\\missing-wallpaper.bmp");
-        check(!WallpaperPage::Apply(page, error), L"missing image is rejected without dropping the draft");
+        check(!app.sheet.wallpaper.Apply(app.root, error), L"missing image is rejected without dropping the draft");
         SetDlgItemTextW(page, IDC_WALL_IMAGE, second.c_str());
         WallpaperTest::snapshot.monitors[0].identity += L"replacement";
         SetDlgItemTextW(page, IDC_WALL_IMAGE, first.c_str());
-        check(!WallpaperPage::Apply(page, error), L"hotplug replacement on an old device path is rejected before apply");
+        check(!app.sheet.wallpaper.Apply(app.root, error), L"hotplug replacement on an old device path is rejected before apply");
         // 丢弃上一个设备的草稿后恢复真实只读列表，后续按钮测试不触及系统壁纸。
         WallpaperPage::Refresh(page);
         select(0);

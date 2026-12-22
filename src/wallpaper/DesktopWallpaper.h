@@ -4,6 +4,7 @@ class Transaction;
 }
 #include <windows.h>
 
+#include <optional>
 #include <shobjidl.h>
 #include <string>
 #include <vector>
@@ -22,6 +23,19 @@ struct Snapshot {
 struct Change {
     Monitor      monitor;
     std::wstring image;
+};
+// 未编辑的屏幕直接显示系统当前值。空字符串是待校验的输入，不能等同于未编辑。
+struct Draft {
+    struct Row {
+        Monitor                     monitor;
+        std::optional<std::wstring> edit;
+        const std::wstring&         Image() const { return edit ? *edit : monitor.image; }
+    };
+    std::vector<Row>                          rows;
+    std::optional<DESKTOP_WALLPAPER_POSITION> position;
+    bool                                      Edited() const;
+    bool                                      Refresh(std::vector<Monitor> monitors);
+    bool                                      Apply(const std::wstring& directory, std::wstring& error, PortableIni::Transaction* update = nullptr);
 };
 HBITMAP Thumbnail(const std::wstring& path, SIZE size);
 bool    Read(Snapshot& snapshot, std::wstring& error);

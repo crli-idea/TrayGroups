@@ -1,7 +1,7 @@
 #include "../common/Win32.h"
 
 #include "../common/NativeHandles.h"
-#include "../config/PortableIni.h"
+#include "../common/TraySupport.h"
 #include "TraySettingsIds.h"
 #include "UiStyle.h"
 #include "WallpaperPage.h"
@@ -12,20 +12,14 @@ namespace WallpaperPage {
 std::wstring (*testBrowse)(HWND, const std::wstring&) = nullptr;
 #endif
 namespace {
-struct Row {
-    Wallpaper::Monitor monitor;
-    std::wstring       draft;
-    bool               edited = false;
-};
 struct State {
-    std::wstring               directory;
-    std::wstring               previewPath;
-    std::vector<Row>           rows;
-    std::vector<HWND>          markers;
-    int                        selected = -1;
-    bool                       filling = false, positionEdited = false;
-    DESKTOP_WALLPAPER_POSITION position = DWPOS_FILL;
-    HBITMAP                    preview  = nullptr;
+    std::wstring      directory;
+    Wallpaper::Draft& draft;
+    std::wstring      previewPath;
+    std::vector<HWND> markers;
+    int               selected = -1;
+    bool              filling  = false;
+    HBITMAP           preview  = nullptr;
     ~State() {
         if (preview)
             DeleteObject(preview);
@@ -65,19 +59,19 @@ void Preview(HWND page, State& state, const std::wstring& path) {
 void Select(HWND page, State& state, int index) {
     state.filling  = true;
     state.selected = index;
-    bool valid     = index >= 0 && index < (int)state.rows.size();
-    bool connected = valid && state.rows[index].monitor.connected;
+    bool valid     = index >= 0 && index < (int)state.draft.rows.size();
+    bool connected = valid && state.draft.rows[index].monitor.connected;
     for (int id : {IDC_WALL_IMAGE, IDC_WALL_BROWSE, IDC_WALL_DEFAULT})
         EnableWindow(GetDlgItem(page, id), connected);
     if (valid) {
-        const auto&  row     = state.rows[index];
+        const auto&  row     = state.draft.rows[index];
         const auto&  m       = row.monitor;
         std::wstring details = L"分辨率　    " + std::to_wstring(m.rect.right - m.rect.left) + L" × " + std::to_wstring(m.rect.bottom - m.rect.top) +
                                L"\r\n桌面坐标    " + std::to_wstring(m.rect.left) + L", " + std::to_wstring(m.rect.top) + L"\r\n识别方式    " +
                                (m.portableIdentity ? L"硬件序列号，换接口仍可识别" : L"设备路径，换接口后需重新确认");
         SetDlgItemTextW(page, IDC_WALL_DETAILS, details.c_str());
-        SetDlgItemTextW(page, IDC_WALL_IMAGE, row.draft.c_str());
-        Preview(page, state, row.draft);
+        SetDlgItemTextW(page, IDC_WALL_IMAGE, row.Image().c_str());
+        Preview(page, state, row.Image());
         Status(page, connected ? L"点击应用保存所选屏幕的壁纸。显示方式对所有屏幕生效。" : L"请先连接此显示器再设置壁纸。");
     } else {
         SetDlgItemTextW(page, IDC_WALL_DETAILS, L"未检测到显示器。");
@@ -85,13 +79,6 @@ void Select(HWND page, State& state, int index) {
         Preview(page, state, L"");
     }
     state.filling = false;
-}
-std::vector<Wallpaper::Change> Changes(const State& state) {
-    std::vector<Wallpaper::Change> changes;
-    for (const auto& row : state.rows)
-        if (row.edited)
-            changes.push_back({row.monitor, row.draft});
-    return changes;
 }
 std::wstring Browse(HWND page, const std::wstring& current) {
 #ifdef NATIVE_TEST_BUILD
@@ -156,7 +143,7 @@ void Identify(HWND page, State& state) {
         return;
     }
     int number = 0;
-    for (const auto& row : state.rows) {
+    for (const auto& row : state.draft.rows) {
         ++number;
         auto current = std::find_if(live.monitors.begin(), live.monitors.end(), [&](const Wallpaper::Monitor& m) {
             return m.connected && m.devicePath == row.monitor.devicePath && m.identity == row.monitor.identity;
@@ -187,66 +174,40 @@ void Refresh(HWND page) {
         Status(page, error);
         return;
     }
+    const auto&  rows = state->draft.rows;
     std::wstring selected;
-    if (state->selected >= 0 && state->selected < (int)state->rows.size())
-        selected = state->rows[state->selected].monitor.devicePath;
-    // 从尚未提交的草稿中取走仍匹配的条目。剩下的是已断开或更换的显示器。
-    std::map<std::pair<std::wstring, std::wstring>, std::wstring> drafts;
-    for (auto& row : state->rows)
-        if (row.edited)
-            drafts[{row.monitor.devicePath, row.monitor.identity}] = std::move(row.draft);
-    state->rows.clear();
-    for (auto& m : snapshot.monitors) {
-        auto draft = m.connected ? drafts.extract({m.devicePath, m.identity}) : decltype(drafts)::node_type{};
-        auto image = draft ? std::move(draft.mapped()) : m.image;
-        state->rows.push_back({std::move(m), std::move(image), !draft.empty()});
-    }
+    if ((size_t)state->selected < rows.size())
+        selected = rows[state->selected].monitor.devicePath;
+    bool kept      = state->draft.Refresh(std::move(snapshot.monitors));
     state->filling = true;
     HWND combo     = GetDlgItem(page, IDC_WALL_MONITOR);
     SendMessageW(combo, CB_RESETCONTENT, 0, 0);
-    int index = state->rows.empty() ? -1 : 0;
-    for (size_t n = 0; n < state->rows.size(); ++n) {
-        auto label = DisplayName(state->rows[n].monitor, (int)n + 1);
+    int index = rows.empty() ? -1 : 0;
+    for (size_t n = 0; n < rows.size(); ++n) {
+        auto label = DisplayName(rows[n].monitor, (int)n + 1);
         SendMessageW(combo, CB_ADDSTRING, 0, (LPARAM)label.c_str());
-        if (state->rows[n].monitor.devicePath == selected)
+        if (rows[n].monitor.devicePath == selected)
             index = (int)n;
     }
-    if (!state->positionEdited) {
-        state->position = snapshot.position;
+    if (!state->draft.position)
         SendDlgItemMessageW(page, IDC_WALL_POSITION, CB_SETCURSEL, (WPARAM)snapshot.position, 0);
-    }
     SendMessageW(combo, CB_SETCURSEL, index, 0);
     Select(page, *state, index);
-    if (!drafts.empty())
+    if (!kept)
         Status(page, L"部分显示器已断开，对应草稿已移除；请重新选择并确认。");
     else if (snapshot.slideshow)
         Status(page, L"Windows 正在轮换壁纸；应用静态图片会更改当前轮换状态。");
 }
-void Initialize(HWND page, const std::wstring& directory) {
+void Initialize(HWND page, const std::wstring& directory, Wallpaper::Draft& draft) {
     if (Get(page))
         return;
-    auto state       = new State;
-    state->directory = directory;
+    auto state = new State{directory, draft};
     SetWindowLongPtrW(page, DWLP_USER, (LONG_PTR)state);
     const wchar_t* positions[] = {L"居中", L"平铺", L"拉伸", L"适应", L"填充", L"跨屏（所有显示器）"};
     for (auto text : positions)
         SendDlgItemMessageW(page, IDC_WALL_POSITION, CB_ADDSTRING, 0, (LPARAM)text);
     SendDlgItemMessageW(page, IDC_WALL_IMAGE, EM_SETLIMITTEXT, 32767, 0);
     Refresh(page);
-}
-bool Apply(HWND page, std::wstring& error, PortableIni::Transaction* update) {
-    auto state = Get(page);
-    if (!state)
-        return !update || update->Save(error);
-    auto changes = Changes(*state);
-    if (!Wallpaper::Apply(changes, state->position, state->positionEdited, error, state->directory, update))
-        return false;
-    for (auto& row : state->rows) {
-        row.monitor.image = row.draft;
-        row.edited        = false;
-    }
-    state->positionEdited = false;
-    return true;
 }
 void Destroy(HWND page) {
     auto state = Get(page);
@@ -272,25 +233,23 @@ INT_PTR Command(HWND page, WPARAM command) {
         Select(page, *state, (int)SendDlgItemMessageW(page, IDC_WALL_MONITOR, CB_GETCURSEL, 0, 0));
         return TRUE;
     case MAKEWPARAM(IDC_WALL_POSITION, CBN_SELCHANGE):
-        state->position       = (DESKTOP_WALLPAPER_POSITION)SendDlgItemMessageW(page, IDC_WALL_POSITION, CB_GETCURSEL, 0, 0);
-        state->positionEdited = true;
+        state->draft.position = (DESKTOP_WALLPAPER_POSITION)SendDlgItemMessageW(page, IDC_WALL_POSITION, CB_GETCURSEL, 0, 0);
         PropSheet_Changed(GetParent(page), page);
         return TRUE;
     }
 
     // 只有针对某台显示器的操作才需要有效的选中行。
-    if ((size_t)state->selected >= state->rows.size())
+    if ((size_t)state->selected >= state->draft.rows.size())
         return FALSE;
-    auto& row = state->rows[state->selected];
+    auto& row = state->draft.rows[state->selected];
     if (!row.monitor.connected)
         return FALSE;
     switch (command) {
     case MAKEWPARAM(IDC_WALL_IMAGE, EN_KILLFOCUS):
-        Preview(page, *state, row.draft);
+        Preview(page, *state, row.Image());
         return TRUE;
     case MAKEWPARAM(IDC_WALL_IMAGE, EN_CHANGE):
-        row.draft  = TraySupport::WindowText(GetDlgItem(page, IDC_WALL_IMAGE));
-        row.edited = true;
+        row.edit = TraySupport::WindowText(GetDlgItem(page, IDC_WALL_IMAGE));
         PropSheet_Changed(GetParent(page), page);
         Status(page, L"图片修改尚未应用；切换显示器会保留草稿，取消或 X 放弃。");
         return TRUE;
@@ -298,7 +257,8 @@ INT_PTR Command(HWND page, WPARAM command) {
     case IDC_WALL_DEFAULT: {
         const auto& rect       = row.monitor.rect;
         bool        useDefault = command == IDC_WALL_DEFAULT;
-        auto path = useDefault ? Wallpaper::DefaultImage(state->directory, rect.right - rect.left, rect.bottom - rect.top) : Browse(page, row.draft);
+        auto        path =
+            useDefault ? Wallpaper::DefaultImage(state->directory, rect.right - rect.left, rect.bottom - rect.top) : Browse(page, row.Image());
         if (useDefault && (path.empty() || GetFileAttributesW(path.c_str()) == INVALID_FILE_ATTRIBUTES)) {
             Status(page, L"该分辨率的默认图片未配置或不存在，请检查程序旁 groups.ini。");
             return TRUE;

@@ -196,7 +196,7 @@ static void ClosePopup() {
     if (app.panel.window)
         DestroyWindow(app.panel.window);
 }
-static void ShowSettings(int page = 0);
+static void ShowSettings(int page = GroupsPage);
 static bool HandleTrayCommand(HWND owner, UINT command);
 #include "../ui/NativeTrayPanel.h"
 static void CheckForUpdates() {

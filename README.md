@@ -14,6 +14,8 @@ SSH 地址：`git@github.com:crli-idea/TrayGroups.git`
 
 ## 版本记录
 
+1.12.8 分组、定时截图和壁纸共用一份设置草稿。保存失败可直接重试，单独改变截图间隔不刷新托盘或读取显示器。窗口位置单独保存，沿用现有 groups.ini。
+
 1.12.7 设置页按控件和事件处理操作，避免焦点变化误触按钮。合并 T 面板的鼠标事件处理和截图计时器的重排逻辑。锁屏期间重启程序会先核实会话状态，解锁后按原间隔继续截图。
 
 1.12.6 清理托盘快照和恢复记录中重复保存的字段。恢复时仍核对进程启动时间、窗口和图标编号，沿用已有配置和恢复文件。测试文件写入和快照计时移入测试目录。
@@ -264,7 +266,7 @@ Top=100
 | 文件 | 职责 |
 | --- | --- |
 | `src/app/TrayGroups.cpp`、`AppLifecycle.h` | 主窗口分派消息，协调启动、停止和销毁 |
-| `src/app/AppState.h`、`SettingsDraft.h` | 分开管理常驻规则、恢复记录和各个窗口的状态。草稿负责判断保存与刷新范围 |
+| `src/app/AppState.h`、`SettingsDraft.h` | 分开管理常驻规则、恢复记录和各个窗口的状态。设置草稿统一校验、保存并同步各页修改，窗口只处理输入、提示和刷新 |
 | `src/app/AppEvents.h`、`TrayCommands.h` | 识别托盘通知和定时器，执行菜单命令 |
 | `src/ui/ResourceWindow.h` | 显示进程资源和恢复状态，关闭时清理采样记录 |
 | `src/config/TrayConfig.h` / `.cpp` | 独立配置对象及 INI 读写，窗口位置和暂停开关采用局部合并 |
@@ -354,7 +356,7 @@ IntervalMinutes=10
 
 运行 `build.ps1` 构建 TrayGroups 单一程序。截图源码在 `src/capture/`，截图测试在 `test/capture/`，所有新编译产物写入 `test/build/`。运行 `test/run-all.ps1` 执行全部测试。
 
-运行 `.\package.ps1 -Version v1.12.7` 生成 `.\TrayGroups-v1.12.7-windows-x64.zip`。便携包包含 `TrayGroups.exe`、干净的默认 `groups.ini`、README 和两张 `resources/` 壁纸。INI 模板位于 `defaults/`，不包含个人分组或恢复记录。升级时保留自己已有的配置和恢复文件。打包脚本检查文件是否齐全，并校验版本标签与 EXE 版本一致。
+运行 `.\package.ps1 -Version v1.12.8` 生成 `.\TrayGroups-v1.12.8-windows-x64.zip`。便携包包含 `TrayGroups.exe`、干净的默认 `groups.ini`、README 和两张 `resources/` 壁纸。INI 模板位于 `defaults/`，不包含个人分组或恢复记录。升级时保留自己已有的配置和恢复文件。打包脚本检查文件是否齐全，并校验版本标签与 EXE 版本一致。
 
 提交到 `main` 的 PR、推送到 `main` 和推送 `v*` 标签都会通过 GitHub Actions 先构建和测试，通过后才打包。在对应运行页面的 Artifacts 中可下载 Windows 便携包。推送 `v*` 标签时会额外自动创建 Release，上传便携包、同一次构建的 `TrayGroups.exe` 和 `TrayGroups-update.txt`。更新清单只有一行，格式为 `v主版本.次版本.修订号 SHA256小写十六进制`。Release 需要仓库允许 Actions 的 `GITHUB_TOKEN` 写入内容。
 
@@ -364,7 +366,7 @@ IntervalMinutes=10
 
 本机发布版构建并验证通过后，更新 `C:\Small Soft\Tiny\TrayGroups\`。先用旧版 `TrayGroups.exe --stop` 正常退出，等待托盘图标恢复及主进程、恢复看护进程退出，再用 `test\build\TrayGroups.exe` 替换安装目录里的 EXE，最后运行安装目录里的 `TrayGroups.exe --background` 并确认新版本已启动。沿用安装目录中的 `groups.ini`、恢复记录、截图及壁纸资源。首次迁移时核对原分组、截图参数、壁纸映射和备份文件，后续同格式升级核对配置文件哈希。
 
-以本次版本为例，提交后执行 `git tag -a v1.12.7 -m "TrayGroups v1.12.7"`，再执行 `git push origin main v1.12.7`，最后确认 Actions 成功且 Release 的便携包可下载。
+以本次版本为例，提交后执行 `git tag -a v1.12.8 -m "TrayGroups v1.12.8"`，再执行 `git push origin main v1.12.8`，最后确认 Actions 成功且 Release 的便携包可下载。
 
 ## 本地调试日志
 

@@ -3,8 +3,8 @@
 #include "SettingsDraft.h"
 #include <commctrl.h>
 
-using ImageListOwner                   = NativeHandles::Unique<HIMAGELIST, ImageList_Destroy>;
-inline constexpr int SettingsPageCount = 6;
+using ImageListOwner = NativeHandles::Unique<HIMAGELIST, ImageList_Destroy>;
+enum SettingsPage { GroupsPage, AppearancePage, CapturePage, AdvancedPage, MonitorsPage, AboutPage, SettingsPageCount };
 struct SettingsWindow : SettingsDraft {
     HWND                  window{}, pages[SettingsPageCount]{}, list{}, group{}, fold{}, scope{}, match{};
     bool                  editing = false, filling = false;

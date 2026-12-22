@@ -1,4 +1,6 @@
 // 只链接托盘规则、配置和命令行输出。所有窗口、进程和 Shell 应答都是样例数据。
+#include "../src/common/Win32.h"
+
 #include "../src/app/AppEvents.h"
 #include "../src/app/SettingsDraft.h"
 #include "../src/app/TrayCli.h"
@@ -211,13 +213,11 @@ void EditCases() {
     Check(draft.config.assignments.count(key) && shown[0].group.empty(), "explicit ungroup overrides a program assignment");
     changes = session.Prepare(running, true);
     Check(changes.refreshTray && changes.saveConfig, "group edits require both saving and refreshing");
-    draft                               = running;
-    running.config.settingsX            = -950;
-    running.config.haveSettingsPosition = true;
+    draft                   = running;
+    running.config.position = TrayConfig::WindowPosition{-950, 0};
     ++draft.config.panel.columns;
     changes = session.Prepare(running, false);
-    Check(changes.saveConfig && !changes.refreshTray && draft.config.settingsX == -950 && draft.config.haveSettingsPosition &&
-              !draft.config.debugLogging,
+    Check(changes.saveConfig && !changes.refreshTray && draft.config.position && draft.config.position->left == -950 && !draft.config.debugLogging,
           "appearance changes keep the latest window position and log switch without touching the tray");
 }
 

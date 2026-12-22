@@ -2,6 +2,7 @@
 #include "../src/app/TrayGroups.cpp"
 
 #include "TestFiles.h"
+#include "WallpaperTestSupport.h"
 
 static bool                  outcome = true;
 static std::atomic<unsigned> captures{0};
@@ -246,6 +247,53 @@ template <class Check> static void CheckRuleRefinement(Check check) {
     app.rules.bindings = {};
     app.ini            = originalPath;
 }
+template <class Check> static void CheckSettingsCommit(Check check) {
+    using Result = SettingsDraft::Result;
+    WallpaperTest::Backend backend;
+    auto                   ini    = app.root + L"\\draft.ini";
+    auto                   before = CaptureTimer::GetPreferences();
+    TrayIdentity::Grouping live;
+    SettingsDraft          session{live, before};
+    auto&                  next = session.capture;
+    WriteText(ini, L"[Custom]\nExtra=keep\n");
+    auto         original = ReadText(ini);
+    std::wstring error;
+    auto         apply                                   = [&] { return session.Apply(live, true, ini, app.root, error); };
+    session.draft.config.programAssignments[L"demo.exe"] = L"工具";
+    session.wallpaper.position                           = DWPOS_FIT;
+    auto deadline                                        = CaptureTimer::nextTime;
+    next.intervalMinutes                                 = 0;
+    check(apply() == Result::InvalidCapture && !WallpaperTest::reads && ReadText(ini) == original,
+          L"invalid capture settings reject a combined save before touching Windows or the file");
+    next.intervalMinutes    = 17;
+    WallpaperTest::snapshot = WallpaperTest::Fixture(L"original.bmp");
+    HANDLE file             = CreateFileW(ini.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, 0, nullptr);
+    check(file != INVALID_HANDLE_VALUE && apply() == Result::SaveFailed && ReadText(ini) == original && live.config.programAssignments.empty() &&
+              CaptureTimer::nextTime == deadline && CaptureTimer::GetPreferences().intervalMinutes == before.intervalMinutes &&
+              session.wallpaper.Edited() && WallpaperTest::snapshot.position == DWPOS_FILL,
+          L"blocked combined commit rolls back wallpaper, retains edits and leaves active rules and timer alone");
+    if (file != INVALID_HANDLE_VALUE)
+        CloseHandle(file);
+    check(apply() == Result::RefreshTray && !session.wallpaper.Edited() && live.config.programAssignments.count(L"demo.exe") &&
+              CaptureTimer::GetPreferences().intervalMinutes == 17 && WallpaperTest::snapshot.position == DWPOS_FIT &&
+              ReadText(ini).find(L"Extra=keep") != std::wstring::npos,
+          L"retry publishes all three drafts together and preserves unrelated sections");
+    WallpaperTest::Reset();
+    next = before;
+    check(apply() == Result::Applied && !WallpaperTest::reads && CaptureTimer::GetPreferences().intervalMinutes == before.intervalMinutes,
+          L"capture-only edit skips wallpaper service and tray refresh");
+    auto& wall     = session.wallpaper;
+    auto  monitors = WallpaperTest::snapshot.monitors;
+    wall.Refresh(monitors);
+    wall.rows[0].edit = L"";
+    std::swap(monitors[0], monitors[1]);
+    check(wall.Refresh(monitors) && wall.rows[1].Image().empty() && apply() == Result::SaveFailed && wall.Edited() && WallpaperTest::writes.empty(),
+          L"blank wallpaper input follows the same display across reordering and fails validation without writes");
+    monitors[1].identity += L"-replacement";
+    check(!wall.Refresh(monitors) && !wall.Edited() && wall.rows[1].Image() == monitors[1].image,
+          L"a new display on the same connector does not inherit the old draft");
+}
+
 int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, LPWSTR, int) {
     app.root = ExePath();
     app.root.resize(app.root.find_last_of(L'\\'));
@@ -329,6 +377,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, LPWSTR, int) {
           L"reload reads the saved interval and aligns the next capture");
     check(ReadText(app.ini).find(L"path|fixture=工具") != std::wstring::npos && ReadText(app.ini).find(L"test=chosen.jpg") != std::wstring::npos,
           L"saving capture settings preserves the other sections");
+    CheckSettingsCommit(check);
     auto due = CaptureTimer::nextTime;
     check(CaptureTimer::DelayUntil(due - 6000000000ULL, due) == 600000 && CaptureTimer::DelayUntil(due - 10001, due) == 2,
           L"scheduler uses an aligned delay and rounds fractional milliseconds up");

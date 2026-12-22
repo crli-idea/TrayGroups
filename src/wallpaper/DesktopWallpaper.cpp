@@ -374,6 +374,43 @@ bool Apply(const std::vector<Change>& changes, DESKTOP_WALLPAPER_POSITION positi
     return ReadSnapshot(service, current, error) && ApplySnapshot(service, current, changes, position, changePosition, error, saveDirectory, update);
 }
 
+bool Draft::Edited() const {
+    return position.has_value() || std::any_of(rows.begin(), rows.end(), [](const Row& row) { return row.edit.has_value(); });
+}
+bool Draft::Refresh(std::vector<Monitor> monitors) {
+    // 同时匹配设备路径和硬件身份，避免把已拔下屏幕的草稿交给新屏幕。
+    std::map<std::pair<std::wstring, std::wstring>, std::wstring> pending;
+    for (auto& row : rows)
+        if (row.edit)
+            pending[{row.monitor.devicePath, row.monitor.identity}] = std::move(*row.edit);
+    rows.clear();
+    for (auto& monitor : monitors) {
+        auto& row   = rows.emplace_back();
+        row.monitor = std::move(monitor);
+        if (!row.monitor.connected)
+            continue;
+        if (auto edit = pending.extract({row.monitor.devicePath, row.monitor.identity}))
+            row.edit = std::move(edit.mapped());
+    }
+    return pending.empty();
+}
+
+bool Draft::Apply(const std::wstring& directory, std::wstring& error, PortableIni::Transaction* update) {
+    std::vector<Change> changes;
+    for (const auto& row : rows)
+        if (row.edit)
+            changes.push_back({row.monitor, *row.edit});
+    if (!Wallpaper::Apply(changes, position.value_or(DWPOS_FILL), position.has_value(), error, directory, update))
+        return false;
+    for (auto& row : rows)
+        if (row.edit) {
+            row.monitor.image = std::move(*row.edit);
+            row.edit.reset();
+        }
+    position.reset();
+    return true;
+}
+
 bool Reapply(const std::wstring& directory, std::wstring& error) {
     auto     profile  = PortableIni::Sections(TraySupport::ReadText(PortableIni::Path(directory)));
     auto     images   = profile[L"[monitors]"].AsMap();

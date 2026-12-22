@@ -58,10 +58,9 @@ void Settings::Parse(const std::wstring& text) {
     pathAssignments    = ini[L"[paths]"].AsMap();
     assignments        = ini[L"[icons]"].AsMap(); // 空值表示主动取消分组。
 
-    auto window          = ini[L"[window]"].AsMap();
-    haveSettingsPosition = window.count(L"left") && window.count(L"top");
-    settingsX            = _wtoi(window[L"left"].c_str());
-    settingsY            = _wtoi(window[L"top"].c_str());
+    auto window = ini[L"[window]"].AsMap();
+    if (window.count(L"left") && window.count(L"top"))
+        position = WindowPosition{_wtoi(window.at(L"left").c_str()), _wtoi(window.at(L"top").c_str())};
 }
 static std::wstring WindowSection(int settingsX, int settingsY) {
     return L"[Window]\nLeft=" + Number(settingsX) + L"\nTop=" + Number(settingsY) + L"\n";
@@ -108,26 +107,21 @@ std::wstring Settings::Merge(const std::wstring& original) const {
             L"\nShowNames=" + Number(panel.showNames) + L"\nShowCapture=" + Number(panel.showCapture) + L"\n\n[GroupOrder]\n";
     for (size_t n = 0; n < panel.groupOrder.size(); ++n)
         text += Number(n + 1) + L"=" + Escape(panel.groupOrder[n]) + L"\n";
-    if (haveSettingsPosition)
-        text += L"\n" + WindowSection(settingsX, settingsY);
+    if (position)
+        text += L"\n" + WindowSection(position->left, position->top);
     auto extra = PortableIni::Without(original, {L"[settings]", L"[programs]", L"[paths]", L"[icons]", L"[panel]", L"[grouporder]", L"[window]"});
     if (!extra.empty())
         text += L"\n" + extra;
     return text;
 }
 bool Settings::SaveWindowPosition(const std::wstring& configPath, int left, int top) {
-    std::wstring original;
-    if (!PortableIni::Read(configPath, original))
+    PortableIni::Transaction change(configPath);
+    auto                     saved = PortableIni::Section(change.text, L"[window]");
+    if (saved[L"left"] != Number(left) || saved[L"top"] != Number(top))
+        change.text = PortableIni::Replace(change.text, {L"[window]"}, WindowSection(left, top));
+    if (!change.Save())
         return false;
-    auto saved = PortableIni::Section(original, L"[window]");
-    if (saved[L"left"] != Number(left) || saved[L"top"] != Number(top)) {
-        auto text = PortableIni::Replace(original, {L"[window]"}, WindowSection(left, top));
-        if (!PortableIni::Save(configPath, text))
-            return false;
-    }
-    settingsX            = left;
-    settingsY            = top;
-    haveSettingsPosition = true;
+    position = WindowPosition{left, top};
     return true;
 }
 

@@ -69,10 +69,10 @@ static bool HandleTrayCommand(HWND owner, UINT command) {
         ShowResources();
         return true;
     case WallpaperCommand:
-        ShowSettings(4);
+        ShowSettings(MonitorsPage);
         return true;
     case CaptureTimer::SettingsCommand:
-        ShowSettings(2);
+        ShowSettings(CapturePage);
         return true;
     case CaptureTimer::CaptureNowCommand:
         CaptureTimer::QueueCapture();
@@ -86,7 +86,7 @@ static bool HandleTrayCommand(HWND owner, UINT command) {
     case ReapplyWallpaperCommand: {
         std::wstring error;
         if (Wallpaper::Reapply(app.root, error)) {
-            WallpaperPage::Refresh(app.sheet.pages[4]);
+            WallpaperPage::Refresh(app.sheet.pages[MonitorsPage]);
         } else {
             LogError(error);
             MessageBoxW(owner, error.c_str(), L"重新应用壁纸", MB_ICONWARNING);

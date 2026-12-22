@@ -15,6 +15,9 @@ bool                  IsBusy();
 struct Preferences {
     std::wstring directory, format = L"HH-mm";
     unsigned     intervalMinutes = 10;
+    bool         operator!=(const Preferences& other) const {
+        return directory != other.directory || format != other.format || intervalMinutes != other.intervalMinutes;
+    }
 };
 Preferences GetPreferences();
 SIZE_T      PeakPrivateWorkingSet();

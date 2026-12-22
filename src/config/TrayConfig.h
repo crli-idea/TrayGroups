@@ -1,5 +1,6 @@
 #pragma once
 #include <map>
+#include <optional>
 #include <set>
 #include <string>
 #include <vector>
@@ -15,12 +16,19 @@ struct Panel {
     int                       width = 420, iconSize = 28, columns = 4;
     bool                      showNames = true, showCapture = true;
     std::vector<std::wstring> groupOrder = {L"效率工具", L"影音娱乐", L"连接服务"};
+    bool                      operator!=(const Panel& other) const {
+        return width != other.width || iconSize != other.iconSize || columns != other.columns || showNames != other.showNames ||
+               showCapture != other.showCapture || groupOrder != other.groupOrder;
+    }
+};
+struct WindowPosition {
+    int left, top;
 };
 struct Settings {
     Panel                                panel;
     std::wstring                         iconMatch = L"path-guid";
-    int                                  settingsX = 0, settingsY = 0;
-    bool                                 haveSettingsPosition = false, foldIcons = true, debugLogging = true;
+    std::optional<WindowPosition>        position;
+    bool                                 foldIcons = true, debugLogging = true;
     std::map<std::wstring, std::wstring> assignments, programAssignments, pathAssignments;
     void                                 Load(const std::wstring& path);
     void                                 Parse(const std::wstring& text);

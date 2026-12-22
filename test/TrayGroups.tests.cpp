@@ -506,17 +506,15 @@ static bool IdentityRegression(std::wstring& report) {
     check(escaped.find(L'=') == std::wstring::npos && RulePath(escaped) == Lower(a.path),
           L"INI delimiters and multiline tooltip escaped without changing the saved path");
     WriteText(app.ini, L"[GroupLabelSizes]\n连接=9\n音量=24\n");
-    app.rules.config.settingsX                                           = -500;
-    app.rules.config.settingsY                                           = 80;
-    app.rules.config.haveSettingsPosition                                = true;
+    app.rules.config.position                                            = TrayConfig::WindowPosition{-500, 80};
     app.rules.config.assignments[IconKey(c, app.rules.config.iconMatch)] = L"";
     bool saved                                                           = SaveSettings();
     app.rules.config.assignments.clear();
     app.rules.config.pathAssignments.clear();
     LoadSettings();
     check(saved && app.rules.config.assignments.count(escaped) && PreviewGroup(app.rules, c).empty() &&
-              ReadText(app.ini).find(L"连接=9\n音量=24") != std::wstring::npos && app.rules.config.haveSettingsPosition &&
-              app.rules.config.settingsX == -500 && app.rules.config.settingsY == 80 && app.rules.config.iconMatch == L"path-class-tip",
+              ReadText(app.ini).find(L"连接=9\n音量=24") != std::wstring::npos && app.rules.config.position &&
+              app.rules.config.position->left == -500 && app.rules.config.position->top == 80 && app.rules.config.iconMatch == L"path-class-tip",
           L"INI round-trip: identities, explicit exclusions, paths, per-group sizes and negative window coordinates");
     WriteText(app.ini, ReadText(app.ini) + L"\n[Unknown]\nValue=keep\n");
     app.rules.config.assignments.clear();
@@ -1059,8 +1057,8 @@ static int UiSelfTest(bool layoutOnly) {
     app.rules.config.assignments.clear();
     app.rules.config.programAssignments.clear();
     app.rules.config.pathAssignments.clear();
-    app.rules.config.iconMatch            = L"path-class-id";
-    app.rules.config.haveSettingsPosition = false;
+    app.rules.config.iconMatch = L"path-class-id";
+    app.rules.config.position.reset();
     if (!HiddenPopupRegression(report))
         ok = false;
     if (!GuidRegression(report))
@@ -1073,12 +1071,12 @@ static int UiSelfTest(bool layoutOnly) {
     app.rules.config.assignments.clear();
     app.rules.config.programAssignments.clear();
     app.rules.config.pathAssignments.clear();
-    app.rules.config.foldIcons            = false;
-    app.rules.config.iconMatch            = L"path-class-id";
-    app.rules.config.haveSettingsPosition = false;
-    app.rules.config                      = TrayConfig::Settings{};
-    app.rules.config.foldIcons            = false;
-    app.rules.config.iconMatch            = L"path-class-id";
+    app.rules.config.foldIcons = false;
+    app.rules.config.iconMatch = L"path-class-id";
+    app.rules.config.position.reset();
+    app.rules.config           = TrayConfig::Settings{};
+    app.rules.config.foldIcons = false;
+    app.rules.config.iconMatch = L"path-class-id";
     SaveSettings();
     ShowSettings();
     check(app.sheet.window && IsWindowVisible(app.sheet.window) && ListView_GetItemCount(app.sheet.list) > 0,
@@ -1175,10 +1173,8 @@ static int UiSelfTest(bool layoutOnly) {
     SetDlgItemInt(app.sheet.pages[1], IDC_PANEL_ICON_SIZE, 32, FALSE);
     SetDlgItemInt(app.sheet.pages[1], IDC_PANEL_COLUMNS, 5, FALSE);
     check(IsWindowEnabled(GetDlgItem(app.sheet.window, IDC_APPLY)), L"editing appearance enables the system Apply button");
-    app.rules.config.settingsX            = 140;
-    app.rules.config.settingsY            = 100;
-    app.rules.config.haveSettingsPosition = true;
-    RECT expected                         = SettingsRect();
+    app.rules.config.position = TrayConfig::WindowPosition{140, 100};
+    RECT expected             = SettingsRect();
     SetWindowPos(app.sheet.window, nullptr, expected.left, expected.top, 0, 0, SWP_NOSIZE | SWP_NOZORDER);
     RememberSettingsPosition(app.sheet.window);
     auto beforeClose = ReadText(app.ini);

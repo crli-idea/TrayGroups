@@ -47,11 +47,11 @@ int main() {
     Check(parsed.panel.groupOrder == std::vector<std::wstring>{L"影音", L"工具", L"其他"} && parsed.assignments.count(L"x") &&
               parsed.assignments.at(L"x").empty(),
           "group order follows file order even with repeated keys, and an empty rule stays explicit");
-    Check(parsed.haveSettingsPosition && parsed.settingsX == -1920 && parsed.settingsY == -80,
+    Check(parsed.position && parsed.position->left == -1920 && parsed.position->top == -80,
           "saved positions support negative coordinates on both axes");
     parsed.Parse(L"[GroupOrder]\n1=\n[Window]\nTop=10\n");
-    Check(!parsed.haveSettingsPosition && parsed.panel.groupOrder.empty() && parsed.assignments.empty() && parsed.panel.width == 420 &&
-              parsed.debugLogging && parsed.iconMatch == L"path-guid",
+    Check(!parsed.position && parsed.panel.groupOrder.empty() && parsed.assignments.empty() && parsed.panel.width == 420 && parsed.debugLogging &&
+              parsed.iconMatch == L"path-guid",
           "reload resets unspecified values and requires both window coordinates");
 
     TrayItem icon;
@@ -81,12 +81,12 @@ int main() {
     WriteText(path, ReadText(path) + L"\n[Custom]\nValue=keep\n");
     bool positioned = config.SaveWindowPosition(path, -500, 80);
     loaded.Load(path);
-    Check(positioned && loaded.assignments[key] == L"工具" && loaded.settingsX == -500 && loaded.settingsY == 80 && loaded.haveSettingsPosition &&
+    Check(positioned && loaded.assignments[key] == L"工具" && loaded.position && loaded.position->left == -500 && loaded.position->top == 80 &&
               ReadText(path).find(L"Value=keep") != std::wstring::npos,
           "saving position preserves unapplied groups and unknown settings");
     bool paused = TrayConfig::PauseFolding(path);
     loaded.Load(path);
-    Check(paused && !loaded.foldIcons && loaded.settingsX == -500 && loaded.assignments[key] == L"工具" &&
+    Check(paused && !loaded.foldIcons && loaded.position && loaded.position->left == -500 && loaded.assignments[key] == L"工具" &&
               ReadText(path).find(L"Value=keep") != std::wstring::npos,
           "restore pause changes only the folding flag");
 
