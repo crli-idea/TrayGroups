@@ -4,8 +4,8 @@
 
 // Read-only snapshot. Does not change icon state or send application callbacks.
 int WINAPI wWinMain(HINSTANCE,HINSTANCE,LPWSTR,int){
-    auto icons=Explorer::ReadLocations(app.recovery.records);unsigned hiddenCount=0;std::wstring report;
-    HWND host=FindWindowW(AppClass,nullptr);DWORD hostPid=0;if(host)GetWindowThreadProcessId(host,&hostPid);
+    auto icons=Explorer::ReadLocations(app.tray.recovery.records);unsigned hiddenCount=0;std::wstring report;
+    HWND host=FindWindowW(Update::HostClass,nullptr);DWORD hostPid=0;if(host)GetWindowThreadProcessId(host,&hostPid);
     report=L"host="+std::to_wstring((ULONG_PTR)host)+L" pid="+std::to_wstring(hostPid)+L"\n";
     for(const auto& item:icons){
         bool hidden=(item.state&TBSTATE_HIDDEN)!=0;hiddenCount+=hidden;

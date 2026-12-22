@@ -3,8 +3,8 @@
 #include "TrayList.h"
 
 static constexpr UINT                            PopupStatusTimer = 2201;
-static constexpr std::pair<UINT, const wchar_t*> PanelButtons[]   = {{CaptureMenu::CaptureNowCommand, L"立即截图"},
-                                                                     {CaptureMenu::SettingsCommand, L"截图设置"},
+static constexpr std::pair<UINT, const wchar_t*> PanelButtons[]   = {{IDC_CAPTURE_NOW, L"立即截图"},
+                                                                     {IDC_CAPTURE_SETTINGS, L"截图设置"},
                                                                      {IDC_RESTORE_ALL, L"恢复全部"}};
 std::wstring                                     PanelWindow::Caption(const TrayItem& item, int cellWidth, bool unique) const {
     auto label = TrayPanel::FriendlyIconName(item);
@@ -69,7 +69,7 @@ void PanelWindow::PerformTile(int tile, int action, bool keyboard) {
         point     = {(rect.left + rect.right) / 2, rect.bottom};
         ClientToScreen(window, &point);
     }
-    auto send = activate;
+    auto send = std::move(activate);
     Close();
     send(item, action, point);
 }
@@ -218,16 +218,17 @@ void PanelWindow::Open(HWND owner, POINT position, const TrayConfig::Panel& popu
     for (const auto& item : data.icons)
         ++perPath[item.path];
     icons.reserve(data.count);
+    size_t source = 0;
     for (size_t n = 0; n < data.groups.size(); ++n) {
         LVGROUP group{sizeof(group)};
-        group.mask            = LVGF_HEADER | LVGF_GROUPID;
-        group.iGroupId        = (int)n;
-        auto& [name, entries] = data.groups[n];
-        auto title            = name + L" (" + std::to_wstring(entries.size()) + L")";
-        group.pszHeader       = title.data();
+        group.mask                  = LVGF_HEADER | LVGF_GROUPID;
+        group.iGroupId              = (int)n;
+        const auto& [name, entries] = data.groups[n];
+        auto title                  = name + L" (" + std::to_wstring(entries) + L")";
+        group.pszHeader             = title.data();
         ListView_InsertGroup(list, -1, &group);
-        for (auto source : entries) {
-            auto& icon  = data.icons[source];
+        for (size_t i = 0; i < entries; ++i) {
+            auto& icon  = data.icons[source++];
             auto  label = popupOptions.showNames ? Caption(icon, cellWidth - px(6), perPath.at(icon.path) == 1) : L"";
             int   index = painter.Add(images, icon);
             if (UiStyle::Insert(list, (int)icons.size(), std::move(label), index >= 0 ? index : I_IMAGENONE, group.iGroupId) >= 0)

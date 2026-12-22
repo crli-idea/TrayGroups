@@ -20,14 +20,14 @@ static void CALLBACK InspectorTimer(HWND, UINT, UINT_PTR timer, DWORD) {
         wchar_t text[16384]={};GetDlgItemTextW(dialog,IDC_DETAIL_TEXT,text,16384);
         inspectorUiOk&=std::wstring(text).find(inspectorExpectedKey)!=std::wstring::npos;
         inspectorUiOk&=(GetWindowLongPtrW(GetDlgItem(dialog,IDC_DETAIL_TEXT),GWL_STYLE)&ES_READONLY)!=0;
-        SaveTestWindow(dialog,app.root+L"\\icon-details-preview.bmp");
+        SaveTestWindow(dialog,app.tray.root+L"\\icon-details-preview.bmp");
         SendMessageW(dialog,WM_COMMAND,IDOK,0);
     } else {
         inspectorUiOk&=ListView_GetItemCount(GetDlgItem(dialog,IDC_RULE_LIST))==1;
         SendDlgItemMessageW(dialog,IDC_RULE_TARGET,CB_SETCURSEL,0,0);
         SendMessageW(dialog,WM_COMMAND,IDC_RULE_REBIND,0);
         inspectorUiOk&=ListView_GetItemCount(GetDlgItem(dialog,IDC_RULE_LIST))==0;
-        SaveTestWindow(dialog,app.root+L"\\rule-manager-preview.bmp");
+        SaveTestWindow(dialog,app.tray.root+L"\\rule-manager-preview.bmp");
         SendMessageW(dialog,WM_COMMAND,inspectorCancel?IDCANCEL:IDOK,0);
     }
 }

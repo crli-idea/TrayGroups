@@ -1,6 +1,6 @@
 # 测试目录
 
-`architecture.ps1` 检查源文件清单与目录之间的包含关系，随 `cli.ps1` 自动运行。命令行测试单独链接 `session`、`explorer`、`tray` 和 `config`，用样例核对 T 面板与 CLI 的图标顺序，确认候选分组不会改变常驻会话或恢复记录。`capture-integration.ps1` 还会在同一进程创建两个托盘会话，确认一份恢复日志损坏不会改变另一个会话的状态或文件。
+`architecture.ps1` 检查源文件清单与目录之间的包含关系，随 `cli.ps1` 自动运行。窗口集成测试使用独立的宿主实例，与发布版链接相同的主窗口、菜单和对话框实现。命令行测试单独链接 `session`、`explorer`、`tray` 和 `config`，用样例核对 T 面板与 CLI 的图标顺序，确认候选分组不会改变常驻会话或恢复记录。`capture-integration.ps1` 还会在同一进程创建两个托盘会话，确认一份恢复日志损坏不会改变另一个会话的状态或文件。
 
 `NativeTrayPanel.tests.h` 验证系统 ListView 多组同时展开、四列、图标快照隔离、重绘句柄稳定、固定截图区、滚动到达最后图标和 Esc；自测图在 `build/native-panel-preview.bmp`。`core-modules.ps1` 验证配置默认值、往返和非法参数处理。`ui-preview/` 是独立离线 HTML 设计预览，不参与原生程序运行。
 

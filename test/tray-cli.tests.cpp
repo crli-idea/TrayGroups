@@ -76,6 +76,12 @@ struct Scenario : TrayIdentity::Grouping {
     }
 };
 
+static auto OrderedIds(const Model& model) {
+    std::vector<UINT> ids;
+    for (const auto& icon : model.icons)
+        ids.push_back(icon.id);
+    return ids;
+}
 void PanelCases(Scenario scenario) {
     auto list  = scenario.Scan(Desktop(), closed);
     auto model = Build(list, scenario.config);
@@ -85,29 +91,29 @@ void PanelCases(Scenario scenario) {
     for (auto& icon : session.icons)
         icon.image = CopyIcon(LoadIconW(nullptr, IDI_APPLICATION));
     auto panel = session.PreparePanel();
-    Check(panel.count == 14 && DisplayOrder(panel) == DisplayOrder(model) && panel.icons[12].group == model.rows[12].group &&
-              session.icons[12].group.empty() && !panel.icons[12].addressKnown && session.recovery.records.empty(),
+    Check(panel.count == 14 && OrderedIds(panel) == OrderedIds(model) && panel.icons[6].group == model.rows[6].group &&
+              session.icons[12].group.empty() && !panel.icons[6].addressKnown && session.recovery.records.empty(),
           "headless session prepares the CLI order without claiming the candidate or changing the live group");
     session.icons.clear();
-    Check(panel.icons.size() == list.size() && panel.icons.front().tip == list.front().tip && panel.icons.front().runtime == list.front().runtime &&
-              panel.icons.front().image, "displayed snapshot retains its tooltip, image and click identity across refreshes");
+    Check(panel.icons.size() == list.size() && panel.icons[8].tip == list.front().tip && panel.icons[8].runtime == list.front().runtime &&
+              panel.icons[8].image, "displayed snapshot retains its tooltip, image and click identity across refreshes");
     Check(model.count == 14 && model.groups.size() == 3 && model.groups[0].name == L"工具" && model.groups[1].name == L"系统" &&
               model.groups[2].name == L"常用",
           "saved order with empty groups omitted");
-    Check(model.rows[12].status == Status::Candidate && model.rows[13].status == Status::Candidate && !list[12].addressKnown && !list[12].usesGuid &&
+    Check(model.rows[6].status == Status::Candidate && model.rows[7].status == Status::Candidate && !list[12].addressKnown && !list[12].usesGuid &&
               list[12].group.empty(),
           "a display candidate never grants a GUID or recovery ownership");
     auto inferred = list[12];
     ApplyHint(inferred, scenario.config);
-    Check(inferred.matchStatus.find(L"推测匹配") != std::wstring::npos && inferred.group == model.rows[12].group && !inferred.usesGuid &&
-              !inferred.addressKnown && !CanFold(inferred) && std::wstring(Reason(model.rows[12].status)) == L"guid-candidate",
+    Check(inferred.matchStatus.find(L"推测匹配") != std::wstring::npos && inferred.group == model.rows[6].group && !inferred.usesGuid &&
+              !inferred.addressKnown && !CanFold(inferred) && std::wstring(Reason(model.rows[6].status)) == L"guid-candidate",
           "inferred matches label the display copy and keep the original CLI reason");
     Check(model.rows[14].status == Status::NoRule && model.rows[15].status == Status::NoRule && model.rows[16].status == Status::Visible &&
               model.rows[17].status == Status::NoCallback,
           "same-path sibling, explicit exclusions, visible icons and missing callbacks stay out");
     auto again = scenario.Scan(Desktop(), opened);
     auto next  = Build(again, scenario.config);
-    Check(next.count == 14 && DisplayOrder(model) == DisplayOrder(next), "opening overflow retains the identical icons and order");
+    Check(next.count == 14 && OrderedIds(model) == OrderedIds(next), "opening overflow retains the identical icons and order");
     auto failed = scenario;
     auto absent = failed.Scan(Desktop(), {false, Missing, Valid});
     Check(Build(absent, failed.config).count == 12, "a closed overflow cannot reuse failed GUIDs");
@@ -136,7 +142,10 @@ void PanelCases(Scenario scenario) {
     auto samePath = Desktop();
     samePath.push_back(Icon(41, L"one"));
     auto pending = scenario.Scan(samePath, closed);
-    Check(pending[0].pending && pending.back().pending && Build(pending, scenario.config).rows[0].status == Status::Pending,
+    auto pendingModel = Build(pending, scenario.config);
+    auto first = std::ranges::find(pendingModel.icons, 1u, &TrayItem::id);
+    Check(pending[0].pending && pending.back().pending && first != pendingModel.icons.end() &&
+              pendingModel.rows[first - pendingModel.icons.begin()].status == Status::Pending,
           "new path collision blocks both icons until the rule is refined");
     auto item   = list.front();
     auto other  = item;
@@ -160,7 +169,7 @@ void RefreshCases(Scenario scenario) {
         auto model = Build(scan, scenario.config);
         stable &= model.count == 14;
         for (size_t i = 0; i < scan.size(); ++i) {
-            UINT        id  = scan[i].id;
+            UINT        id  = model.icons[i].id;
             const auto& row = model.rows[i];
             stable &= row.Shown() == (id <= 14);
             if (id <= 14)
@@ -182,7 +191,7 @@ void RefreshCases(Scenario scenario) {
     Check(Build(missing, scenario.config).count == 13 && reappeared[12].panelHint.empty(),
           "removal drops cached evidence even when the same handle comes back");
     auto empty = Build({}, scenario.config);
-    Check(!empty.count && empty.groups.empty() && DisplayOrder(empty).empty(), "an empty desktop has no stale rows or empty headings");
+    Check(!empty.count && empty.groups.empty() && OrderedIds(empty).empty(), "an empty desktop has no stale rows or empty headings");
 }
 
 void EditCases() {
@@ -270,17 +279,19 @@ void EventCases() {
           "v4 mouse and keyboard activate T once");
     Check(v4(WM_RBUTTONUP) == Action::Ignore && v4(WM_CONTEXTMENU) == Action::OpenMenu, "v4 right click opens one menu");
     Check(Decode(MAKELPARAM(NIN_SELECT, 7)) == Action::Ignore, "foreign tray IDs are ignored");
-    static std::string calls;
-    const Timers timers{[] { calls += 'C'; }, [] { calls += 'R'; }, [] { calls += 'F'; }, [] { calls += 'T'; }};
-    auto tick = [&](bool running, bool editing) {
-        calls.clear();
-        for (UINT_PTR id : {UINT_PTR(CaptureTimer::IntegratedTimer), RestoreTimer, ReFoldTimer, RefreshTimer, UINT_PTR(4), ResourceTimer})
-            timers.Dispatch(id, running, editing);
-        return calls;
+    using Timers = std::vector<UINT_PTR>;
+    auto tick = [](bool running, bool editing) {
+        Timers active;
+        for (auto id : Timers{CaptureTimer::IntegratedTimer, RestoreTimer, ReFoldTimer, RefreshTimer, 4, ResourceTimer})
+            if (auto timer = Timer(id, running, editing))
+                active.push_back(timer);
+        return active;
     };
-    Check(tick(true, false) == "CRFT", "host timers dispatch once and ignore timers owned by other windows");
-    Check(tick(true, true) == "CRF", "editing suspends refresh but keeps capture and refold scheduled");
-    Check(tick(false, false) == "R" && tick(false, true) == "R", "only restoration retries survive shutdown");
+    Check(tick(true, false) == Timers{CaptureTimer::IntegratedTimer, RestoreTimer, ReFoldTimer, RefreshTimer},
+          "host handles only its own timers");
+    Check(tick(true, true) == Timers{CaptureTimer::IntegratedTimer, RestoreTimer, ReFoldTimer},
+          "editing suspends refresh but keeps capture and refold scheduled");
+    Check(tick(false, false) == Timers{RestoreTimer} && tick(false, true) == Timers{RestoreTimer}, "only restoration retries survive shutdown");
 }
 
 void ClickCases(Scenario scenario) {

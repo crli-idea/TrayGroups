@@ -114,38 +114,34 @@ Decision Decide(const TrayItem& icon, const TrayConfig::Settings& config) {
     return {Status::Callback, icon.group, L"仅在面板"};
 }
 Model Build(std::vector<TrayItem> icons, const TrayConfig::Settings& config) {
+    // 配置中的组优先，其他组按名称排序，不显示在面板的图标统一排到最后。
+    std::map<std::wstring, size_t> ranks;
+    for (const auto& name : config.panel.groupOrder)
+        ranks.try_emplace(name, ranks.size());
+    using GroupKey = std::pair<size_t, std::wstring>;
+    std::map<GroupKey, std::vector<size_t>> groups;
+    std::vector<Decision>                   decisions;
+    decisions.reserve(icons.size());
+    for (size_t i = 0; i < icons.size(); ++i) {
+        const auto& row      = decisions.emplace_back(Decide(icons[i], config));
+        auto        rank     = ranks.find(row.group);
+        auto        priority = rank == ranks.end() ? ranks.size() : rank->second;
+        groups[row.Shown() ? GroupKey{priority, row.group} : GroupKey{ranks.size() + 1, {}}].push_back(i);
+    }
     Model result;
+    result.icons.reserve(icons.size());
     result.rows.reserve(icons.size());
-    std::map<std::wstring, std::vector<size_t>> groups;
-    for (size_t n = 0; n < icons.size(); ++n) {
-        result.rows.push_back(Decide(icons[n], config));
-        const auto& row = result.rows.back();
-        if (row.Shown()) {
-            groups[row.group].push_back(n);
-            ++result.count;
+    for (const auto& [key, indices] : groups) {
+        if (!key.second.empty()) {
+            result.groups.push_back({key.second, indices.size()});
+            result.count += indices.size();
+        }
+        for (auto i : indices) {
+            result.icons.push_back(std::move(icons[i]));
+            result.rows.push_back(std::move(decisions[i]));
         }
     }
-    for (const auto& name : config.panel.groupOrder) {
-        auto found = groups.find(name);
-        if (found != groups.end()) {
-            result.groups.push_back({name, std::move(found->second)});
-            groups.erase(found);
-        }
-    }
-    for (auto& [name, indices] : groups)
-        result.groups.push_back({name, std::move(indices)});
-    result.icons = std::move(icons);
     return result;
-}
-std::vector<size_t> DisplayOrder(const Model& model) {
-    std::vector<size_t> order;
-    order.reserve(model.rows.size());
-    for (const auto& group : model.groups)
-        order.insert(order.end(), group.indices.begin(), group.indices.end());
-    for (size_t n = 0; n < model.rows.size(); ++n)
-        if (!model.rows[n].Shown())
-            order.push_back(n);
-    return order;
 }
 const wchar_t* Reason(Status status) {
     static constexpr const wchar_t* names[] = {L"registered", L"callback", L"guid-candidate", L"pending", L"no-rule", L"no-callback", L"visible"};

@@ -82,7 +82,7 @@ static bool PumpButtonMessages(const std::function<bool()> &done) {
     do {
         MSG message;
         while (PeekMessageW(&message, nullptr, 0, 0, PM_REMOVE)) {
-            if (!ProcessSettingsMessage(message)) {
+            if (!app.sheet.Process(message)) {
                 TranslateMessage(&message);
                 DispatchMessageW(&message);
             }
@@ -96,7 +96,7 @@ static bool PumpButtonMessages(const std::function<bool()> &done) {
 static bool WaitForButtonIcon(UINT id) {
     // Shell_NotifyIcon 的返回不代表 Explorer 已完成工具栏更新，等待可扫描的注册状态。
     return PumpButtonMessages([&] {
-        auto tray = app.ReadTray(false);
+        auto tray = app.tray.ReadTray(false);
         return std::any_of(tray.begin(), tray.end(), [&](const TrayItem &icon) {
             return icon.owner == app.window && icon.id == id;
         });
@@ -132,18 +132,18 @@ static bool TrayMenuRegression(std::wstring &report, const TrayItem &fixture, bo
         return true;
     };
     auto previousRequests = Update::testRequests;
-    check(choose(CheckUpdateCommand) && Update::testRequests == previousRequests + 1,
+    check(choose(IDC_CHECK_UPDATE) && Update::testRequests == previousRequests + 1,
           L"tray update command starts one manual check");
     check(choose(SettingsCommand) && app.sheet.window && TabCtrl_GetCurSel(PropSheet_GetTabControl(app.sheet.window)) == 0,
           L"tray Settings opens the grouping page");
-    check(choose(CaptureMenu::SettingsCommand) && TabCtrl_GetCurSel(PropSheet_GetTabControl(app.sheet.window)) == 2,
+    check(choose(IDC_CAPTURE_SETTINGS) && TabCtrl_GetCurSel(PropSheet_GetTabControl(app.sheet.window)) == 2,
           L"tray Capture Settings selects the screenshot page");
     check(choose(WallpaperCommand) && TabCtrl_GetCurSel(PropSheet_GetTabControl(app.sheet.window)) == 4,
           L"tray Wallpaper opens the wallpaper page");
-    check(choose(ResourcesCommand) && app.resources.window && IsWindowVisible(app.resources.window),
+    check(choose(IDC_RESOURCES) && app.resources.window && IsWindowVisible(app.resources.window),
           L"tray Resources shows the process information window");
     auto previousResource = app.resources.window;
-    check(choose(CaptureMenu::ResourcesCommand) && app.resources.window && app.resources.window == previousResource &&
+    check(choose(CaptureResourcesCommand) && app.resources.window && app.resources.window == previousResource &&
               IsWindowVisible(app.resources.window) && ControlText(GetDlgItem(app.resources.window, IDC_DETAIL_TEXT)).find(L"最近截图采样峰值") != std::wstring::npos,
           L"both menu entries share one resource window including screenshot memory");
     if (app.resources.window)
@@ -153,7 +153,7 @@ static bool TrayMenuRegression(std::wstring &report, const TrayItem &fixture, bo
     check(choose(ToggleLogCommand) && DebugLog::enabled.load() != previousLogging,
           L"tray logging toggle switches the runtime preference");
     TrayConfig::Settings saved;
-    saved.Load(app.ini);
+    saved.Load(app.tray.ini);
     auto updatedMenu = CreateRootMenu();
     check(saved.debugLogging == DebugLog::enabled.load() &&
               bool(GetMenuState(updatedMenu, ToggleLogCommand, MF_BYCOMMAND) & MF_CHECKED) ==
@@ -164,22 +164,22 @@ static bool TrayMenuRegression(std::wstring &report, const TrayItem &fixture, bo
 
     testOpenTrayText = RecordTrayText;
     trayTextRequest.clear();
-    check(choose(EditConfigCommand) && trayTextRequest == app.ini,
+    check(choose(EditConfigCommand) && trayTextRequest == app.tray.ini,
           L"tray Edit Config requests the active groups.ini");
     auto logPath = DebugLog::path;
-    DebugLog::Initialize(app.root);
+    DebugLog::Initialize(app.tray.root);
     check(choose(OpenLogCommand) && trayTextRequest == DebugLog::path,
           L"tray Open Log requests the active debug log");
     DebugLog::path = logPath;
     testOpenTrayText = nullptr;
-    auto changed = app.rules.config;
+    auto changed = app.tray.rules.config;
     changed.panel.width = 502;
     changed.iconMatch = L"path-class-tip";
-    check(changed.Save(app.ini) && choose(ReloadCommand) &&
-              PumpButtonMessages([] { return app.rules.config.panel.width == 502; }) &&
+    check(changed.Save(app.tray.ini) && choose(ReloadCommand) &&
+              PumpButtonMessages([] { return app.tray.rules.config.panel.width == 502; }) &&
               GetDlgItemInt(app.sheet.pages[1], IDC_PANEL_WIDTH, nullptr, FALSE) == 502 &&
               SendMessageW(app.sheet.match, CB_GETCURSEL, 0, 0) == 2 &&
-              app.sheet.draft.config.iconMatch == changed.iconMatch,
+              app.sheet.edit.draft.config.iconMatch == changed.iconMatch,
           L"tray Reload updates settings, visible fields and the draft in an already open sheet");
     if (app.sheet.window)
         SendMessageW(app.sheet.window, WM_SYSCOMMAND, SC_CLOSE, 0);
@@ -188,37 +188,37 @@ static bool TrayMenuRegression(std::wstring &report, const TrayItem &fixture, bo
     auto locked = CaptureTimer::locked;
     CaptureTimer::paused = false;
     CaptureTimer::locked = false;
-    check(choose(CaptureMenu::PauseCommand) && CaptureTimer::paused,
+    check(choose(PauseCommand) && CaptureTimer::paused,
           L"tray Pause disables scheduled screenshots");
     updatedMenu = CreateRootMenu();
     HMENU captureMenu = GetSubMenu(updatedMenu, 2);
     wchar_t status[80] = {};
     GetMenuStringW(captureMenu, 0, status, 80, MF_BYPOSITION);
-    check((GetMenuState(captureMenu, CaptureMenu::PauseCommand, MF_BYCOMMAND) & MF_CHECKED) &&
+    check((GetMenuState(captureMenu, PauseCommand, MF_BYCOMMAND) & MF_CHECKED) &&
               std::wstring(status).find(L"暂停") != std::wstring::npos,
           L"paused capture menu shows its checkmark and paused status");
     DestroyMenu(updatedMenu);
-    check(choose(CaptureMenu::PauseCommand) && !CaptureTimer::paused,
+    check(choose(PauseCommand) && !CaptureTimer::paused,
           L"tray Pause can resume the schedule");
     auto encoder = CaptureTimer::testCapture;
     CaptureTimer::testCapture = ButtonCapture;
     unsigned captures = buttonCaptureCount.load();
-    check(choose(CaptureMenu::CaptureNowCommand) && PumpButtonMessages([&] {
+    check(choose(IDC_CAPTURE_NOW) && PumpButtonMessages([&] {
               return buttonCaptureCount == captures + 1 && !CaptureTimer::IsBusy();
           }),
           L"tray Capture Now calls the screenshot worker and receives completion");
     CaptureTimer::testCapture = encoder;
     CaptureTimer::testOpenFolder = ButtonFolder;
     buttonFolderRequest.clear();
-    check(choose(CaptureMenu::FolderCommand) &&
+    check(choose(IDC_CAPTURE_FOLDER) &&
               buttonFolderRequest == CaptureTimer::GetPreferences().directory,
           L"tray Open Folder requests the configured screenshot directory");
     CaptureTimer::testOpenFolder = nullptr;
     CaptureTimer::paused = paused;
     CaptureTimer::locked = locked;
 
-    auto image = app.root + L"\\menu-wallpaper.bmp";
-    auto defaults = PortableIni::Path(app.root);
+    auto image = app.tray.root + L"\\menu-wallpaper.bmp";
+    auto defaults = PortableIni::Path(app.tray.root);
     auto savedDefaults = ReadText(defaults);
     bool wallFixture = WallpaperTest::MakeImage(image) &&
                        WriteText(defaults, L"[ByResolution]\n640x480=menu-wallpaper.bmp\n");
@@ -236,12 +236,12 @@ static bool TrayMenuRegression(std::wstring &report, const TrayItem &fixture, bo
     DeleteFileW(image.c_str());
 
     // 只隐藏本测试自己的图标，再用菜单恢复。
-    app.rules.config.iconMatch = L"path-class-id";
-    app.rules.config.foldIcons = true;
-    app.Refresh(true);
+    app.tray.rules.config.iconMatch = L"path-class-id";
+    app.tray.rules.config.foldIcons = true;
+    app.tray.Refresh(true);
     bool previouslyHidden = hasFixture && !VisibleAtRuntime(fixture.runtime);
-    check(choose(RestoreCommand) && previouslyHidden && VisibleAtRuntime(fixture.runtime) &&
-              !app.rules.config.foldIcons && app.recovery.records.empty(),
+    check(choose(IDC_RESTORE_ALL) && previouslyHidden && VisibleAtRuntime(fixture.runtime) &&
+              !app.tray.rules.config.foldIcons && app.tray.recovery.records.empty(),
           L"tray Restore All restores the test icon and pauses folding");
     MSG exit = {};
     check(choose(ExitCommand) && PeekMessageW(&exit, app.window, StopApp, StopApp, PM_REMOVE),
@@ -259,14 +259,14 @@ static bool SettingsButtonsRegression(std::wstring &report) {
         report += (value ? L"PASS: " : L"FAIL: ") + std::wstring(name) + L"\n";
         ok &= value;
     };
-    auto previous = app.rules.config;
-    auto previousMatch = app.rules.bindings;
-    auto previousRecovery = app.recovery.path;
-    app.recovery.path = app.root + L"\\buttons-recovery.ini";
-    app.rules.config = TrayConfig::Settings{};
-    app.rules.config.iconMatch = L"path-class-id";
-    app.rules.config.foldIcons = false;
-    app.rules.config.Save(app.ini);
+    auto previous = app.tray.rules.config;
+    auto previousMatch = app.tray.rules.bindings;
+    auto previousRecovery = app.tray.recovery.path;
+    app.tray.recovery.path = app.tray.root + L"\\buttons-recovery.ini";
+    app.tray.rules.config = TrayConfig::Settings{};
+    app.tray.rules.config.iconMatch = L"path-class-id";
+    app.tray.rules.config.foldIcons = false;
+    app.tray.rules.config.Save(app.tray.ini);
     NOTIFYICONDATAW notification = {};
     notification.cbSize = sizeof(notification);
     notification.hWnd = app.window;
@@ -280,7 +280,7 @@ static bool SettingsButtonsRegression(std::wstring &report) {
     check(added, L"button fixture registers only this test process's icon");
     check(WaitForButtonIcon(notification.uID),
           L"Explorer completes the button fixture registration before UI actions");
-    ShowSettings();
+    app.ShowSettings();
     std::set<std::pair<int, int>> inventory, clicked;
     for (int page = -1; page < SettingsPageCount; ++page) {
         HWND parent = page < 0 ? app.sheet.window : app.sheet.pages[page];
@@ -296,7 +296,7 @@ static bool SettingsButtonsRegression(std::wstring &report) {
     }
     auto click = [&](int page, int id) {
         if (page >= 0)
-            SelectSettingsPage(page);
+            app.sheet.Select(page);
         HWND button = GetDlgItem(page < 0 ? app.sheet.window : app.sheet.pages[page], id);
         bool available = button && IsWindowEnabled(button);
         if (available) {
@@ -311,10 +311,10 @@ static bool SettingsButtonsRegression(std::wstring &report) {
           L"Focus notifications neither start an update nor enable Apply");
     check(click(5, IDC_CHECK_UPDATE) && Update::testRequests == requests + 1,
           L"About starts the same update check as the tray menu");
-    SelectSettingsPage(0);
+    app.sheet.Select(0);
     auto selectFixture = [&]() -> int {
-        for (int n = 0; n < (int)app.sheet.icons.size(); ++n)
-            if (app.sheet.icons[n].owner == app.window && app.sheet.icons[n].id == notification.uID) {
+        for (int n = 0; n < (int)app.sheet.edit.icons.size(); ++n)
+            if (app.sheet.edit.icons[n].owner == app.window && app.sheet.edit.icons[n].id == notification.uID) {
                 ListView_SetItemState(app.sheet.list, -1, 0, LVIS_SELECTED);
                 ListView_SetItemState(app.sheet.list, n, LVIS_SELECTED | LVIS_FOCUSED,
                                       LVIS_SELECTED | LVIS_FOCUSED);
@@ -326,11 +326,11 @@ static bool SettingsButtonsRegression(std::wstring &report) {
     check(row >= 0, L"settings list includes the isolated fixture");
     TrayItem fixture;
     if (row >= 0)
-        fixture = app.sheet.icons[row];
-    buttonExpectedKey = IconKey(fixture, app.sheet.draft.config.iconMatch);
+        fixture = app.sheet.edit.icons[row];
+    buttonExpectedKey = IconKey(fixture, app.sheet.edit.draft.config.iconMatch);
     auto stale = fixture;
     stale.id += 100000;
-    auto staleKey = IconKey(stale, app.sheet.draft.config.iconMatch);
+    auto staleKey = IconKey(stale, app.sheet.edit.draft.config.iconMatch);
     auto modal = [&](int mode, int id) {
         buttonModalMode = mode;
         buttonModalOk = true;
@@ -345,19 +345,19 @@ static bool SettingsButtonsRegression(std::wstring &report) {
               L"Icon Details button opens the selected icon and its Close button works");
         check(modal(2, IDC_ICON_DETAILS),
               L"Icon Details child window also closes through its title-bar X");
-        app.sheet.draft.config.assignments[staleKey] = L"按钮测试组";
-        check(modal(3, IDC_MANAGE_RULES) && app.sheet.draft.config.assignments.count(staleKey),
+        app.sheet.edit.draft.config.assignments[staleKey] = L"按钮测试组";
+        check(modal(3, IDC_MANAGE_RULES) && app.sheet.edit.draft.config.assignments.count(staleKey),
               L"Rule Manager refresh/delete work and Cancel rejects staged deletion");
-        check(modal(4, IDC_MANAGE_RULES) && app.sheet.draft.config.assignments.count(staleKey),
+        check(modal(4, IDC_MANAGE_RULES) && app.sheet.edit.draft.config.assignments.count(staleKey),
               L"Rule Manager title-bar X rejects staged deletion");
         check(
-            modal(5, IDC_MANAGE_RULES) && !app.sheet.draft.config.assignments.count(staleKey) &&
-                app.sheet.draft.config.assignments[buttonExpectedKey] == L"按钮测试组",
+            modal(5, IDC_MANAGE_RULES) && !app.sheet.edit.draft.config.assignments.count(staleKey) &&
+                app.sheet.edit.draft.config.assignments[buttonExpectedKey] == L"按钮测试组",
             L"Rule Manager rebind and OK stage the selected live icon without saving prematurely");
         selectFixture();
         SendMessageW(app.sheet.pages[0], WM_COMMAND, MAKEWPARAM(IDC_UNGROUP, BN_KILLFOCUS), (LPARAM)GetDlgItem(app.sheet.pages[0], IDC_UNGROUP));
-        check(app.sheet.draft.config.assignments[buttonExpectedKey] == L"按钮测试组", L"Leaving the Ungroup button keeps the selected group");
-        check(click(0, IDC_UNGROUP) && app.sheet.draft.config.assignments[buttonExpectedKey].empty() &&
+        check(app.sheet.edit.draft.config.assignments[buttonExpectedKey] == L"按钮测试组", L"Leaving the Ungroup button keeps the selected group");
+        check(click(0, IDC_UNGROUP) && app.sheet.edit.draft.config.assignments[buttonExpectedKey].empty() &&
                   VisibleAtRuntime(fixture.runtime),
               L"Ungroup button changes only the selected draft icon");
         SetWindowTextW(app.sheet.group, L"按钮测试组");
@@ -368,13 +368,13 @@ static bool SettingsButtonsRegression(std::wstring &report) {
     click(1, IDC_PANEL_NAMES);
     click(1, IDC_PANEL_CAPTURE);
     click(3, IDC_FOLD);
-    check(click(-1, IDC_APPLY) && app.sheet.window && app.rules.config.panel.showNames != names &&
-              app.rules.config.panel.showCapture != footer && app.rules.config.foldIcons,
+    check(click(-1, IDC_APPLY) && app.sheet.window && app.tray.rules.config.panel.showNames != names &&
+              app.tray.rules.config.panel.showCapture != footer && app.tray.rules.config.foldIcons,
           L"both appearance checkboxes, Fold checkbox and Apply persist their new values");
     check(row < 0 || !VisibleAtRuntime(fixture.runtime),
           L"Apply really hides only the grouped fixture");
-    check(click(3, IDC_RESTORE_ALL) && PumpButtonMessages([&] { return app.recovery.records.empty(); }) &&
-              (row < 0 || VisibleAtRuntime(fixture.runtime)) && !app.rules.config.foldIcons &&
+    check(click(3, IDC_RESTORE_ALL) && PumpButtonMessages([&] { return app.tray.recovery.records.empty(); }) &&
+              (row < 0 || VisibleAtRuntime(fixture.runtime)) && !app.tray.rules.config.foldIcons &&
               IsDlgButtonChecked(app.sheet.pages[3], IDC_FOLD) == BST_UNCHECKED,
           L"Restore All button restores owned icons, pauses folding and unchecks the Fold control");
     check(click(3, IDC_RESOURCES) && app.resources.window && IsWindowVisible(app.resources.window),
@@ -396,7 +396,7 @@ static bool SettingsButtonsRegression(std::wstring &report) {
     CaptureTimer::testOpenFolder = ButtonFolder;
     buttonFolderRequest.clear();
     auto directory = CaptureTimer::settings.directory;
-    auto firstDirectory = app.root + L"\\buttons-first-folder-" + std::to_wstring(GetTickCount64());
+    auto firstDirectory = app.tray.root + L"\\buttons-first-folder-" + std::to_wstring(GetTickCount64());
     CaptureTimer::settings.directory = firstDirectory;
     check(click(2, IDC_CAPTURE_FOLDER) && buttonFolderRequest == firstDirectory &&
               (GetFileAttributesW(firstDirectory.c_str()) != INVALID_FILE_ATTRIBUTES &&
@@ -416,22 +416,22 @@ static bool SettingsButtonsRegression(std::wstring &report) {
     Update::childId = GetCurrentProcessId();
     MSG stop{};
     check(IsWindowEnabled(GetDlgItem(app.sheet.window,IDC_APPLY)) &&
-          !MainProc(app.window,Update::RequestExit,Update::childId,0) &&
+          !app.Handle(app.window,Update::RequestExit,Update::childId,0) &&
           !PeekMessageW(&stop,app.window,StopApp,StopApp,PM_REMOVE),
           L"an update cannot close the tray while edits are pending");
     Update::child.Reset();
-    check(click(-1, IDCANCEL) && !app.sheet.window && app.rules.config.panel.width != 480,
+    check(click(-1, IDCANCEL) && !app.sheet.window && app.tray.rules.config.panel.width != 480,
           L"Cancel button destroys the sheet and discards unapplied changes");
-    ShowSettings();
+    app.ShowSettings();
     SetDlgItemInt(app.sheet.pages[1], IDC_PANEL_WIDTH, 460, FALSE);
-    check(click(-1, IDOK) && !app.sheet.window && app.rules.config.panel.width == 460,
+    check(click(-1, IDOK) && !app.sheet.window && app.tray.rules.config.panel.width == 460,
           L"OK button applies changes then destroys the sheet");
     check(clicked == inventory,
           L"every push button and checkbox in all six settings pages was clicked");
     report += L"SettingsButtonCoverage=" + std::to_wstring(clicked.size()) + L"/" +
               std::to_wstring(inventory.size()) + L"\n";
     for (int page = 0; page < SettingsPageCount; ++page) {
-        ShowSettings(page);
+        app.ShowSettings(page);
         HWND window = app.sheet.window;
         SetDlgItemInt(app.sheet.pages[1], IDC_PANEL_WIDTH, 570, FALSE);
         if (page % 2) {
@@ -439,27 +439,27 @@ static bool SettingsButtonsRegression(std::wstring &report) {
             close.hwnd = window;
             close.message = WM_SYSCOMMAND;
             close.wParam = SC_CLOSE;
-            if (!ProcessSettingsMessage(close))
+            if (!app.sheet.Process(close))
                 DispatchMessageW(&close);
         } else if (page == 2)
             SendMessageW(window, WM_SYSKEYDOWN, VK_F4, ((LPARAM)1 << 29) | 1);
         else
             SendMessageW(window, WM_SYSCOMMAND, SC_CLOSE, 0);
         bool closed = PumpButtonMessages([&] { return !IsWindow(window); });
-        check(closed && !app.sheet.window && !IsWindow(window) && app.rules.config.panel.width == 460 &&
-                  !app.sheet.images && app.sheet.icons.empty() && !app.sheet.list && !app.sheet.group &&
-                  !app.sheet.pages[page] && app.sheet.draft.bindings.ruleBindings.empty() &&
-                  app.sheet.draft.config.assignments.empty() && IsWindow(app.window),
+        check(closed && !app.sheet.window && !IsWindow(window) && app.tray.rules.config.panel.width == 460 &&
+                  !app.sheet.images && app.sheet.edit.icons.empty() && !app.sheet.list && !app.sheet.group &&
+                  !app.sheet.pages[page] && app.sheet.edit.draft.bindings.ruleBindings.empty() &&
+                  app.sheet.edit.draft.config.assignments.empty() && IsWindow(app.window),
               (L"X closes page " + std::to_wstring(page) +
                L", discards edits and releases handles through system/message-loop paths")
                   .c_str());
         if (app.sheet.window)
             DestroyWindow(app.sheet.window);
     }
-    app.rules.config.panel.showCapture = true;
-    app.rules.config.Save(app.ini);
-    ShowGroups();
-    SendMessageW(GetDlgItem(app.panel.window, CaptureMenu::SettingsCommand), BM_CLICK, 0, 0);
+    app.tray.rules.config.panel.showCapture = true;
+    app.tray.rules.config.Save(app.tray.ini);
+    app.ShowGroups();
+    SendMessageW(GetDlgItem(app.panel.window, IDC_CAPTURE_SETTINGS), BM_CLICK, 0, 0);
     check(PumpButtonMessages([] { return app.sheet.window != nullptr; }) && !app.panel.window &&
               TabCtrl_GetCurSel(PropSheet_GetTabControl(app.sheet.window)) == 2,
           L"T panel Screenshot Settings button opens the unified capture property page");
@@ -467,36 +467,36 @@ static bool SettingsButtonsRegression(std::wstring &report) {
         SendMessageW(app.sheet.window, WM_SYSCOMMAND, SC_CLOSE, 0);
     CaptureTimer::testCapture = ButtonCapture;
     unsigned captures = buttonCaptureCount.load();
-    ShowGroups();
-    SendMessageW(GetDlgItem(app.panel.window, CaptureMenu::CaptureNowCommand), BM_CLICK, 0, 0);
+    app.ShowGroups();
+    SendMessageW(GetDlgItem(app.panel.window, IDC_CAPTURE_NOW), BM_CLICK, 0, 0);
     check(PumpButtonMessages(
               [&] { return buttonCaptureCount > captures && !CaptureTimer::IsBusy(); }) &&
               !app.panel.window,
           L"T panel Capture Now button closes the panel and completes a worker request");
     CaptureTimer::testCapture = encoder;
     if (row >= 0) {
-        app.rules.config.foldIcons = true;
-        app.rules.config.Save(app.ini);
-        app.Refresh(true);
+        app.tray.rules.config.foldIcons = true;
+        app.tray.rules.config.Save(app.tray.ini);
+        app.tray.Refresh(true);
         bool hiddenFixture = !VisibleAtRuntime(fixture.runtime);
-        ShowGroups();
+        app.ShowGroups();
         SendMessageW(GetDlgItem(app.panel.window, IDC_RESTORE_ALL), BM_CLICK, 0, 0);
         check(hiddenFixture &&
-                  PumpButtonMessages([&] { return app.recovery.records.empty() && !app.rules.config.foldIcons; }) &&
+                  PumpButtonMessages([&] { return app.tray.recovery.records.empty() && !app.tray.rules.config.foldIcons; }) &&
                   VisibleAtRuntime(fixture.runtime) && !app.panel.window,
               L"T panel Restore All button restores its hidden fixture and pauses folding");
     }
     app.panel.Close();
     if (!TrayMenuRegression(report, fixture, row >= 0))
         ok = false;
-    app.RestoreHidden();
+    app.tray.RestoreHidden();
     if (added)
         Shell_NotifyIconW(NIM_DELETE, &notification);
     buttonHostMessages = testingOwnIcons = false;
-    app.recovery.path = previousRecovery;
-    app.rules.config = previous;
-    app.rules.bindings = previousMatch;
-    app.rules.config.Save(app.ini);
-    app.icons.clear();
+    app.tray.recovery.path = previousRecovery;
+    app.tray.rules.config = previous;
+    app.tray.rules.bindings = previousMatch;
+    app.tray.rules.config.Save(app.tray.ini);
+    app.tray.icons.clear();
     return ok;
 }

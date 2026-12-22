@@ -20,10 +20,10 @@ static std::vector<HWND> WallpaperMarkers() {
     return windows;
 }
 static bool WallpaperPageButtons(std::wstring& report) {
-    auto previousConfigPath = app.ini;
-    app.ini                 = PortableIni::Path(app.root);
-    auto originalConfig     = ReadText(app.ini);
-    WriteText(app.ini, ReadText(previousConfigPath));
+    auto previousConfigPath = app.tray.ini;
+    app.tray.ini                 = PortableIni::Path(app.tray.root);
+    auto originalConfig     = ReadText(app.tray.ini);
+    WriteText(app.tray.ini, ReadText(previousConfigPath));
     bool ok    = true;
     auto check = [&](bool condition, const wchar_t* name) {
         report += (condition ? L"PASS: " : L"FAIL: ") + std::wstring(name) + L"\n";
@@ -32,7 +32,7 @@ static bool WallpaperPageButtons(std::wstring& report) {
     for (HWND current : app.sheet.pages)
         PropSheet_UnChanged(app.sheet.window, current);
     HWND page = app.sheet.pages[4];
-    SelectSettingsPage(4);
+    app.sheet.Select(4);
     SendMessageW(GetDlgItem(page, IDC_WALL_REFRESH), BM_CLICK, 0, 0);
     check(!IsWindowEnabled(GetDlgItem(app.sheet.window, IDC_APPLY)), L"opening and refreshing wallpaper settings does not invent an unapplied edit");
     Wallpaper::Snapshot live;
@@ -64,7 +64,7 @@ static bool WallpaperPageButtons(std::wstring& report) {
     correct &= identified.size() == active;
     check(correct && WallpaperMarkers().empty(), L"Identify button marks each connected screen, excludes offline records and releases "
                                                  L"timed overlays");
-    std::wstring first = app.root + L"\\wall-ui-a.bmp", second = app.root + L"\\wall-ui-b.bmp";
+    std::wstring first = app.tray.root + L"\\wall-ui-a.bmp", second = app.tray.root + L"\\wall-ui-b.bmp";
     check(WallpaperTest::MakeImage(first) && WallpaperTest::MakeImage(second), L"wallpaper UI images are isolated test fixtures");
     {
         WallpaperTest::Backend backend;
@@ -80,7 +80,7 @@ static bool WallpaperPageButtons(std::wstring& report) {
         check(!IsWindowEnabled(GetDlgItem(page, IDC_WALL_BROWSE)) && !IsWindowEnabled(GetDlgItem(page, IDC_WALL_IMAGE)),
               L"offline monitor cannot accept a wallpaper edit or open the file picker");
         select(0);
-        auto defaults      = PortableIni::Path(app.root);
+        auto defaults      = PortableIni::Path(app.tray.root);
         auto savedDefaults = ReadText(defaults);
         WriteText(defaults, L"[ByResolution]\n640x480=wall-ui-b.bmp\n");
         SendMessageW(GetDlgItem(page, IDC_WALL_DEFAULT), BM_CLICK, 0, 0);
@@ -111,11 +111,11 @@ static bool WallpaperPageButtons(std::wstring& report) {
               L"identity");
         SendDlgItemMessageW(page, IDC_WALL_POSITION, CB_SETCURSEL, DWPOS_SPAN, 0);
         SendMessageW(page, WM_COMMAND, MAKEWPARAM(IDC_WALL_POSITION, CBN_SELCHANGE), 0);
-        check(!app.sheet.wallpaper.Apply(app.root, error) && WallpaperTest::writes.empty(),
+        check(!app.sheet.edit.wallpaper.Apply(app.tray.root, error) && WallpaperTest::writes.empty(),
               L"independent wallpaper edits cannot silently use the global span mode");
         SendDlgItemMessageW(page, IDC_WALL_POSITION, CB_SETCURSEL, DWPOS_FIT, 0);
         SendMessageW(page, WM_COMMAND, MAKEWPARAM(IDC_WALL_POSITION, CBN_SELCHANGE), 0);
-        check(app.sheet.wallpaper.Apply(app.root, error) && WallpaperTest::writes.size() == 1 &&
+        check(app.sheet.edit.wallpaper.Apply(app.tray.root, error) && WallpaperTest::writes.size() == 1 &&
                   WallpaperTest::writes[0].first == WallpaperTest::snapshot.monitors[0].devicePath &&
                   WallpaperTest::snapshot.monitors[1].image == first && WallpaperTest::snapshot.position == DWPOS_FIT,
               L"wallpaper Apply targets exactly the edited device and applies explicitly selected "
@@ -140,11 +140,11 @@ static bool WallpaperPageButtons(std::wstring& report) {
         check(GetGuiResources(GetCurrentProcess(), GR_GDIOBJECTS) == baseline,
               L"repeated wallpaper selection releases thumbnail and Static bitmap copies");
         SetDlgItemTextW(page, IDC_WALL_IMAGE, L"C:\\missing-wallpaper.bmp");
-        check(!app.sheet.wallpaper.Apply(app.root, error), L"missing image is rejected without dropping the draft");
+        check(!app.sheet.edit.wallpaper.Apply(app.tray.root, error), L"missing image is rejected without dropping the draft");
         SetDlgItemTextW(page, IDC_WALL_IMAGE, second.c_str());
         WallpaperTest::snapshot.monitors[0].identity += L"replacement";
         SetDlgItemTextW(page, IDC_WALL_IMAGE, first.c_str());
-        check(!app.sheet.wallpaper.Apply(app.root, error), L"hotplug replacement on an old device path is rejected before apply");
+        check(!app.sheet.edit.wallpaper.Apply(app.tray.root, error), L"hotplug replacement on an old device path is rejected before apply");
         // 丢弃上一个设备的草稿后恢复真实只读列表，后续按钮测试不触及系统壁纸。
         WallpaperPage::Refresh(page);
         select(0);
@@ -153,7 +153,7 @@ static bool WallpaperPageButtons(std::wstring& report) {
         SendMessageW(app.sheet.window, WM_SYSCOMMAND, SC_CLOSE, 0);
         check(!app.sheet.window && WallpaperTest::writes.size() == written,
               L"closing wallpaper settings discards a pending picture without calling Windows");
-        ShowSettings(4);
+        app.ShowSettings(4);
         page = app.sheet.pages[4];
         check(ControlText(GetDlgItem(page, IDC_WALL_IMAGE)) == second && WallpaperTest::writes.size() == written,
               L"reopening wallpaper settings reads the applied state instead of the cancelled "
@@ -162,13 +162,13 @@ static bool WallpaperPageButtons(std::wstring& report) {
         WallpaperTest::snapshot.monitors[0].image    = first;
         WallpaperTest::snapshot.monitors[1].image    = first;
         WallpaperTest::snapshot.position             = DWPOS_TILE;
-        MainProc(app.window, WM_COMMAND, ReapplyWallpaperCommand, 0);
+        app.Handle(app.window, WM_COMMAND, ReapplyWallpaperCommand, 0);
         check(WallpaperTest::snapshot.monitors[0].image == second && WallpaperTest::snapshot.monitors[1].image == second &&
                   WallpaperTest::snapshot.position == DWPOS_FIT,
               L"tray command restores both saved wallpapers after Windows replaces them");
     }
     WallpaperPage::Refresh(page);
-    SaveTestWindow(app.sheet.window, app.root + L"\\wallpaper-settings-preview.bmp");
+    SaveTestWindow(app.sheet.window, app.tray.root + L"\\wallpaper-settings-preview.bmp");
     auto memory = NativeResources::Read();
     report += L"WallpaperPagePrivateWorkingSetBytes=" + std::to_wstring(memory.privateWorking) + L"\n";
     check(memory.privateWorking < 7 * 1048576, L"wallpaper page with device metadata and small preview stays below 7 MiB");
@@ -183,7 +183,7 @@ static bool WallpaperPageButtons(std::wstring& report) {
     }
     DeleteFileW(first.c_str());
     DeleteFileW(second.c_str());
-    WriteText(app.ini, originalConfig);
-    app.ini = previousConfigPath;
+    WriteText(app.tray.ini, originalConfig);
+    app.tray.ini = previousConfigPath;
     return ok;
 }

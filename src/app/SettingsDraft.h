@@ -14,12 +14,8 @@ struct SettingsDraft {
     void                             Populate(const TraySession& session, std::vector<TrayItem> scan) {
         session.Match(draft, scan);
         auto model = TrayPanel::Build(std::move(scan), draft.config);
-        icons.clear();
-        rows.clear();
-        for (auto index : TrayPanel::DisplayOrder(model)) {
-            icons.push_back(std::move(model.icons[index]));
-            rows.push_back(std::move(model.rows[index]));
-        }
+        icons      = std::move(model.icons);
+        rows       = std::move(model.rows);
     }
     TrayIdentity::EditResult Assign(const TraySession& session, TrayIdentity::Scope kind, const std::wstring& group,
                                     const std::vector<int>& selected) {

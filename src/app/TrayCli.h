@@ -9,15 +9,12 @@ inline std::string Quote(const std::wstring& value) {
 inline std::string Report(std::vector<TrayItem> icons, const TrayConfig::Settings& config, bool panelOnly) {
     auto        model  = TrayPanel::Build(std::move(icons), config);
     std::string result = "{\"total\":" + std::to_string(model.icons.size()) + ",\"panelCount\":" + std::to_string(model.count) + ",\"icons\":[";
-    bool        first  = true;
-    for (size_t index : TrayPanel::DisplayOrder(model)) {
+    const auto  length = panelOnly ? model.count : model.icons.size();
+    for (size_t index = 0; index < length; ++index) {
         const auto& icon = model.icons[index];
         const auto& row  = model.rows[index];
-        if (panelOnly && !row.Shown())
-            continue;
-        if (!first)
+        if (index)
             result += ',';
-        first = false;
         result += "{\"process\":" + Quote(icon.process) + ",\"id\":" + std::to_string(icon.id) +
                   ",\"name\":" + Quote(TrayPanel::FriendlyIconName(icon)) + ",\"group\":" + Quote(row.group) +
                   ",\"panel\":" + (row.Shown() ? "true" : "false") + ",\"reason\":" + Quote(TrayPanel::Reason(row.status)) + "}";

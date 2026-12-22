@@ -7,10 +7,10 @@ static bool PreHiddenPanelRegression(std::wstring& report) {
         passed &= ok;
         report += (ok ? L"PASS: " : L"FAIL: ") + std::wstring(name) + L"\n";
     };
-    auto previous        = app.rules.config;
-    auto previousState   = app.rules.bindings;
-    app.rules.config     = TrayConfig::Settings{};
-    app.rules.bindings   = {};
+    auto previous        = app.tray.rules.config;
+    auto previousState   = app.tray.rules.bindings;
+    app.tray.rules.config     = TrayConfig::Settings{};
+    app.tray.rules.bindings   = {};
     testingOwnIcons      = true;
     NOTIFYICONDATAW icon = {};
     icon.cbSize          = sizeof(icon);
@@ -22,7 +22,7 @@ static bool PreHiddenPanelRegression(std::wstring& report) {
     icon.uCallbackMessage           = ActCallback;
     wcscpy_s(icon.szTip, L"Originally hidden test");
     auto find = [&]() {
-        for (auto& item : app.ReadTray(false))
+        for (auto& item : app.tray.ReadTray(false))
             if (item.owner == app.window && item.id == icon.uID)
                 return item;
         return TrayItem{};
@@ -30,13 +30,13 @@ static bool PreHiddenPanelRegression(std::wstring& report) {
     check(Shell_NotifyIconW(NIM_ADD, &icon), L"register isolated initially hidden icon");
     auto first                        = find();
     auto key                          = IconKey(first, L"path-class-id");
-    app.rules.config.assignments[key] = L"隐藏";
-    MainProc(app.window, WM_APP + 8, 1, 1);
-    check(first.runtime.Valid() && !first.addressKnown && app.panel.icons.size() == 1 && SameRuntime(first, app.panel.icons[0]) && !app.OwnsHidden(first),
+    app.tray.rules.config.assignments[key] = L"隐藏";
+    app.Handle(app.window, WM_APP + 8, 1, 1);
+    check(first.runtime.Valid() && !first.addressKnown && app.panel.icons.size() == 1 && SameRuntime(first, app.panel.icons[0]) && !app.tray.OwnsHidden(first),
           L"T includes the matched pre-hidden icon without claiming recovery ownership");
     for (int action : {0, 1, 2}) {
         if (!app.panel.window)
-            ShowGroups();
+            app.ShowGroups();
         testEvents.clear();
         app.panel.PerformTile(0, action);
         auto expected = CallbackSequence(icon.uID, 0, action, {});
@@ -45,10 +45,10 @@ static bool PreHiddenPanelRegression(std::wstring& report) {
     }
     auto invalid = first;
     ++invalid.callback;
-    check(!app.Forward(invalid, 0, {}) && !app.OwnsHidden(first) && (find().state & TBSTATE_HIDDEN),
+    check(!app.Forward(invalid, 0, {}) && !app.tray.OwnsHidden(first) && (find().state & TBSTATE_HIDDEN),
           L"reject a changed callback and leave the pre-hidden registration untouched");
-    app.rules.config.assignments[key].clear();
-    ShowGroups();
+    app.tray.rules.config.assignments[key].clear();
+    app.ShowGroups();
     check(app.panel.icons.empty(), L"explicit ungroup excludes a pre-hidden icon");
     app.panel.Close();
     Shell_NotifyIconW(NIM_DELETE, &icon);
@@ -61,30 +61,30 @@ static bool PreHiddenPanelRegression(std::wstring& report) {
     configured.usesGuid          = true;
     configured.guid              = icon.guidItem;
     auto guidKey                 = IconKey(configured, L"path-guid");
-    app.rules.config.assignments = {{guidKey, L"隐藏"}};
-    ShowGroups();
+    app.tray.rules.config.assignments = {{guidKey, L"隐藏"}};
+    app.ShowGroups();
     check(!guidIcon.addressKnown && app.panel.icons.size() == 1 && !app.panel.icons[0].addressKnown && !app.panel.icons[0].usesGuid &&
-              app.panel.icons[0].key == guidKey && !app.OwnsHidden(guidIcon) && find().group.empty(),
+              app.panel.icons[0].key == guidKey && !app.tray.OwnsHidden(guidIcon) && find().group.empty(),
           L"single GUID candidate is display-only and never changes matching or recovery");
     app.panel.Close();
     auto second = icon;
     second.uID++;
     CoCreateGuid(&second.guidItem);
     check(Shell_NotifyIconW(NIM_ADD, &second), L"register another hidden GUID for the same path");
-    ShowGroups();
+    app.ShowGroups();
     check(app.panel.icons.empty(), L"two unresolved icons cannot inherit one configured GUID");
     app.panel.Close();
     Shell_NotifyIconW(NIM_DELETE, &second);
     auto other = configured;
     other.path += L".other";
     auto duplicate                          = IconKey(other, L"path-guid");
-    app.rules.config.assignments[duplicate] = L"其他";
-    ShowGroups();
+    app.tray.rules.config.assignments[duplicate] = L"其他";
+    app.ShowGroups();
     check(app.panel.icons.empty(), L"do not infer the same GUID for two different program paths");
     app.panel.Close();
-    app.rules.config.assignments.erase(duplicate);
-    app.rules.config.assignments[IconKey(guidIcon, L"path-class-id")] = L"";
-    ShowGroups();
+    app.tray.rules.config.assignments.erase(duplicate);
+    app.tray.rules.config.assignments[IconKey(guidIcon, L"path-class-id")] = L"";
+    app.ShowGroups();
     check(app.panel.icons.empty(), L"GUID candidate cannot override explicit ungroup");
     app.panel.Close();
     Shell_NotifyIconW(NIM_DELETE, &icon);
@@ -92,9 +92,9 @@ static bool PreHiddenPanelRegression(std::wstring& report) {
     testingOwnIcons = false;
     KillTimer(app.window, ReFoldTimer);
     app.refoldAttempts = 0;
-    app.icons.clear();
-    app.rules.config   = previous;
-    app.rules.bindings = previousState;
+    app.tray.icons.clear();
+    app.tray.rules.config   = previous;
+    app.tray.rules.bindings = previousState;
     return passed;
 }
 
@@ -138,10 +138,10 @@ static bool NativePanelRegression(std::wstring& report) {
         ok &= value;
     };
     check(WhiteIconContrast(), L"light icons retain their badges and sparse dark marks stay on white");
-    auto previous      = app.rules.config;
-    auto previousState = app.rules.bindings;
-    app.icons.clear();
-    app.rules.config = TrayConfig::Settings{};
+    auto previous      = app.tray.rules.config;
+    auto previousState = app.tray.rules.bindings;
+    app.tray.icons.clear();
+    app.tray.rules.config = TrayConfig::Settings{};
     TrayItem eligible;
     eligible.state        = TBSTATE_HIDDEN;
     eligible.addressKnown = true;
@@ -159,19 +159,19 @@ static bool NativePanelRegression(std::wstring& report) {
         item.tip     = item.process;
         item.group   = groups[n < 5 ? 0 : n < 8 ? 1 : 2];
         item.image   = CopyIcon(app.icon);
-        app.icons.push_back(std::move(item));
-        app.rules.config.programAssignments[app.icons.back().process] = app.icons.back().group;
+        app.tray.icons.push_back(std::move(item));
+        app.tray.rules.config.programAssignments[app.tray.icons.back().process] = app.tray.icons.back().group;
     }
     ungrouped.image = CopyIcon(app.icon);
-    app.icons.push_back(std::move(ungrouped));
+    app.tray.icons.push_back(std::move(ungrouped));
     // 锚定主屏，避免鼠标停在副屏时两轮缩放测试都使用副屏的 96 DPI。
     const POINT anchor = {100, 100};
-    OpenTrayPanel(anchor);
+    app.OpenTrayPanel(anchor);
     RedrawWindow(app.panel.window, nullptr, nullptr, RDW_INVALIDATE | RDW_UPDATENOW | RDW_ALLCHILDREN);
     wchar_t cls[64] = {};
     GetClassNameW(app.panel.list, cls, 64);
     check(!wcscmp(cls, WC_LISTVIEWW) && ListView_IsGroupViewEnabled(app.panel.list) && ListView_GetItemCount(app.panel.list) == 12 &&
-              ListView_GetGroupCount(app.panel.list) == (int)app.rules.config.panel.groupOrder.size(),
+              ListView_GetGroupCount(app.panel.list) == (int)app.tray.rules.config.panel.groupOrder.size(),
           L"one system ListView expands all groups in configured order with real icon snapshots");
     auto groupTitle = [](int index) {
         wchar_t text[128] = {};
@@ -196,17 +196,17 @@ static bool NativePanelRegression(std::wstring& report) {
     auto caption     = app.panel.Caption(longName, cellWidth, true);
     check(!caption.empty() && ListView_GetStringWidth(app.panel.list, caption.c_str()) < cellWidth,
           L"long executable names fit within their own icon column");
-    SaveTestWindow(app.panel.window, app.root + L"\\native-panel-preview.bmp");
-    SaveTestWindow(app.panel.window, app.root + L"\\native-panel-" + std::to_wstring(GetDpiForWindow(app.panel.window)) + L".bmp");
+    SaveTestWindow(app.panel.window, app.tray.root + L"\\native-panel-preview.bmp");
+    SaveTestWindow(app.panel.window, app.tray.root + L"\\native-panel-" + std::to_wstring(GetDpiForWindow(app.panel.window)) + L".bmp");
     DWORD gdi = GetGuiResources(GetCurrentProcess(), GR_GDIOBJECTS);
     for (int repeat = 0; repeat < 15; ++repeat)
         RedrawWindow(app.panel.window, nullptr, nullptr, RDW_INVALIDATE | RDW_UPDATENOW | RDW_ALLCHILDREN);
     check(gdi == GetGuiResources(GetCurrentProcess(), GR_GDIOBJECTS), L"repainting system controls does not leak GDI objects");
-    check(std::none_of(app.icons.begin(), app.icons.end(), [](const TrayItem& icon) { return icon.image; }) &&
+    check(std::none_of(app.tray.icons.begin(), app.tray.icons.end(), [](const TrayItem& icon) { return icon.image; }) &&
               std::none_of(app.panel.icons.begin(), app.panel.icons.end(), [](const TrayItem& icon) { return icon.image; }),
           L"panel releases scan icons after copying pixels into the image list");
-    auto snapshot = app.icons;
-    app.icons.clear();
+    auto snapshot = app.tray.icons;
+    app.tray.icons.clear();
     LVITEMW firstImage        = {};
     firstImage.mask           = LVIF_IMAGE;
     wchar_t         text[128] = {};
@@ -221,13 +221,13 @@ static bool NativePanelRegression(std::wstring& report) {
           L"panel retains images and tooltip text after clearing background scan results");
     app.panel.Close();
     for (int n = 0; n < 100; ++n) {
-        app.icons.push_back(snapshot[n % 12]);
-        app.icons.back().image = CopyIcon(app.icon);
+        app.tray.icons.push_back(snapshot[n % 12]);
+        app.tray.icons.back().image = CopyIcon(app.icon);
     }
-    OpenTrayPanel(anchor);
+    app.OpenTrayPanel(anchor);
     RECT before, footer;
     GetWindowRect(app.panel.window, &before);
-    GetWindowRect(GetDlgItem(app.panel.window, CaptureMenu::CaptureNowCommand), &footer);
+    GetWindowRect(GetDlgItem(app.panel.window, IDC_CAPTURE_NOW), &footer);
     SendMessageW(app.panel.list, WM_KEYDOWN, VK_END, 0);
     ListView_EnsureVisible(app.panel.list, 99, FALSE);
     auto last = app.panel.TileRect(99);
@@ -247,20 +247,20 @@ static bool NativePanelRegression(std::wstring& report) {
     ListView_SetItemState(app.panel.list, 99, LVIS_SELECTED | LVIS_FOCUSED, LVIS_SELECTED | LVIS_FOCUSED);
     RECT after, footerAfter;
     GetWindowRect(app.panel.window, &after);
-    GetWindowRect(GetDlgItem(app.panel.window, CaptureMenu::CaptureNowCommand), &footerAfter);
+    GetWindowRect(GetDlgItem(app.panel.window, IDC_CAPTURE_NOW), &footerAfter);
     check(EqualRect(&before, &after) && EqualRect(&footer, &footerAfter), L"native scrolling leaves popup position and footer unchanged");
     auto memory = NativeResources::Read();
     report += L"PanelOpenPrivateWorkingSetBytes=" + std::to_wstring(memory.privateWorking) + L"\n";
     check(memory.privateWorking < 7 * 1048576, L"open panel private working set stays below 7 MiB");
-    SendMessageW(GetDlgItem(app.panel.window, CaptureMenu::CaptureNowCommand), WM_KEYDOWN, VK_ESCAPE, 0);
+    SendMessageW(GetDlgItem(app.panel.window, IDC_CAPTURE_NOW), WM_KEYDOWN, VK_ESCAPE, 0);
     check(!app.panel.window && !app.panel.list && !app.panel.images && app.panel.icons.empty(),
           L"Escape from footer releases the panel, image list and snapshots");
-    app.rules.config.panel.width = 340;
-    OpenTrayPanel(anchor);
+    app.tray.rules.config.panel.width = 340;
+    app.OpenTrayPanel(anchor);
     RECT previousControl = {}, bounds = {};
     GetWindowRect(app.panel.window, &bounds);
     bool fits = GetWindowRect(GetDlgItem(app.panel.window, CaptureStatusControl), &previousControl);
-    for (int id : {int(CaptureMenu::CaptureNowCommand), int(CaptureMenu::SettingsCommand), IDC_RESTORE_ALL}) {
+    for (int id : {int(IDC_CAPTURE_NOW), int(IDC_CAPTURE_SETTINGS), IDC_RESTORE_ALL}) {
         RECT control = {};
         fits &= GetWindowRect(GetDlgItem(app.panel.window, id), &control) && control.left > previousControl.right && control.right < bounds.right &&
                 control.top < previousControl.bottom && control.bottom < bounds.bottom;
@@ -268,17 +268,17 @@ static bool NativePanelRegression(std::wstring& report) {
     }
     check(fits, L"status and all actions fit on one row at minimum panel width");
     app.panel.Close();
-    app.icons.resize(6);
-    for (auto& icon : app.icons) {
+    app.tray.icons.resize(6);
+    for (auto& icon : app.tray.icons) {
         icon.group = L"隐藏";
         icon.image = CopyIcon(app.icon);
     }
-    app.rules.config.panel.columns     = 6;
-    app.rules.config.panel.iconSize    = 44;
-    app.rules.config.panel.showNames   = false;
-    app.rules.config.panel.showCapture = false;
-    OpenTrayPanel(anchor);
-    check(!GetDlgItem(app.panel.window, CaptureMenu::CaptureNowCommand), L"capture footer can be disabled");
+    app.tray.rules.config.panel.columns     = 6;
+    app.tray.rules.config.panel.iconSize    = 44;
+    app.tray.rules.config.panel.showNames   = false;
+    app.tray.rules.config.panel.showCapture = false;
+    app.OpenTrayPanel(anchor);
+    check(!GetDlgItem(app.panel.window, IDC_CAPTURE_NOW), L"capture footer can be disabled");
     RECT area = {};
     GetClientRect(app.panel.list, &area);
     RECT left = {}, right = {};
@@ -286,10 +286,10 @@ static bool NativePanelRegression(std::wstring& report) {
               left.top == right.top && left.left >= 0 && right.right <= area.right && right.bottom <= area.bottom &&
               !(GetWindowLongW(app.panel.list, GWL_STYLE) & (WS_VSCROLL | WS_HSCROLL)),
           L"six large icons fit on a single row in a narrow panel without names or footer");
-    SaveTestWindow(app.panel.window, app.root + L"\\native-panel-narrow.bmp");
+    SaveTestWindow(app.panel.window, app.tray.root + L"\\native-panel-narrow.bmp");
     app.panel.Close();
-    app.icons.clear();
-    app.rules.config   = previous;
-    app.rules.bindings = previousState;
+    app.tray.icons.clear();
+    app.tray.rules.config   = previous;
+    app.tray.rules.bindings = previousState;
     return ok;
 }

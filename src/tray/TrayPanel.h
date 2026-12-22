@@ -20,10 +20,10 @@ struct Decision {
     bool           Shown() const { return status == Status::Registered || status == Status::Callback || status == Status::Candidate; }
 };
 struct Group {
-    std::wstring        name;
-    std::vector<size_t> indices;
+    std::wstring name;
+    size_t       count;
 };
-// 快照按原始索引保存图标及判断，分组只引用索引。界面与 CLI 共用同一份结果。
+// 图标和判断按显示顺序排列。前 count 行属于面板，其余行保留扫描顺序。
 struct Model {
     std::vector<TrayItem> icons;
     std::vector<Decision> rows;
@@ -32,7 +32,6 @@ struct Model {
 };
 Model                                  Build(std::vector<TrayItem> icons, const TrayConfig::Settings& config);
 Decision                               Decide(const TrayItem& icon, const TrayConfig::Settings& config);
-std::vector<size_t>                    DisplayOrder(const Model& model);
 const wchar_t*                         Reason(Status status);
 std::wstring                           ProcessName(const TrayItem& icon);
 std::wstring                           FriendlyIconName(const TrayItem& icon);

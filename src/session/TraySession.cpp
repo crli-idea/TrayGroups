@@ -45,13 +45,14 @@ void TraySession::Refresh(bool restore) {
 }
 // 仅为可显示的项加载图像。面板绘制完毕后释放临时图像，后台身份保持不变。
 TrayPanel::Model TraySession::PreparePanel() {
-    auto                          model = TrayPanel::Build(icons, rules.config);
+    auto model = TrayPanel::Build(icons, rules.config);
+    for (auto& icon : icons)
+        icon.image.Reset();
     std::map<HWND, ToolbarReader> readers;
     std::wstring                  trace;
     for (size_t n = 0; n < icons.size(); ++n) {
         auto&       item = model.icons[n];
         const auto& row  = model.rows[n];
-        icons[n].image.Reset();
         if (row.Shown() && !item.image)
             readers.try_emplace(item.toolbar, item.toolbar).first->second.LoadImage(item);
         if (row.status == TrayPanel::Status::Candidate)

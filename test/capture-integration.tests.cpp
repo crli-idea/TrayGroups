@@ -13,7 +13,7 @@ static bool                  FakeCapture(const CaptureTimer::Preferences&) {
 }
 static LRESULT CALLBACK Receiver(HWND h, UINT msg, WPARAM w, LPARAM l) {
     if (msg == CaptureTimer::IntegratedDone || msg == WM_COMMAND)
-        return MainProc(h, msg, w, l);
+        return app.Handle(h, msg, w, l);
     return DefWindowProcW(h, msg, w, l);
 }
 static bool WaitForCompletion() {
@@ -52,7 +52,7 @@ template <class Check> static void CheckTrayScanning(Check check, std::wstring& 
     unsigned lightImages = 0, fullImages = 0;
     for (size_t n = 0; n < light.size() && n < full.size(); n++) {
         equal &= SameRuntime(light[n], full[n]) && light[n].tip == full[n].tip && light[n].state == full[n].state &&
-                 IconKey(light[n], app.rules.config.iconMatch) == IconKey(full[n], app.rules.config.iconMatch);
+                 IconKey(light[n], app.tray.rules.config.iconMatch) == IconKey(full[n], app.tray.rules.config.iconMatch);
         lightImages += light[n].image != nullptr;
         fullImages += full[n].image != nullptr;
     }
@@ -143,7 +143,7 @@ template <class Check> static void CheckTrayScanning(Check check, std::wstring& 
 }
 template <class Check> static void CheckRecoveryJournal(Check check) {
     TraySession session;
-    session.recovery.path = app.root + L"\\durable-recovery.ini";
+    session.recovery.path = app.tray.root + L"\\durable-recovery.ini";
     session.recovery.records.clear();
     Hidden record;
     record.runtime           = {GetCurrentProcessId(), ProcessStart(GetCurrentProcess()), app.window, 62100};
@@ -191,7 +191,7 @@ template <class Check> static void CheckRecoveryJournal(Check check) {
     DeleteFileW(session.recovery.path.c_str());
     std::wstring corrupt = L"[Recovery]\nVersion=3\n[Icon1]\nIconId=62100\n";
     TraySession  other;
-    other.recovery.path    = app.root + L"\\other-recovery.ini";
+    other.recovery.path    = app.tray.root + L"\\other-recovery.ini";
     other.recovery.records = {record};
     check(other.WriteRecovery(), L"second session keeps a separate recovery journal");
     WriteText(session.recovery.path, corrupt);
@@ -225,7 +225,7 @@ template <class Check> static void CheckRecoveryJournal(Check check) {
 }
 template <class Check> static void CheckRuleRefinement(Check check) {
     TraySession session;
-    session.ini = app.root + L"\\auto-keys.ini";
+    session.ini = app.tray.root + L"\\auto-keys.ini";
     TrayItem first;
     first.path         = ExePath();
     first.owner        = app.window;
@@ -260,7 +260,7 @@ template <class Check> static void CheckRuleRefinement(Check check) {
 template <class Check> static void CheckSettingsCommit(Check check) {
     using Result = SettingsDraft::Result;
     WallpaperTest::Backend backend;
-    auto                   ini    = app.root + L"\\draft.ini";
+    auto                   ini    = app.tray.root + L"\\draft.ini";
     auto                   before = CaptureTimer::GetPreferences();
     TrayIdentity::Grouping live;
     SettingsDraft          session{live, before};
@@ -268,7 +268,7 @@ template <class Check> static void CheckSettingsCommit(Check check) {
     WriteText(ini, L"[Custom]\nExtra=keep\n");
     auto         original = ReadText(ini);
     std::wstring error;
-    auto         apply                                   = [&] { return session.Apply(live, true, ini, app.root, error); };
+    auto         apply                                   = [&] { return session.Apply(live, true, ini, app.tray.root, error); };
     session.draft.config.programAssignments[L"demo.exe"] = L"工具";
     session.wallpaper.position                           = DWPOS_FIT;
     auto deadline                                        = CaptureTimer::nextTime;
@@ -305,14 +305,14 @@ template <class Check> static void CheckSettingsCommit(Check check) {
 }
 
 int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, LPWSTR, int) {
-    app.root = ExePath();
-    app.root.resize(app.root.find_last_of(L'\\'));
-    app.root += L"\\capture-integration";
-    CaptureTimer::MakeDirectories(app.root);
-    app.ini           = app.root + L"\\groups.ini";
-    app.recovery.path = app.root + L"\\restore-icons.ini";
-    AppPaths::EnsureData(app.root);
-    DebugLog::Initialize(AppPaths::Data(app.root));
+    app.tray.root = ExePath();
+    app.tray.root.resize(app.tray.root.find_last_of(L'\\'));
+    app.tray.root += L"\\capture-integration";
+    CaptureTimer::MakeDirectories(app.tray.root);
+    app.tray.ini           = app.tray.root + L"\\groups.ini";
+    app.tray.recovery.path = app.tray.root + L"\\restore-icons.ini";
+    AppPaths::EnsureData(app.tray.root);
+    DebugLog::Initialize(AppPaths::Data(app.tray.root));
     DebugLog::enabled = true;
     std::wstring report;
     bool         ok    = true;
@@ -329,51 +329,51 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, LPWSTR, int) {
     CheckTrayScanning(check, report);
     CheckRuleRefinement(check);
     CheckRecoveryJournal(check);
-    std::wstring originalConfig = app.ini;
-    app.ini                     = app.root + L"\\..\\..\\..\\defaults\\groups.ini";
-    LoadSettings();
-    check(app.rules.config.debugLogging && DebugLog::enabled.load() && TrayConfig::Settings{}.debugLogging,
+    std::wstring originalConfig = app.tray.ini;
+    app.tray.ini                     = app.tray.root + L"\\..\\..\\..\\defaults\\groups.ini";
+    app.LoadSettings();
+    check(app.tray.rules.config.debugLogging && DebugLog::enabled.load() && TrayConfig::Settings{}.debugLogging,
           L"both a new profile and the shipped INI enable debug logging by default");
-    check(!ReadText(app.ini).empty() && app.rules.config.assignments.empty() && app.rules.config.pathAssignments.empty() &&
-              app.rules.config.programAssignments.empty() && app.rules.config.iconMatch == L"path-guid" && app.rules.config.foldIcons,
+    check(!ReadText(app.tray.ini).empty() && app.tray.rules.config.assignments.empty() && app.tray.rules.config.pathAssignments.empty() &&
+              app.tray.rules.config.programAssignments.empty() && app.tray.rules.config.iconMatch == L"path-guid" && app.tray.rules.config.foldIcons,
           L"shipped INI loads portable defaults without personal grouping rules");
-    app.ini = originalConfig;
+    app.tray.ini = originalConfig;
     check(NativeResources::ThreadCount() > 0, L"shared resource sampler reports this process's threads");
     const std::wstring config = L"[Icons]\npath|fixture=工具\n[Settings]\nDebugLogging=1\n"
                                 L"[Capture]\nOutputDirectory=C:\\测试\nFileNameFormat=HH-mm-ss\nIntervalMinutes=30\n"
                                 L"[ByResolution]\n640x480=resources\\default.jpg\n[Wallpaper]\nPosition=3\n[Monitors]\ntest=chosen.jpg\n";
-    WriteText(app.ini, config);
-    WriteText(app.root + L"\\config.json", L"obsolete");
-    CaptureTimer::Initialize(app.window, app.root, ReadText(app.ini));
+    WriteText(app.tray.ini, config);
+    WriteText(app.tray.root + L"\\config.json", L"obsolete");
+    CaptureTimer::Initialize(app.window, app.tray.root, ReadText(app.tray.ini));
     CaptureTimer::testCapture = FakeCapture;
     if (CaptureTimer::SessionLocked()) {
-        HandleTrayCommand(CaptureMenu::CaptureNowCommand);
+        app.HandleTrayCommand(IDC_CAPTURE_NOW);
         check(CaptureTimer::locked && !CaptureTimer::IsBusy() && !CaptureTimer::DesktopAvailable() && !captures,
               L"starting in a locked session blocks manual capture before the first session notification");
     }
     CaptureTimer::OnSessionChange(WTS_SESSION_UNLOCK);
     KillTimer(app.window, CaptureTimer::IntegratedTimer);
     auto prefs = CaptureTimer::GetPreferences();
-    check(prefs.intervalMinutes == 30 && prefs.directory == L"C:\\测试" && prefs.format == L"HH-mm-ss" && ReadText(app.ini) == config &&
-              ReadText(app.root + L"\\config.json") == L"obsolete", L"startup reads the unified INI without modifying files");
-    LoadSettings();
-    bool saved = SaveSettings();
-    auto merged = PortableIni::Sections(ReadText(app.ini));
-    check(app.rules.config.assignments[L"path|fixture"] == L"工具" && saved && merged[L"[capture]"].Get(L"intervalminutes") == L"30" &&
+    check(prefs.intervalMinutes == 30 && prefs.directory == L"C:\\测试" && prefs.format == L"HH-mm-ss" && ReadText(app.tray.ini) == config &&
+              ReadText(app.tray.root + L"\\config.json") == L"obsolete", L"startup reads the unified INI without modifying files");
+    app.LoadSettings();
+    bool saved = app.SaveSettings();
+    auto merged = PortableIni::Sections(ReadText(app.tray.ini));
+    check(app.tray.rules.config.assignments[L"path|fixture"] == L"工具" && saved && merged[L"[capture]"].Get(L"intervalminutes") == L"30" &&
               merged[L"[wallpaper]"].Get(L"position") == L"3" && merged[L"[monitors]"].Get(L"test") == L"chosen.jpg" &&
               merged[L"[byresolution]"].Get(L"640x480") == L"resources\\default.jpg", L"saving groups preserves current capture and wallpaper sections");
-    SetCurrentDirectoryW(app.root.c_str());
-    CaptureTimer::settings.directory = app.root + L"\\Captures";
+    SetCurrentDirectoryW(app.tray.root.c_str());
+    CaptureTimer::settings.directory = app.tray.root + L"\\Captures";
     auto draft                       = CaptureTimer::GetPreferences();
     draft.intervalMinutes            = 15;
     std::wstring             error;
-    PortableIni::Transaction update(app.ini);
+    PortableIni::Transaction update(app.tray.ini);
     check(CaptureTimer::StagePreferences(draft, update.text, error) && CaptureTimer::settings.intervalMinutes == 30 && update.Save(error),
           L"staging the capture draft does not change the running timer");
-    LoadSettings(true);
+    app.LoadSettings(true);
     check(CaptureTimer::settings.intervalMinutes == 15 && CaptureTimer::FromTicks(CaptureTimer::nextTime).wMinute % 15 == 0,
           L"reload reads the saved interval and aligns the next capture");
-    check(ReadText(app.ini).find(L"path|fixture=工具") != std::wstring::npos && ReadText(app.ini).find(L"test=chosen.jpg") != std::wstring::npos,
+    check(ReadText(app.tray.ini).find(L"path|fixture=工具") != std::wstring::npos && ReadText(app.tray.ini).find(L"test=chosen.jpg") != std::wstring::npos,
           L"saving capture settings preserves the other sections");
     CheckSettingsCommit(check);
     auto due = CaptureTimer::nextTime;
@@ -387,50 +387,50 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, LPWSTR, int) {
     CaptureTimer::OnSessionChange(WTS_SESSION_LOCK);
     CaptureTimer::OnTimer(CaptureTimer::nextTime);
     CaptureTimer::OnSessionChange(WTS_SESSION_UNLOCK);
-    HandleTrayCommand(CaptureMenu::PauseCommand);
+    app.HandleTrayCommand(PauseCommand);
     CaptureTimer::OnTimer(CaptureTimer::nextTime);
-    HandleTrayCommand(CaptureMenu::PauseCommand);
+    app.HandleTrayCommand(PauseCommand);
     check(WaitForCompletion() && captures == 1 && CaptureTimer::nextTime > CaptureTimer::Now(),
           L"duplicate, late, locked and paused timers do not take a second screenshot");
     app.registered = true;
-    MainProc(app.window, TrayCallback, 1, WM_LBUTTONUP);
-    MainProc(app.window, TrayCallback, 0, MAKELPARAM(WM_LBUTTONUP, 1));
-    MainProc(app.window, TrayCallback, 0, MAKELPARAM(NIN_SELECT, 1));
+    app.Handle(app.window, TrayCallback, 1, WM_LBUTTONUP);
+    app.Handle(app.window, TrayCallback, 0, MAKELPARAM(WM_LBUTTONUP, 1));
+    app.Handle(app.window, TrayCallback, 0, MAKELPARAM(NIN_SELECT, 1));
     MSG activation{};
     check(PeekMessageW(&activation, app.window, TrayActionMessage, TrayActionMessage, PM_REMOVE) && activation.wParam == 1 &&
               !PeekMessageW(&activation, app.window, TrayActionMessage, TrayActionMessage, PM_REMOVE), L"only v4 selection opens T and opens it once");
     app.registered = false;
     for (bool right : {false, true}) {
-        MainProc(app.window, TrayCallback, 0, MAKELPARAM(right ? WM_CONTEXTMENU : NIN_SELECT, 1));
+        app.Handle(app.window, TrayCallback, 0, MAKELPARAM(right ? WM_CONTEXTMENU : NIN_SELECT, 1));
         MSG  click = {};
         bool found = PeekMessageW(&click, app.window, WM_APP + 8, WM_APP + 8, PM_REMOVE) != 0;
         check(found && click.wParam == (right ? 2u : 1u),
               right ? L"right click survives loss of tray registration cache" : L"left click survives loss of tray registration cache");
     }
-    HandleTrayCommand(CaptureMenu::CaptureNowCommand);
+    app.HandleTrayCommand(IDC_CAPTURE_NOW);
     check(WaitForCompletion() && CaptureTimer::StatusText().find(L"已保存") != std::wstring::npos,
           L"successful worker updates visible status through host message loop");
     check(workerPriority == THREAD_PRIORITY_BELOW_NORMAL && GetThreadPriority(GetCurrentThread()) == THREAD_PRIORITY_NORMAL,
           L"capture yields CPU priority while tray UI keeps normal priority");
     outcome = false;
-    HandleTrayCommand(CaptureMenu::CaptureNowCommand);
+    app.HandleTrayCommand(IDC_CAPTURE_NOW);
     check(WaitForCompletion() && CaptureTimer::StatusText().find(L"失败") != std::wstring::npos,
           L"failed worker clears busy state and shows failure");
     wc.lpfnWndProc   = PopupProc;
     wc.lpszClassName = PopupClass;
     RegisterClassW(&wc);
-    OpenTrayPanel();
-    check(GetDlgItem(app.panel.window, CaptureStatusControl) && GetDlgItem(app.panel.window, CaptureMenu::SettingsCommand) &&
+    app.OpenTrayPanel();
+    check(GetDlgItem(app.panel.window, CaptureStatusControl) && GetDlgItem(app.panel.window, IDC_CAPTURE_SETTINGS) &&
               GetDlgItem(app.panel.window, IDC_RESTORE_ALL),
           L"T panel has screenshot controls and a restore-all button");
     outcome    = true;
     HWND popup = app.panel.window;
-    SendMessageW(popup, WM_COMMAND, CaptureMenu::CaptureNowCommand, 0);
+    SendMessageW(popup, WM_COMMAND, IDC_CAPTURE_NOW, 0);
     MSG  command = {};
     bool posted  = PeekMessageW(&command, app.window, WM_COMMAND, WM_COMMAND, PM_REMOVE) != 0;
     if (posted)
         DispatchMessageW(&command);
-    check(posted && command.wParam == CaptureMenu::CaptureNowCommand && WaitForCompletion(), L"T immediate-capture button dispatches to worker");
+    check(posted && command.wParam == IDC_CAPTURE_NOW && WaitForCompletion(), L"T immediate-capture button dispatches to worker");
     DebugLog::Write(L"INTEGRATION log marker");
     check(ReadText(DebugLog::path).find(L"COMPLETE received success=1") != std::wstring::npos, L"local log records capture completion");
     WriteText(DebugLog::path, std::wstring(1024 * 1024, L'x'));
@@ -442,6 +442,6 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, LPWSTR, int) {
     app.registered = false;
     DestroyWindow(app.window);
     app.window = nullptr;
-    WriteText(app.root + L"\\report.txt", report);
+    WriteText(app.tray.root + L"\\report.txt", report);
     return ok ? 0 : 1;
 }

@@ -3,7 +3,22 @@
 #ifndef NATIVE_TEST_BUILD
 #define NATIVE_TEST_BUILD
 #endif
-#include "../src/app/TrayGroups.cpp"
+#include "../src/common/Win32.h"
+#include "../src/app/Application.h"
+#include "../src/common/AppVersion.h"
+#include "../src/common/DebugLog.h"
+#include "../src/common/NativeResources.h"
+#include "../src/ui/WallpaperPage.h"
+#include "../src/ui/TrayInspector.h"
+#include "../src/ui/TrayList.h"
+#include "../src/update/UpdateHost.h"
+#include <windowsx.h>
+#include <wtsapi32.h>
+using namespace TraySupport;
+using namespace TrayIdentity;
+using TrayPanel::FriendlyIconName;
+static Application app;
+static std::wstring ControlText(HWND control){return Trim(WindowText(control));}
 #include "../src/explorer/Toolbar.h"
 #include "../src/explorer/TrayAccess.h"
 using namespace Explorer;

@@ -16,21 +16,21 @@ static bool CheckLayoutSample(std::wstring& report) {
         icon.addressKnown = n % 3 != 0;
         if (n <= 14) {
             icon.state                                                     = TBSTATE_HIDDEN;
-            app.sheet.draft.config.programAssignments[Lower(icon.process)] = n <= 8 ? L"工具" : L"隐藏";
+            app.sheet.edit.draft.config.programAssignments[Lower(icon.process)] = n <= 8 ? L"工具" : L"隐藏";
         }
         sample.push_back(std::move(icon));
     }
-    FillSettings(sample);
+    app.sheet.Fill(sample);
     bool ok = ListView_GetItemCount(app.sheet.list) == 24 &&
               ControlText(GetDlgItem(app.sheet.pages[0], IDC_UI_SUBTITLE)).find(L"T 面板 14") != std::wstring::npos;
-    app.sheet.draft.ResolveGroups(sample);
-    app.icons = std::move(sample);
-    OpenTrayPanel();
+    app.sheet.edit.draft.ResolveGroups(sample);
+    app.tray.icons = std::move(sample);
+    app.OpenTrayPanel();
     ok &= app.panel.list && ListView_GetItemCount(app.panel.list) == 14 && app.panel.icons.size() == 14;
     for (size_t i = 0; i < app.panel.icons.size(); ++i)
         ok &= app.panel.icons[i].id == i + 1;
     app.panel.Close();
-    app.icons.clear();
+    app.tray.icons.clear();
     report += ok ? L"PASS: sample list shows 24 icons, T contains exactly the 14 grouped icons\n"
                  : L"FAIL: settings summary or T panel disagrees with sample membership\n";
     return ok;
@@ -54,10 +54,10 @@ static bool SettingsLayoutRegression(std::wstring& report) {
     check(Header_GetItemCount(ListView_GetHeader(app.sheet.list)) == 3 && columnWidth <= listBounds.right,
           L"icon, group and visibility fit without horizontal scrolling");
     for (int page = 0; page < SettingsPageCount; ++page) {
-        SelectSettingsPage(page);
+        app.sheet.Select(page);
         RedrawWindow(app.sheet.window, nullptr, nullptr, RDW_INVALIDATE | RDW_UPDATENOW | RDW_ALLCHILDREN);
         auto name    = std::to_wstring(GetDpiForWindow(app.sheet.window)) + L"-page-" + std::to_wstring(page);
-        bool fits    = SaveTestWindow(app.sheet.window, app.root + L"\\settings-" + name + L".bmp");
+        bool fits    = SaveTestWindow(app.sheet.window, app.tray.root + L"\\settings-" + name + L".bmp");
         HWND current = app.sheet.pages[page];
         RECT client;
         GetClientRect(current, &client);
@@ -76,6 +76,25 @@ static bool SettingsLayoutRegression(std::wstring& report) {
         }
         check(fits, L"settings controls fit without overlap at " + name);
     }
-    SelectSettingsPage(0);
+    app.sheet.Select(0);
+    // A second property sheet must dispatch to its own draft even while both windows are alive.
+    Application second;
+    second.tray.root = app.tray.root;
+    second.tray.ini = app.tray.root + L"\\second-window.ini";
+    second.tray.rules.config.panel.width = 550;
+    second.icon = app.icon;
+    auto firstWindow = app.sheet.window;
+    auto firstPage = app.sheet.pages[AppearancePage];
+    auto firstWidth = GetDlgItemInt(firstPage, IDC_PANEL_WIDTH, nullptr, FALSE);
+    second.ShowSettings(AppearancePage);
+    auto otherPage = second.sheet.pages[AppearancePage];
+    bool isolated = second.sheet.window && second.sheet.window != firstWindow && firstPage != otherPage &&
+                    GetDlgItemInt(otherPage, IDC_PANEL_WIDTH, nullptr, FALSE) == 550;
+    SetDlgItemInt(otherPage, IDC_PANEL_WIDTH, 463, FALSE);
+    isolated &= IsWindowEnabled(GetDlgItem(second.sheet.window, IDC_APPLY)) && !IsWindowEnabled(GetDlgItem(firstWindow, IDC_APPLY));
+    SendMessageW(second.sheet.window, WM_CLOSE, 0, 0);
+    check(isolated && !second.sheet.window && second.tray.rules.config.panel.width == 550 && app.sheet.window == firstWindow &&
+              app.sheet.pages[AppearancePage] == firstPage && GetDlgItemInt(firstPage, IDC_PANEL_WIDTH, nullptr, FALSE) == firstWidth,
+          L"closing another host discards only its draft and leaves this settings window intact");
     return passed;
 }

@@ -117,7 +117,7 @@ void ShowIcon(HWND parent, const TrayItem& item, const std::wstring& mode, bool 
 bool ManageRules(HWND parent, TrayIdentity::Grouping& rules, ReadIcons read) {
     RuleEditor editor;
     editor.draft = rules;
-    editor.read  = read;
+    editor.read  = std::move(read);
     if (DialogBoxParamW(GetModuleHandleW(nullptr), MAKEINTRESOURCEW(IDD_RULES), parent, RulesProc, (LPARAM)&editor) != IDOK || !editor.modified)
         return false;
     rules = std::move(editor.draft);

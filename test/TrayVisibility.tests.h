@@ -1,7 +1,7 @@
 #pragma once
 // 测试进程用来模拟原应用主动显示和隐藏图标。
 static bool NativeVisibility(const TrayItem &item, bool hide) {
-    for (auto &live : Explorer::ReadLocations(app.recovery.records)) {
+    for (auto &live : Explorer::ReadLocations(app.tray.recovery.records)) {
         if (!(live.runtime == item.runtime))
             continue;
         // 独立操作时，隐藏图标的地址可能只能从调用者刚核验的记录取得。
@@ -17,7 +17,7 @@ static bool NativeVisibility(const TrayItem &item, bool hide) {
 }
 
 static bool VisibleAtRuntime(const RuntimeIdentity &runtime) {
-    for (const auto &item : Explorer::ReadLocations(app.recovery.records))
+    for (const auto &item : Explorer::ReadLocations(app.tray.recovery.records))
         if (item.runtime == runtime && !(item.state & TBSTATE_HIDDEN))
             return true;
     return false;

@@ -16,33 +16,17 @@ enum class Action : WPARAM { Ignore, TogglePanel, OpenMenu };
 inline Action Decode(LPARAM message) {
     if (HIWORD(message) != TrayIconId)
         return Action::Ignore;
-    switch (LOWORD(message)) {
-    case WM_CONTEXTMENU:
+    auto event = LOWORD(message);
+    if (event == WM_CONTEXTMENU)
         return Action::OpenMenu;
-    case NIN_SELECT:
-    case NIN_KEYSELECT:
-        return Action::TogglePanel;
-    default:
-        return Action::Ignore;
-    }
+    return event == NIN_SELECT || event == NIN_KEYSELECT ? Action::TogglePanel : Action::Ignore;
 }
 // 退出期间只允许恢复重试。打开设置或面板时暂停常规刷新，截图定时器继续工作。
-struct Timers {
-    void (*capture)();
-    void (*restore)();
-    void (*refold)();
-    void (*refresh)();
-    void Dispatch(UINT_PTR id, bool running, bool editing) const {
-        if (id == RestoreTimer)
-            return restore();
-        if (!running)
-            return;
-        if (id == CaptureTimer::IntegratedTimer)
-            capture();
-        else if (id == ReFoldTimer)
-            refold();
-        else if (id == RefreshTimer && !editing)
-            refresh();
-    }
-};
+inline UINT_PTR Timer(UINT_PTR id, bool running, bool editing) {
+    if (id == RestoreTimer)
+        return id;
+    if (!running || (editing && id == RefreshTimer))
+        return 0;
+    return id == CaptureTimer::IntegratedTimer || id == ReFoldTimer || id == RefreshTimer ? id : 0;
+}
 } // namespace AppEvents

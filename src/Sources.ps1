@@ -2,6 +2,10 @@ param([switch]$Production)
 
 # Integration tests supply the entry point and fake encoder. Both builds link these modules.
 $modules = @(
+    'app\TrayMenu.cpp'
+    'app\TrayGroups.cpp'
+    'app\SettingsWindow.cpp'
+    'app\ResourceWindow.cpp'
     'session\TraySession.cpp'
     'session\TrayForwarding.cpp'
     'session\TrayRecovery.cpp'
@@ -17,7 +21,7 @@ $modules = @(
     'wallpaper\DesktopWallpaper.cpp'
 )
 if ($Production) {
-    $modules += 'app\TrayGroups.cpp', 'capture\ScreenCaptureTimer.cpp'
+    $modules += 'capture\ScreenCaptureTimer.cpp'
 }
 foreach ($module in $modules) {
     Join-Path $PSScriptRoot $module

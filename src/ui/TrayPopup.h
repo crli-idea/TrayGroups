@@ -4,9 +4,8 @@
 #include "../tray/TrayPanel.h"
 #include "TraySettingsIds.h"
 
-namespace CaptureMenu {
-inline constexpr UINT CaptureNowCommand = 2101, PauseCommand = 2102, SettingsCommand = 2103, ResourcesCommand = 2104, FolderCommand = 2105;
-}
+#include <functional>
+
 inline constexpr auto PopupClass  = L"Crli.TrayGroups.Popup";
 inline constexpr UINT SingleTimer = 4, CaptureStatusControl = IDC_UI_SUBTITLE;
 POINT                 PanelAnchor();
@@ -14,13 +13,13 @@ RECT                  PanelWorkArea(POINT point);
 LRESULT CALLBACK      PopupProc(HWND, UINT, WPARAM, LPARAM);
 using ImageListOwner = NativeHandles::Unique<HIMAGELIST, ImageList_Destroy>;
 struct PanelWindow {
-    HWND                                       window{}, list{};
-    ImageListOwner                             images{};
-    NativeHandles::Unique<HFONT, DeleteObject> font{};
-    int                                        pending = -1;
-    std::vector<TrayItem>                      icons;
-    bool                                       folding{};
-    void (*activate)(const TrayItem&, int, POINT){};
+    HWND                                             window{}, list{};
+    ImageListOwner                                   images{};
+    NativeHandles::Unique<HFONT, DeleteObject>       font{};
+    int                                              pending = -1;
+    std::vector<TrayItem>                            icons;
+    bool                                             folding{};
+    std::function<void(const TrayItem&, int, POINT)> activate;
     std::wstring (*status)(bool){};
     void Open(HWND owner, POINT position, const TrayConfig::Panel& options, TrayPanel::Model data);
     void Close() {
