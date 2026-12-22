@@ -23,6 +23,7 @@ struct SettingsWindow {
     void                                                 RememberPosition() const;
 
   private:
+    std::wstring            summary;
     bool                    Create(TraySession& tray, HWND owner, HICON icon, int page);
     void                    CloseIfFinished();
     INT_PTR                 Command(HWND page, WPARAM w);

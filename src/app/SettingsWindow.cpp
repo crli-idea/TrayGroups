@@ -28,7 +28,7 @@ void SettingsWindow::ShowAssignments() {
         ListView_SetItemText(list, n, 1, (LPWSTR)(row.group.empty() ? L"—" : row.group.c_str()));
         ListView_SetItemText(list, n, 2, (LPWSTR)row.label);
     }
-    auto summary = L"托盘图标 " + std::to_wstring(edit.rows.size()) + L"    T 面板 " + std::to_wstring(folded);
+    summary = L"托盘图标 " + std::to_wstring(edit.rows.size()) + L"    T 面板 " + std::to_wstring(folded);
     if (pending)
         summary += L"    待确认 " + std::to_wstring(pending);
     SetDlgItemTextW(pages[GroupsPage], IDC_UI_SUBTITLE, summary.c_str());
@@ -73,10 +73,11 @@ bool SettingsWindow::ApplyGroupEdit(bool ungroup) {
     auto kind       = scopeIndex == 1 ? Scope::Path : scopeIndex == 2 ? Scope::Program : Scope::Icon;
     auto result     = edit.Assign(*session, kind, ungroup ? L"" : Trim(WindowText(group)), selected);
     if (result != EditResult::Applied) {
-        const wchar_t* message = result == EditResult::MissingPath ? L"无法读取该图标的程序路径。"
-                                 : result == EditResult::Changed   ? L"图标已变化，请重新打开设置后再选择。"
-                                                                   : L"无法唯一区分图标，请更换识别方式或选择其他作用范围。";
-        MessageBoxW(window, message, L"请重新选择", MB_ICONWARNING);
+        const wchar_t* message = result == EditResult::MissingPath ? L"无法读取程序路径，请选择其他范围。"
+                                 : result == EditResult::Changed   ? L"图标已变化，请重新打开设置后再选。"
+                                                                   : L"无法区分图标，请更换识别方式或范围。";
+        Select(GroupsPage);
+        SetDlgItemTextW(pages[GroupsPage], IDC_UI_SUBTITLE, message);
         return false;
     }
     ShowAssignments();
@@ -187,8 +188,10 @@ INT_PTR CALLBACK SettingsWindow::PageProc(HWND page, UINT message, WPARAM w, LPA
     else if (header.code == LVN_ITEMCHANGED && !state->filling && !state->editing) {
         auto& change = *(NMLISTVIEW*)l;
         if ((change.uChanged & LVIF_STATE) && !(change.uOldState & LVIS_SELECTED) && (change.uNewState & LVIS_SELECTED) &&
-            (size_t)change.iItem < state->edit.rows.size())
+            (size_t)change.iItem < state->edit.rows.size()) {
+            SetDlgItemTextW(page, IDC_UI_SUBTITLE, state->summary.c_str());
             SetWindowTextW(state->group, state->edit.rows[change.iItem].group.c_str());
+        }
     } else
         return FALSE;
     return TRUE;
