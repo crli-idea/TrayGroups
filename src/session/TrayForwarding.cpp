@@ -3,14 +3,12 @@
 #include "../common/DebugLog.h"
 #include "../explorer/Toolbar.h"
 #include "../explorer/TrayAccess.h"
-#include "AppEvents.h"
-#include "Application.h"
+#include "TraySession.h"
 
 using namespace Explorer;
 using namespace TraySupport;
-static constexpr int ReFoldChecks = 6;
 // 托盘回调、右键菜单的临时显示以及操作后的折叠检查。
-bool Application::Dispatch(const TrayItem& item, int action, POINT pos) {
+bool TraySession::Dispatch(const TrayItem& item, int action, POINT pos) {
     if (!item.runtime.Valid() || !CurrentOwner(item)) {
         LogError(L"图标已重建，请刷新后重试");
         return false;
@@ -39,7 +37,7 @@ static HWND OverflowButton(HWND overflow) {
                ? button
                : nullptr;
 }
-void Application::CloseMenuOverflow() {
+void TraySession::CloseMenuOverflow() {
     auto overflow = std::exchange(openedOverflow, nullptr);
     if (!overflow || overflow != FindWindowW(L"NotifyIconOverflowWindow", nullptr))
         return;
@@ -47,8 +45,8 @@ void Application::CloseMenuOverflow() {
     if (IsWindowVisible(overflow))
         PostMessageW(overflow, WM_KEYDOWN, VK_ESCAPE, 1);
 }
-bool Application::PrepareMenuAnchor(const TrayItem& item) {
-    if (!window || !rules.config.foldIcons || phase != TraySession::Phase::Running || item.version != 0 || item.usesGuid || !item.addressKnown ||
+bool TraySession::PrepareMenuAnchor(const TrayItem& item) {
+    if (!rules.config.foldIcons || phase != TraySession::Phase::Running || item.version != 0 || item.usesGuid || !item.addressKnown ||
         !(item.state & TBSTATE_HIDDEN) || item.pending || item.group.empty() || !OwnsHidden(item))
         return false;
     HWND overflow = FindWindowW(L"NotifyIconOverflowWindow", nullptr);
@@ -66,7 +64,7 @@ bool Application::PrepareMenuAnchor(const TrayItem& item) {
     }
     return true;
 }
-bool Application::Forward(const TrayItem& identity, int action, POINT pos) {
+TraySession::ClickResult TraySession::SendClick(const TrayItem& identity, int action, POINT pos) {
     // 点击前重找同一生命周期的原图标，沿用它最新的回调和协议版本。
     // 旧协议右键临时显示之前仍要全量判定分组冲突，其他点击只读目标图标。
     bool needsGroup = action == 2 && identity.version == 0 && !identity.usesGuid && OwnsHidden(identity);
@@ -87,31 +85,9 @@ bool Application::Forward(const TrayItem& identity, int action, POINT pos) {
         ok = Dispatch(*match, action, pos);
     else
         LogError(L"原图标已退出或回调已变化，请刷新");
-    bool refreshNow = anchored;
-    if (ok && rules.config.foldIcons && window) {
-        refoldAttempts = ReFoldChecks;
-        refreshNow     = !SetTimer(window, ReFoldTimer, openedOverflow ? 80 : 250, nullptr);
-    }
-    if (refreshNow) {
-        CloseMenuOverflow();
-        Refresh();
-    }
     if (DebugLog::enabled)
         DebugLog::Write(L"FORWARD " + identity.process + L" id=" + std::to_wstring(identity.id) + L" action=" + std::to_wstring(action) +
                         L" posted=" + std::to_wstring(ok) + L" target=" + std::to_wstring(match != nullptr) + L" version=" +
                         std::to_wstring(match ? match->version : identity.version) + L" anchor=" + std::to_wstring(anchored));
-    return ok;
-}
-void Application::CheckAfterClick() {
-    if (refoldAttempts <= 0)
-        return;
-    if (openedOverflow) {
-        CloseMenuOverflow();
-        SetTimer(window, ReFoldTimer, 250, nullptr);
-    }
-    // 首次收回借给菜单的图标，最后一次核对重建、迁移或换了命令号的图标。
-    if (!panel.window && !sheet.window && (refoldAttempts == ReFoldChecks || refoldAttempts == 1 || NeedsReFoldScan()))
-        Refresh();
-    if (--refoldAttempts <= 0)
-        KillTimer(window, ReFoldTimer);
+    return {ok, anchored};
 }

@@ -14,6 +14,8 @@ SSH 地址：`git@github.com:crli-idea/TrayGroups.git`
 
 ## 版本记录
 
+1.13.1 将 T 面板和托盘操作分开编译。设置列表、T 面板和命令行共用图标快照和分组判断。配置文件读取不完整时停止保存，避免用残缺内容覆盖个人分组。
+
 1.13.0 只读取程序目录的 `groups.ini` 和 `data/restore-icons.ini` 第 3 版。托盘 T 统一使用 v4 通知。双击面板图标时保留双击事件，对 v4 图标只发一次选中通知，防止菜单打开后立即关闭。
 
 1.12.12 统一退出和取消分组的恢复流程，旧恢复文件仍可读取。资源窗口改用系统对话框，壁纸页减少一次显示源查询，截图编码失败时立即停止写入。
@@ -277,7 +279,9 @@ Top=100
 
 ```mermaid
 flowchart TD
-    app --> explorer --> tray --> config
+    app --> session --> explorer --> tray --> config
+    session --> tray
+    app --> tray
     app --> ui --> tray
     ui --> wallpaper --> config
     app --> capture --> config
@@ -287,19 +291,20 @@ flowchart TD
 | 要修改的行为 | 从这里开始 |
 | --- | --- |
 | 程序启动、消息循环、退出 | `src/app/TrayGroups.cpp`、`Application.h`、`AppEvents.h` |
-| 图标扫描后的冲突细分、批量折叠和恢复 | `src/app/TraySession.cpp`、`TrayRecovery.cpp`。同一 `TraySession` 持有规则、图标、恢复记录和看护句柄 |
+| 图标扫描后的冲突细分、批量折叠和恢复 | `src/session/TraySession.cpp`、`TrayRecovery.cpp`。同一 `TraySession` 持有规则、图标、恢复记录和看护句柄 |
 | 图标分组、唯一性、面板顺序、回调协议、失效规则 | `src/tray/`。`TrayIdentity` 按快照建立候选键索引，`TrayPanel` 和 `TrayDiagnostics` 处理分组显示和规则诊断 |
 | 读取 Explorer、核对 GUID、显隐和点击前复验 | `src/explorer/`。`Toolbar` 读取工具栏，`TrayGuid` 读取注册快照，`TrayAccess` 结合调用者提供的恢复记录核验地址 |
-| T 面板、设置窗口、资源窗口 | `src/app/views/`。这些窗口和 `src/app/` 的菜单代码依赖宿主，`.inl` 只由 `TrayGroups.cpp` 包含 |
+| T 面板和原程序点击 | `src/ui/TrayPopup.cpp` 显示快照并上报所选图标和操作。`src/session/TrayForwarding.cpp` 重新核验图标身份并转发点击。宿主负责安排点击后的折叠检查 |
+| 设置窗口、资源窗口 | `src/app/views/`。这些窗口和 `src/app/` 的菜单代码依赖宿主，`.inl` 只由 `TrayGroups.cpp` 包含 |
 | 共用控件、图标详情和壁纸属性页 | `src/ui/`。`UiStyle.h` 管理通用控件，`TrayList.h` 供设置列表和 T 面板绘制图标、提供提示。窗口接收数据或草稿引用 |
-| 设置应用与文件格式 | `src/app/SettingsDraft.h` 统一提交各页修改，`src/config/PortableIni.h` 提供逐行读取和文件事务。`TrayConfig.cpp` 读写分组配置，`TrayRecovery.cpp` 单独校验恢复记录 |
+| 设置应用与文件格式 | `src/app/SettingsDraft.h` 管理图标列表、编辑预览和各页提交，`src/config/PortableIni.h` 提供逐行读取和文件事务。`TrayConfig.cpp` 读写分组配置，`TrayRecovery.cpp` 单独校验恢复记录 |
 | 截图、壁纸、更新 | 分别在 `src/capture/`、`src/wallpaper/` 和 `src/update/` |
 | 版本、文件、句柄、资源采样和日志 | `src/common/`。主程序、更新器和资源脚本共用 `AppVersion.h` |
 | 程序资源、默认配置、测试 | `resources/`、`defaults/`、`test/`。临时文件放在 `test/build/` |
 
-例如，排查图标未折叠时，先用 `--list` 查看匹配结果。规则有误时检查 `tray/TrayIdentity.cpp`，注册地址缺失时检查 `explorer/TrayAccess.cpp`，折叠后又出现时检查 `app/TraySession.cpp` 和 `app/TrayForwarding.cpp`。
+例如，排查图标未折叠时，先用 `--list` 查看匹配结果。规则有误时检查 `tray/TrayIdentity.cpp`，注册地址缺失时检查 `explorer/TrayAccess.cpp`，折叠后又出现时检查 `session/TraySession.cpp` 和 `session/TrayForwarding.cpp`。
 
-正式版和窗口集成测试共用 `src/Sources.ps1` 的编译清单。`test/TrayHarness.h` 负责装配窗口集成测试和模拟截图编码器。`test/cli.ps1` 会调用 `test/architecture.ps1`，检查本地包含路径、模块依赖和编译清单，防止生产源码直接包含其他 `.cpp` 文件。
+正式版和窗口集成测试共用 `src/Sources.ps1` 的编译清单。`test/TrayHarness.h` 负责装配窗口集成测试和模拟截图编码器。`test/cli.ps1` 会调用 `test/architecture.ps1`，检查本地包含路径、模块依赖和编译清单，禁止 `ui/` 与 `session/` 互相引用，也禁止两者依赖 `app/`。只有 `session/` 可以直接调用 `explorer/`。
 
 `src/common/NativeHandles.h` 提供小型 RAII 封装。进程/文件句柄、远程读取缓冲区和截图 GDI 资源按作用域自动释放。托盘图标按值复制时调用 `CopyIcon`，移动时转移所有权，容器销毁时自动释放，避免裸 `HICON` 浅拷贝；系统借用图标先复制再持有。
 
@@ -359,7 +364,7 @@ IntervalMinutes=10
 
 运行 `build.ps1` 构建 TrayGroups 单一程序。截图源码在 `src/capture/`，截图测试在 `test/capture/`，所有新编译产物写入 `test/build/`。运行 `test/run-all.ps1` 执行全部测试。
 
-运行 `.\package.ps1 -Version v1.13.0` 生成 `.\TrayGroups-v1.13.0-windows-x64.zip`。便携包包含 `TrayGroups.exe`、干净的默认 `groups.ini`、README 和两张 `resources/` 壁纸。INI 模板位于 `defaults/`，不包含个人分组或恢复记录。升级时保留自己已有的配置和恢复文件。打包脚本检查文件是否齐全，并校验版本标签与 EXE 版本一致。
+运行 `.\package.ps1 -Version v1.13.1` 生成 `.\TrayGroups-v1.13.1-windows-x64.zip`。便携包包含 `TrayGroups.exe`、干净的默认 `groups.ini`、README 和两张 `resources/` 壁纸。INI 模板位于 `defaults/`，不包含个人分组或恢复记录。升级时保留自己已有的配置和恢复文件。打包脚本检查文件是否齐全，并校验版本标签与 EXE 版本一致。
 
 提交到 `main` 的 PR、推送到 `main` 和推送 `v*` 标签都会通过 GitHub Actions 先构建和测试，通过后才打包。在对应运行页面的 Artifacts 中可下载 Windows 便携包。推送 `v*` 标签时会额外自动创建 Release，上传便携包、同一次构建的 `TrayGroups.exe` 和 `TrayGroups-update.txt`。更新清单只有一行，格式为 `v主版本.次版本.修订号 SHA256小写十六进制`。Release 需要仓库允许 Actions 的 `GITHUB_TOKEN` 写入内容。
 
@@ -369,7 +374,7 @@ IntervalMinutes=10
 
 本机发布版构建并验证通过后，更新 `C:\Small Soft\Tiny\TrayGroups\`。先用旧版 `TrayGroups.exe --stop` 正常退出，等待托盘图标恢复及主进程、恢复看护进程退出，再用 `test\build\TrayGroups.exe` 替换安装目录里的 EXE，最后运行安装目录里的 `TrayGroups.exe --background` 并确认新版本已启动。沿用安装目录中的 `groups.ini`、恢复记录、截图及壁纸资源。更新前后核对配置文件哈希。
 
-以本次版本为例，提交后执行 `git tag -a v1.13.0 -m "TrayGroups v1.13.0"`，再执行 `git push origin main v1.13.0`，最后确认 Actions 成功且 Release 的便携包可下载。
+以本次版本为例，提交后执行 `git tag -a v1.13.1 -m "TrayGroups v1.13.1"`，再执行 `git push origin main v1.13.1`，最后确认 Actions 成功且 Release 的便携包可下载。
 
 ## 本地调试日志
 

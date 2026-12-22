@@ -147,20 +147,25 @@ inline std::wstring ProcessPath(HANDLE process) {
     DWORD   size = std::size(path);
     return process && QueryFullProcessImageNameW(process, 0, path, &size) ? std::wstring(path, size) : L"";
 }
-inline std::wstring ReadText(const std::wstring& path) {
-    NativeHandles::Handle h(
-        CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr));
-    if (!h)
-        return L"";
-    DWORD n = GetFileSize(h, nullptr);
-    if (n > 1024 * 1024) {
-        return L"";
-    }
-    std::string b(n, 0);
+inline bool ReadText(const std::wstring& path, std::wstring& text) {
+    text.clear();
+    NativeHandles::Handle file(CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr));
+    if (!file)
+        return GetLastError() == ERROR_FILE_NOT_FOUND;
+    LARGE_INTEGER size{};
+    if (!GetFileSizeEx(file, &size) || size.QuadPart > 1024 * 1024)
+        return false;
+    std::string bytes(size.LowPart, 0);
     DWORD       got = 0;
-    ReadFile(h, b.empty() ? nullptr : &b[0], n, &got, nullptr);
-    b.resize(got);
-    return Wide(b);
+    if (!ReadFile(file, bytes.data(), size.LowPart, &got, nullptr) || got != size.LowPart)
+        return false;
+    text = Wide(bytes);
+    return !got || !text.empty();
+}
+inline std::wstring ReadText(const std::wstring& path) {
+    std::wstring text;
+    ReadText(path, text);
+    return text;
 }
 inline std::wstring Escape(std::wstring s) {
     for (auto& c : s)

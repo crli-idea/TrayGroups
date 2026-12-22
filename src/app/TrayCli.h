@@ -6,12 +6,12 @@ namespace TrayCli {
 inline std::string Quote(const std::wstring& value) {
     return TraySupport::Utf8(TraySupport::Json(value, true));
 }
-inline std::string Report(const std::vector<TrayItem>& icons, const TrayConfig::Settings& config, bool panelOnly) {
-    auto        model  = TrayPanel::Build(icons, config);
-    std::string result = "{\"total\":" + std::to_string(icons.size()) + ",\"panelCount\":" + std::to_string(model.count) + ",\"icons\":[";
+inline std::string Report(std::vector<TrayItem> icons, const TrayConfig::Settings& config, bool panelOnly) {
+    auto        model  = TrayPanel::Build(std::move(icons), config);
+    std::string result = "{\"total\":" + std::to_string(model.icons.size()) + ",\"panelCount\":" + std::to_string(model.count) + ",\"icons\":[";
     bool        first  = true;
     for (size_t index : TrayPanel::DisplayOrder(model)) {
-        const auto& icon = icons[index];
+        const auto& icon = model.icons[index];
         const auto& row  = model.rows[index];
         if (panelOnly && !row.Shown())
             continue;

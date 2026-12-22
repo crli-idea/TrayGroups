@@ -8,11 +8,8 @@
 inline constexpr UINT     TrayCallback = WM_APP + 1, StopApp = WM_APP + 3, RefreshApp = WM_APP + 4, RestoreAllApp = WM_APP + 5,
                           TrayActionMessage = WM_APP + 8;
 inline constexpr UINT     TrayIconId        = 1;
-inline constexpr UINT_PTR ResourceTimer = 2, RefreshTimer = 3, SingleTimer = 4, ReFoldTimer = 5, RestoreTimer = 6;
+inline constexpr UINT_PTR ResourceTimer = 2, RefreshTimer = 3, ReFoldTimer = 5, RestoreTimer = 6;
 
-namespace CaptureMenu {
-inline constexpr UINT CaptureNowCommand = 2101, PauseCommand = 2102, SettingsCommand = 2103, ResourcesCommand = 2104, FolderCommand = 2105;
-}
 namespace AppEvents {
 enum class Action : WPARAM { Ignore, TogglePanel, OpenMenu };
 // T 固定注册为 v4，鼠标松开由系统紧接着的激活通知处理。

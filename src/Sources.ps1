@@ -2,15 +2,16 @@ param([switch]$Production)
 
 # Integration tests supply the entry point and fake encoder. Both builds link these modules.
 $modules = @(
-    'app\TraySession.cpp'
-    'app\TrayForwarding.cpp'
-    'app\TrayRecovery.cpp'
+    'session\TraySession.cpp'
+    'session\TrayForwarding.cpp'
+    'session\TrayRecovery.cpp'
     'config\TrayConfig.cpp'
     'tray\TrayIdentity.cpp'
     'tray\TrayPanel.cpp'
     'tray\TrayDiagnostics.cpp'
     'explorer\TrayAccess.cpp'
     'explorer\TrayGuid.cpp'
+    'ui\TrayPopup.cpp'
     'ui\TrayInspector.cpp'
     'ui\WallpaperPage.cpp'
     'wallpaper\DesktopWallpaper.cpp'

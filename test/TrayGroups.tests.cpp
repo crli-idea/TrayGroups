@@ -196,7 +196,8 @@ static int SelfTest() {
             POINT point;
             GetCursorPos(&point);
             auto expected    = CallbackSequence(app.icons[n].id, app.icons[n].version, action, point);
-            app.panel.window = CreateWindowW(PopupClass, L"", WS_POPUP, 0, 0, 420, 120, nullptr, nullptr, pc.hInstance, nullptr);
+            app.panel.activate = [](const TrayItem& icon, int kind, POINT where) { app.Forward(icon, kind, where); };
+            app.panel.window = CreateWindowW(PopupClass, L"", WS_POPUP, 0, 0, 420, 120, nullptr, nullptr, pc.hInstance, &app.panel);
             app.panel.list = CreateWindowW(WC_LISTVIEWW, L"", WS_CHILD | LVS_ICON, 0, 0, 420, 120, app.panel.window, nullptr, pc.hInstance, nullptr);
             NMITEMACTIVATE click = {};
             click.hdr.hwndFrom   = app.panel.list;
@@ -222,7 +223,7 @@ static int SelfTest() {
                     failures += std::to_wstring(e.first) + L"," + std::to_wstring(e.second) + L" ";
                 failures += L"\n";
             }
-            ClosePopup();
+            app.panel.Close();
             checks++;
         }
     std::wstring originalRecovery = app.recovery.path;
@@ -759,7 +760,7 @@ static bool HiddenPopupRegression(std::wstring& report) {
                 testRightMenu = nullptr;
             }
         } else
-            ClosePopup();
+            app.panel.Close();
     }
     for (int action : {0, 2}) {
         ShowGroups();
@@ -800,7 +801,7 @@ static bool HiddenPopupRegression(std::wstring& report) {
             stable = false;
     }
     check(stable, L"repeated Hidden tab clicks preserve popup screen position without drifting left or up");
-    ClosePopup();
+    app.panel.Close();
     // Simulate a program revealing its own icon after receiving an operation.
     check(NativeVisibility(identity, false) && VisibleAtRuntime(identity.runtime),
           L"simulate application revealing the previously folded icon after a click");
@@ -833,12 +834,12 @@ static bool HiddenPopupRegression(std::wstring& report) {
     AppendMenuW(testRightMenu, MF_STRING, 1, L"TrayGroups test");
     testEvents.clear();
     if (app.panel.icons.size() == 1 && app.panel.icons[0].owner == app.window && app.panel.icons[0].id == 701)
-        PerformTile(0, 2);
+        app.panel.PerformTile(0, 2);
     check(PumpUntil(3) && testEvents.size() == 3 && testEvents.back().first == 701 && menuOpened == 1,
           L"legacy receiver requiring a real Explorer rectangle opens one menu without retry");
     DestroyMenu(testRightMenu);
     testRightMenu = nullptr;
-    ClosePopup();
+    app.panel.Close();
     MainProc(app.window, WM_TIMER, ReFoldTimer, 0);
     check(!VisibleAtRuntime(identity.runtime) && app.recovery.records.size() == 1, L"after the menu refold just the borrowed icon");
     check(!app.openedOverflow, L"release temporary overflow ownership");
@@ -850,10 +851,10 @@ static bool HiddenPopupRegression(std::wstring& report) {
     app.Refresh();
     ShowGroups();
     check(app.panel.icons.empty(), L"paused folding does not duplicate visible Windows icons in T");
-    ClosePopup();
+    app.panel.Close();
     ShowGroups();
     check(app.panel.icons.empty() && ListView_GetGroupCount(app.panel.list) == 0, L"empty-group requests never expose Windows-owned ungrouped icons");
-    ClosePopup();
+    app.panel.Close();
     app.RestoreHidden();
     check(VisibleAtRuntime(identity.runtime) && app.recovery.records.empty() &&
               GetFileAttributesW(app.recovery.path.c_str()) == INVALID_FILE_ATTRIBUTES,
@@ -970,14 +971,14 @@ static bool GuidRegression(std::wstring& report) {
         app.FoldAssigned();
         check(app.recovery.records.size() == 1 && !VisibleAtRuntime(identity.runtime),
               L"GUID-addressed tray icon really hides through Shell notification state API");
-        ClosePopup();
+        app.panel.Close();
         ShowGroups();
         bool present = false;
         for (const auto& icon : app.panel.icons)
             if (icon.owner == app.window && icon.id == 703)
                 present = true;
         check(present, L"GUID hidden icon appears in T popup");
-        ClosePopup();
+        app.panel.Close();
         testEvents.clear();
         POINT pos      = {100, 100};
         bool  sent     = app.Forward(identity, 2, pos);
@@ -1306,7 +1307,7 @@ static int UiSelfTest(bool layoutOnly) {
         ok = false;
     if (!NativePanelRegression(report))
         ok = false;
-    ClosePopup();
+    app.panel.Close();
     app.DeleteNotifications();
     CaptureTimer::Shutdown();
     DestroyWindow(app.window);

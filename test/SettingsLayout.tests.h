@@ -29,7 +29,7 @@ static bool CheckLayoutSample(std::wstring& report) {
     ok &= app.panel.list && ListView_GetItemCount(app.panel.list) == 14 && app.panel.icons.size() == 14;
     for (size_t i = 0; i < app.panel.icons.size(); ++i)
         ok &= app.panel.icons[i].id == i + 1;
-    ClosePopup();
+    app.panel.Close();
     app.icons.clear();
     report += ok ? L"PASS: sample list shows 24 icons, T contains exactly the 14 grouped icons\n"
                  : L"FAIL: settings summary or T panel disagrees with sample membership\n";

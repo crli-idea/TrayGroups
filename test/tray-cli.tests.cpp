@@ -1,4 +1,4 @@
-// 只链接托盘规则、配置和命令行输出。所有窗口、进程和 Shell 应答都是样例数据。
+// 链接实际托盘会话，不链接主窗口和界面。用样例图标验证显示与转发规则。
 #include "../src/common/Win32.h"
 
 #include "../src/app/AppEvents.h"
@@ -79,6 +79,18 @@ struct Scenario : TrayIdentity::Grouping {
 void PanelCases(Scenario scenario) {
     auto list  = scenario.Scan(Desktop(), closed);
     auto model = Build(list, scenario.config);
+    TraySession session;
+    session.rules = scenario;
+    session.icons = list;
+    for (auto& icon : session.icons)
+        icon.image = CopyIcon(LoadIconW(nullptr, IDI_APPLICATION));
+    auto panel = session.PreparePanel();
+    Check(panel.count == 14 && DisplayOrder(panel) == DisplayOrder(model) && panel.icons[12].group == model.rows[12].group &&
+              session.icons[12].group.empty() && !panel.icons[12].addressKnown && session.recovery.records.empty(),
+          "headless session prepares the CLI order without claiming the candidate or changing the live group");
+    session.icons.clear();
+    Check(panel.icons.size() == list.size() && panel.icons.front().tip == list.front().tip && panel.icons.front().runtime == list.front().runtime &&
+              panel.icons.front().image, "displayed snapshot retains its tooltip, image and click identity across refreshes");
     Check(model.count == 14 && model.groups.size() == 3 && model.groups[0].name == L"工具" && model.groups[1].name == L"系统" &&
               model.groups[2].name == L"常用",
           "saved order with empty groups omitted");
@@ -262,7 +274,7 @@ void EventCases() {
     const Timers timers{[] { calls += 'C'; }, [] { calls += 'R'; }, [] { calls += 'F'; }, [] { calls += 'T'; }};
     auto tick = [&](bool running, bool editing) {
         calls.clear();
-        for (UINT_PTR id : {UINT_PTR(CaptureTimer::IntegratedTimer), RestoreTimer, ReFoldTimer, RefreshTimer, SingleTimer, ResourceTimer})
+        for (UINT_PTR id : {UINT_PTR(CaptureTimer::IntegratedTimer), RestoreTimer, ReFoldTimer, RefreshTimer, UINT_PTR(4), ResourceTimer})
             timers.Dispatch(id, running, editing);
         return calls;
     };

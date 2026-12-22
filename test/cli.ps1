@@ -5,11 +5,12 @@ $project = Split-Path -Parent $PSScriptRoot
 $output = Join-Path $PSScriptRoot 'build\cli'
 New-Item -ItemType Directory -Path $output -Force | Out-Null
 . (Join-Path $PSScriptRoot '..\src\Toolchain.ps1')
-$sources = @('test\tray-cli.tests.cpp', 'src\config\TrayConfig.cpp', 'src\tray\TrayIdentity.cpp', 'src\tray\TrayPanel.cpp') |
-    ForEach-Object { Join-Path $project $_ }
+# Link the real tray session without the window host, UI, capture or wallpaper implementations.
+$sources = @(Join-Path $PSScriptRoot 'tray-cli.tests.cpp')
+$sources += & "$project\src\Sources.ps1" | Where-Object { $_ -match '\\(session|explorer|tray|config)\\' }
 $binary = Join-Path $output 'tray-cli.tests.exe'
 $fixture = Join-Path $PSScriptRoot 'fixtures\panel.ini'
-& $compiler @compileFlags -s -municode -o $binary @sources -luser32 -lgdi32 -lole32 -luuid
+& $compiler @compileFlags -s -municode -o $binary @sources -luser32 -lgdi32 -lole32 -luuid -lshell32 -lpsapi
 if ($LASTEXITCODE) { throw 'Tray CLI build failed.' }
 & $binary $fixture
 if ($LASTEXITCODE) { throw 'Tray CLI cases failed.' }

@@ -113,7 +113,7 @@ Decision Decide(const TrayItem& icon, const TrayConfig::Settings& config) {
         return {Status::Registered, icon.group, L"已折叠"};
     return {Status::Callback, icon.group, L"仅在面板"};
 }
-Model Build(const std::vector<TrayItem>& icons, const TrayConfig::Settings& config) {
+Model Build(std::vector<TrayItem> icons, const TrayConfig::Settings& config) {
     Model result;
     result.rows.reserve(icons.size());
     std::map<std::wstring, std::vector<size_t>> groups;
@@ -134,6 +134,7 @@ Model Build(const std::vector<TrayItem>& icons, const TrayConfig::Settings& conf
     }
     for (auto& [name, indices] : groups)
         result.groups.push_back({name, std::move(indices)});
+    result.icons = std::move(icons);
     return result;
 }
 std::vector<size_t> DisplayOrder(const Model& model) {

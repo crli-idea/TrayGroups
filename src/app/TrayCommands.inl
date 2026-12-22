@@ -107,7 +107,7 @@ static bool HandleTrayCommand(UINT command) {
 }
 static void RootMenu() {
     DebugLog::Write(L"MENU open");
-    ClosePopup();
+    app.panel.Close();
     HMENU menu = CreateRootMenu();
     if (!menu)
         return;

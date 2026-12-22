@@ -486,7 +486,7 @@ static bool SettingsButtonsRegression(std::wstring &report) {
                   VisibleAtRuntime(fixture.runtime) && !app.panel.window,
               L"T panel Restore All button restores its hidden fixture and pauses folding");
     }
-    ClosePopup();
+    app.panel.Close();
     if (!TrayMenuRegression(report, fixture, row >= 0))
         ok = false;
     app.RestoreHidden();

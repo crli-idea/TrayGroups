@@ -38,10 +38,10 @@ static bool PreHiddenPanelRegression(std::wstring& report) {
         if (!app.panel.window)
             ShowGroups();
         testEvents.clear();
-        PerformTile(0, action);
+        app.panel.PerformTile(0, action);
         auto expected = CallbackSequence(icon.uID, 0, action, {});
         check(PumpUntil(expected.size()) && testEvents == expected, L"pre-hidden icon receives the original callback sequence");
-        ClosePopup();
+        app.panel.Close();
     }
     auto invalid = first;
     ++invalid.callback;
@@ -50,7 +50,7 @@ static bool PreHiddenPanelRegression(std::wstring& report) {
     app.rules.config.assignments[key].clear();
     ShowGroups();
     check(app.panel.icons.empty(), L"explicit ungroup excludes a pre-hidden icon");
-    ClosePopup();
+    app.panel.Close();
     Shell_NotifyIconW(NIM_DELETE, &icon);
     icon.uID++;
     icon.uFlags |= NIF_GUID;
@@ -66,14 +66,14 @@ static bool PreHiddenPanelRegression(std::wstring& report) {
     check(!guidIcon.addressKnown && app.panel.icons.size() == 1 && !app.panel.icons[0].addressKnown && !app.panel.icons[0].usesGuid &&
               app.panel.icons[0].key == guidKey && !app.OwnsHidden(guidIcon) && find().group.empty(),
           L"single GUID candidate is display-only and never changes matching or recovery");
-    ClosePopup();
+    app.panel.Close();
     auto second = icon;
     second.uID++;
     CoCreateGuid(&second.guidItem);
     check(Shell_NotifyIconW(NIM_ADD, &second), L"register another hidden GUID for the same path");
     ShowGroups();
     check(app.panel.icons.empty(), L"two unresolved icons cannot inherit one configured GUID");
-    ClosePopup();
+    app.panel.Close();
     Shell_NotifyIconW(NIM_DELETE, &second);
     auto other = configured;
     other.path += L".other";
@@ -81,12 +81,12 @@ static bool PreHiddenPanelRegression(std::wstring& report) {
     app.rules.config.assignments[duplicate] = L"其他";
     ShowGroups();
     check(app.panel.icons.empty(), L"do not infer the same GUID for two different program paths");
-    ClosePopup();
+    app.panel.Close();
     app.rules.config.assignments.erase(duplicate);
     app.rules.config.assignments[IconKey(guidIcon, L"path-class-id")] = L"";
     ShowGroups();
     check(app.panel.icons.empty(), L"GUID candidate cannot override explicit ungroup");
-    ClosePopup();
+    app.panel.Close();
     Shell_NotifyIconW(NIM_DELETE, &icon);
     check(!app.Forward(guidIcon, 0, {}), L"deleted pre-hidden icon cannot receive clicks");
     testingOwnIcons = false;
@@ -186,14 +186,14 @@ static bool NativePanelRegression(std::wstring& report) {
     };
     check(groupTitle(0) == L"效率工具 (5)" && groupTitle(1) == L"影音娱乐 (3)" && groupTitle(2) == L"连接服务 (4)",
           L"native group titles count only the icons displayed in each group");
-    auto first = TileRect(0), fourth = TileRect(3), fifth = TileRect(4);
+    auto first = app.panel.TileRect(0), fourth = app.panel.TileRect(3), fifth = app.panel.TileRect(4);
     check(first.top == fourth.top && fifth.top > first.top, L"system icon layout has four columns and wraps the fifth icon");
     check(!(GetWindowLongW(app.panel.list, GWL_STYLE) & WS_VSCROLL) && (GetWindowLongW(app.panel.list, GWL_STYLE) & LVS_NOLABELWRAP),
           L"short panel fits without a vertical scrollbar and uses single-line names");
     TrayItem longName;
     longName.process = L"AnApplicationWithAVeryLongNameAndNoSpaces.exe";
-    int  cellWidth   = fourth.left - TileRect(2).left;
-    auto caption     = PanelCaption(longName, cellWidth, true);
+    int  cellWidth   = fourth.left - app.panel.TileRect(2).left;
+    auto caption     = app.panel.Caption(longName, cellWidth, true);
     check(!caption.empty() && ListView_GetStringWidth(app.panel.list, caption.c_str()) < cellWidth,
           L"long executable names fit within their own icon column");
     SaveTestWindow(app.panel.window, app.root + L"\\native-panel-preview.bmp");
@@ -219,7 +219,7 @@ static bool NativePanelRegression(std::wstring& report) {
     check(app.panel.icons.size() == 12 && snapshot.front().tip == text && ImageList_GetImageCount(app.panel.images) == 12 &&
               ListView_GetItem(app.panel.list, &firstImage) && firstImage.iImage == 0,
           L"panel retains images and tooltip text after clearing background scan results");
-    ClosePopup();
+    app.panel.Close();
     for (int n = 0; n < 100; ++n) {
         app.icons.push_back(snapshot[n % 12]);
         app.icons.back().image = CopyIcon(app.icon);
@@ -230,7 +230,7 @@ static bool NativePanelRegression(std::wstring& report) {
     GetWindowRect(GetDlgItem(app.panel.window, CaptureMenu::CaptureNowCommand), &footer);
     SendMessageW(app.panel.list, WM_KEYDOWN, VK_END, 0);
     ListView_EnsureVisible(app.panel.list, 99, FALSE);
-    auto last = TileRect(99);
+    auto last = app.panel.TileRect(99);
     RECT client;
     GetClientRect(app.panel.list, &client);
     MapWindowPoints(app.panel.list, app.panel.window, (POINT*)&client, 2);
@@ -238,11 +238,11 @@ static bool NativePanelRegression(std::wstring& report) {
               std::to_wstring(last.top) + L".." + std::to_wstring(last.bottom) + L"\n";
     check(last.top >= client.top && last.bottom <= client.bottom, L"system scrolling reaches the final icon without covering fixed footer controls");
     SendMessageW(app.panel.list, WM_VSCROLL, SB_BOTTOM, 0);
-    last = TileRect(99);
+    last = app.panel.TileRect(99);
     check(last.top >= client.top && last.bottom <= client.bottom, L"scrolling to the end keeps the last selection clear of the footer");
     SendMessageW(app.panel.list, WM_KEYDOWN, VK_HOME, 0);
     RECT title = {};
-    check(ListView_GetGroupRect(app.panel.list, 0, LVGGR_HEADER, &title) && title.top >= 0 && TileRect(0).bottom <= client.bottom,
+    check(ListView_GetGroupRect(app.panel.list, 0, LVGGR_HEADER, &title) && title.top >= 0 && app.panel.TileRect(0).bottom <= client.bottom,
           L"Home scrolls the first group title and first icon into view");
     ListView_SetItemState(app.panel.list, 99, LVIS_SELECTED | LVIS_FOCUSED, LVIS_SELECTED | LVIS_FOCUSED);
     RECT after, footerAfter;
@@ -267,7 +267,7 @@ static bool NativePanelRegression(std::wstring& report) {
         previousControl = control;
     }
     check(fits, L"status and all actions fit on one row at minimum panel width");
-    ClosePopup();
+    app.panel.Close();
     app.icons.resize(6);
     for (auto& icon : app.icons) {
         icon.group = L"隐藏";
@@ -287,7 +287,7 @@ static bool NativePanelRegression(std::wstring& report) {
               !(GetWindowLongW(app.panel.list, GWL_STYLE) & (WS_VSCROLL | WS_HSCROLL)),
           L"six large icons fit on a single row in a narrow panel without names or footer");
     SaveTestWindow(app.panel.window, app.root + L"\\native-panel-narrow.bmp");
-    ClosePopup();
+    app.panel.Close();
     app.icons.clear();
     app.rules.config   = previous;
     app.rules.bindings = previousState;

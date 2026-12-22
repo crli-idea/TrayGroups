@@ -7,6 +7,11 @@
 #include <uxtheme.h>
 // 对话框使用系统主题。只为图标和 T 面板提供绘图辅助。
 namespace UiStyle {
+inline RECT FitToWorkArea(RECT work, int x, int y, int width, int height) {
+    x = std::max((int)work.left, std::min(x, (int)work.right - width));
+    y = std::max((int)work.top, std::min(y, (int)work.bottom - height));
+    return {x, y, x + width, y + height};
+}
 inline int Scale(HWND window, int value) {
     return MulDiv(value, GetDpiForWindow(window), 96);
 }

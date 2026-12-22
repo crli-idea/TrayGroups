@@ -12,15 +12,6 @@ using Entries = std::map<std::wstring, std::wstring>;
 inline std::wstring Path(const std::wstring& directory) {
     return directory + L"\\groups.ini";
 }
-inline bool Read(const std::wstring& file, std::wstring& text) {
-    text = TraySupport::ReadText(file);
-    if (!text.empty())
-        return true;
-    WIN32_FILE_ATTRIBUTE_DATA info{};
-    if (GetFileAttributesExW(file.c_str(), GetFileExInfoStandard, &info))
-        return !(info.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) && !info.nFileSizeHigh && !info.nFileSizeLow;
-    return GetLastError() == ERROR_FILE_NOT_FOUND;
-}
 using TraySupport::PendingFile;
 inline bool PrepareText(PendingFile& pending, const std::wstring& path, const std::wstring& text) {
     auto bytes = TraySupport::Utf8(text);
@@ -37,7 +28,7 @@ class Transaction {
 
   public:
     std::wstring text;
-    explicit Transaction(const std::wstring& file) : path(file), valid(Read(path, original)), text(original) {}
+    explicit Transaction(const std::wstring& file) : path(file), valid(TraySupport::ReadText(path, original)), text(original) {}
     bool Prepare(std::wstring& error) {
         if (!valid)
             return TraySupport::Fail(error, L"无法读取 groups.ini，未保存设置。");
@@ -47,7 +38,7 @@ class Transaction {
         if (text == original)
             return true;
         std::wstring current;
-        if (!Read(path, current) || current != original)
+        if (!TraySupport::ReadText(path, current) || current != original)
             return TraySupport::Fail(error, L"groups.ini 已被修改，请重新加载后再试。");
         return pending.Commit(path) || TraySupport::Fail(error, L"无法替换 groups.ini，请检查文件权限。");
     }

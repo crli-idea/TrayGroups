@@ -1,14 +1,49 @@
 #pragma once
 #include "../capture/CaptureTimer.h"
 #include "../config/PortableIni.h"
-#include "../tray/TrayIdentity.h"
+#include "../session/TraySession.h"
 #include "../wallpaper/DesktopWallpaper.h"
 
 // 编辑会话只拥有草稿。写盘和壁纸提交都成功后，宿主才发布新规则。
 struct SettingsDraft {
-    TrayIdentity::Grouping    draft;
-    CaptureTimer::Preferences capture;
-    Wallpaper::Draft          wallpaper;
+    TrayIdentity::Grouping           draft;
+    CaptureTimer::Preferences        capture;
+    Wallpaper::Draft                 wallpaper;
+    std::vector<TrayItem>            icons;
+    std::vector<TrayPanel::Decision> rows;
+    void                             Populate(const TraySession& session, std::vector<TrayItem> scan) {
+        session.Match(draft, scan);
+        auto model = TrayPanel::Build(std::move(scan), draft.config);
+        icons.clear();
+        rows.clear();
+        for (auto index : TrayPanel::DisplayOrder(model)) {
+            icons.push_back(std::move(model.icons[index]));
+            rows.push_back(std::move(model.rows[index]));
+        }
+    }
+    TrayIdentity::EditResult Assign(const TraySession& session, TrayIdentity::Scope kind, const std::wstring& group,
+                                    const std::vector<int>& selected) {
+        auto live   = kind == TrayIdentity::Scope::Icon && !selected.empty() ? session.ScanIcons(false) : std::vector<TrayItem>{};
+        auto result = draft.Assign(kind, group, selected, icons, live);
+        if (result == TrayIdentity::EditResult::Applied) {
+            session.Match(draft, icons);
+            rows.clear();
+            for (const auto& icon : icons)
+                rows.push_back(TrayPanel::Decide(icon, draft.config));
+        }
+        return result;
+    }
+    std::optional<TrayItem> Inspect(const TraySession& session, size_t row) const {
+        auto live    = session.ScanIcons(false);
+        auto preview = draft;
+        session.Match(preview, live);
+        for (auto& item : live)
+            if (TrayIdentity::SameRuntime(item, icons.at(row))) {
+                TrayPanel::ApplyHint(item, draft.config);
+                return std::move(item);
+            }
+        return {};
+    }
     struct Changes {
         bool saveConfig, refreshTray;
     };

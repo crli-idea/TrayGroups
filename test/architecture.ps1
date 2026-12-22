@@ -5,11 +5,12 @@ $allowed = @{
     config = @('common')
     tray = @('common','config')
     explorer = @('common','tray')
+    session = @('common','config','tray','explorer')
     capture = @('common','config')
     wallpaper = @('common','config')
     ui = @('common','tray','wallpaper')
     update = @('common')
-    app = @('common','config','tray','explorer','ui','capture','wallpaper','update')
+    app = @('common','config','tray','session','ui','capture','wallpaper','update')
 }
 $units = @(& "$source\Sources.ps1" -Production) + (Join-Path $source 'update\Updater.cpp')
 $files = Get-ChildItem -LiteralPath $source -File -Recurse | Where-Object Extension -in '.cpp','.h','.inl'

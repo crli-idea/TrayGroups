@@ -20,8 +20,49 @@ std::vector<TrayItem> TraySession::ScanIcons(bool images, HWND exclude) const {
 }
 std::vector<TrayItem> TraySession::ReadTray(bool includeImages, HWND exclude) {
     auto result = ScanIcons(includeImages, exclude);
-    rules.ResolveGroups(result);
+    Match(rules, result);
     return result;
+}
+void TraySession::Match(Grouping& draft, std::vector<TrayItem>& items) const {
+    draft.ResolveGroups(items);
+    TrayPanel::ResolveHints(items, draft.config, icons, ExplorerProbe());
+}
+void TraySession::Refresh(bool restore) {
+    // 常驻刷新只扫描元数据。用户打开界面时再取图标副本，减少句柄和内存开销。
+    if (refreshing)
+        return;
+    refreshing = true;
+    if (restore)
+        RestoreHidden();
+    auto current = ScanIcons(false);
+    ResolveAndRefine(icons, current);
+    // 展开向上箭头时，Explorer 可能暂时查不到已隐藏的 GUID。保留上次同一图标的候选。
+    TrayPanel::ResolveHints(current, rules.config, icons, ExplorerProbe());
+    icons = std::move(current);
+    if (RestoreHidden(RestoreScope::Unassigned))
+        FoldAssigned(true);
+    refreshing = false;
+}
+// 仅为可显示的项加载图像。面板绘制完毕后释放临时图像，后台身份保持不变。
+TrayPanel::Model TraySession::PreparePanel() {
+    auto                          model = TrayPanel::Build(icons, rules.config);
+    std::map<HWND, ToolbarReader> readers;
+    std::wstring                  trace;
+    for (size_t n = 0; n < icons.size(); ++n) {
+        auto&       item = model.icons[n];
+        const auto& row  = model.rows[n];
+        icons[n].image.Reset();
+        if (row.Shown() && !item.image)
+            readers.try_emplace(item.toolbar, item.toolbar).first->second.LoadImage(item);
+        if (row.status == TrayPanel::Status::Candidate)
+            TrayPanel::ApplyHint(item, rules.config);
+        if (DebugLog::enabled && (item.pending || !item.group.empty() || (item.state & TBSTATE_HIDDEN))) {
+            trace +=
+                L"\r\n  " + item.process + L" id=" + std::to_wstring(item.id) + (row.Shown() ? L" show=" : L" skip=") + TrayPanel::Reason(row.status);
+        }
+    }
+    DebugLog::Write(L"POPUP native list groups=" + std::to_wstring(model.groups.size()) + L" icons=" + std::to_wstring(model.count) + trace);
+    return model;
 }
 void TraySession::ResolveAndRefine(const std::vector<TrayItem>& previous, std::vector<TrayItem>& current) {
     auto index = rules.ResolveGroups(current);

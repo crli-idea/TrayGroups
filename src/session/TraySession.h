@@ -1,5 +1,5 @@
 #pragma once
-#include "../tray/TrayIdentity.h"
+#include "../tray/TrayPanel.h"
 
 struct RecoveryState {
     std::wstring          path;
@@ -22,11 +22,23 @@ struct TraySession {
     std::vector<TrayItem>  icons;
     RecoveryState          recovery;
     std::wstring           root, ini, lastError;
-    void                   LogError(const std::wstring& message);
-    std::vector<TrayItem>  ScanIcons(bool images, HWND exclude = nullptr) const;
-    std::vector<TrayItem>  ReadTray(bool images = true, HWND exclude = nullptr);
-    void                   ResolveAndRefine(const std::vector<TrayItem>& previous, std::vector<TrayItem>& current);
-    bool                   OwnsHidden(const TrayItem& item) const;
+    bool                   refreshing = false;
+    HWND                   openedOverflow{};
+    unsigned               forwardingFailures = 0;
+    struct ClickResult {
+        bool posted, anchored;
+    };
+    ClickResult           SendClick(const TrayItem& identity, int action, POINT pos);
+    bool                  Dispatch(const TrayItem& item, int action, POINT pos);
+    void                  CloseMenuOverflow();
+    void                  Refresh(bool restore = false);
+    TrayPanel::Model      PreparePanel();
+    void                  Match(TrayIdentity::Grouping& draft, std::vector<TrayItem>& items) const;
+    void                  LogError(const std::wstring& message);
+    std::vector<TrayItem> ScanIcons(bool images, HWND exclude = nullptr) const;
+    std::vector<TrayItem> ReadTray(bool images = true, HWND exclude = nullptr);
+    void                  ResolveAndRefine(const std::vector<TrayItem>& previous, std::vector<TrayItem>& current);
+    bool                  OwnsHidden(const TrayItem& item) const;
     enum class RestoreScope { All, Unassigned };
     void FoldAssigned(bool recoveryLoaded = false);
     bool NeedsReFoldScan() const;
@@ -37,6 +49,7 @@ struct TraySession {
     int  RunRecoveryWatch(const std::wstring& arguments);
 
   private:
+    bool        PrepareMenuAnchor(const TrayItem& item);
     bool        RecoveryResult(bool ok, const wchar_t* error);
     bool        ImportRecovery(std::wstring* original = nullptr);
     static bool RecoveryStillHidden(const Hidden& record, const std::vector<TrayItem>& live);

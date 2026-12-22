@@ -18,7 +18,7 @@ static void ShowAssignments() {
     size_t folded = 0, pending = 0;
     for (size_t n = 0; n < app.sheet.icons.size(); ++n) {
         const auto& icon = app.sheet.icons[n];
-        auto        row  = TrayPanel::Decide(icon, app.sheet.draft.config);
+        const auto& row  = app.sheet.rows[n];
         folded += row.Shown();
         pending += icon.pending;
         ListView_SetItemText(app.sheet.list, n, 1, (LPWSTR)(row.group.empty() ? L"—" : row.group.c_str()));
@@ -34,13 +34,8 @@ static void FillSettings(std::vector<TrayItem> scan = app.ScanIcons(true)) {
     app.sheet.filling = true;
     SendMessageW(app.sheet.list, WM_SETREDRAW, FALSE, 0);
     ListView_DeleteAllItems(app.sheet.list);
-    app.sheet.icons.clear();
-    app.sheet.draft.ResolveGroups(scan);
-    TrayPanel::ResolveHints(scan, app.sheet.draft.config, app.icons, ExplorerProbe());
-    for (size_t index : TrayPanel::DisplayOrder(TrayPanel::Build(scan, app.sheet.draft.config)))
-        app.sheet.icons.push_back(std::move(scan[index]));
-    if (app.sheet.images)
-        ListView_SetImageList(app.sheet.list, nullptr, LVSIL_SMALL);
+    app.sheet.Populate(app, std::move(scan));
+    ListView_SetImageList(app.sheet.list, nullptr, LVSIL_SMALL);
     // 系统列表按图像高度排版。将图标居中画入带留白的行，避免相邻图标贴在一起。
     int                  cell = UiStyle::Scale(app.sheet.list, 20), size = UiStyle::Scale(app.sheet.list, 16);
     UiStyle::IconPainter painter(cell, size);
@@ -56,9 +51,7 @@ static void FillSettings(std::vector<TrayItem> scan = app.ScanIcons(true)) {
     ComboBox_ResetContent(app.sheet.group);
     for (const auto& name : app.sheet.draft.config.GroupNames())
         ComboBox_AddString(app.sheet.group, name.c_str());
-    for (size_t i = 0; i < std::size(MatchModes); ++i)
-        if (app.sheet.draft.config.iconMatch == MatchModes[i])
-            ComboBox_SetCurSel(app.sheet.match, i);
+    ComboBox_SetCurSel(app.sheet.match, std::ranges::find(MatchModes, app.sheet.draft.config.iconMatch) - MatchModes);
     Button_SetCheck(app.sheet.fold, app.sheet.draft.config.foldIcons);
     SetWindowTextW(app.sheet.group, L"");
     app.sheet.editing = false;
@@ -72,9 +65,8 @@ static bool ApplyGroupEdit() {
     std::vector<int> selected;
     while ((row = ListView_GetNextItem(app.sheet.list, row, LVNI_SELECTED)) != -1)
         selected.push_back(row);
-    auto       kind   = scope == 1 ? Scope::Path : scope == 2 ? Scope::Program : Scope::Icon;
-    auto       live   = kind == Scope::Icon && !selected.empty() ? app.ScanIcons(false) : std::vector<TrayItem>{};
-    const auto result = app.sheet.draft.Assign(kind, group, selected, app.sheet.icons, live);
+    auto kind   = scope == 1 ? Scope::Path : scope == 2 ? Scope::Program : Scope::Icon;
+    auto result = app.sheet.Assign(app, kind, group, selected);
     if (result != EditResult::Applied) {
         const wchar_t* message = result == EditResult::MissingPath ? L"无法读取该图标的程序路径。"
                                  : result == EditResult::Changed   ? L"图标已变化，请重新打开设置后再选择。"
@@ -82,8 +74,6 @@ static bool ApplyGroupEdit() {
         MessageBoxW(app.sheet.window, message, L"请重新选择", MB_ICONWARNING);
         return false;
     }
-    app.sheet.draft.ResolveGroups(app.sheet.icons);
-    TrayPanel::ResolveHints(app.sheet.icons, app.sheet.draft.config, app.icons, ExplorerProbe());
     ShowAssignments();
     app.sheet.editing = false;
     return true;
@@ -144,23 +134,19 @@ static bool ApplySettings(HWND h, bool closing) {
         return false;
     std::wstring error;
     using Result = SettingsDraft::Result;
-    switch (app.sheet.Apply(app.rules, DebugLog::enabled.load(), app.ini, app.root, error)) {
-    case Result::InvalidCapture:
-        SelectSettingsPage(CapturePage);
-        MessageBoxW(h, error.c_str(), L"截图设置无效", MB_ICONWARNING);
+    auto result  = app.sheet.Apply(app.rules, DebugLog::enabled.load(), app.ini, app.root, error);
+    if (result == Result::InvalidCapture || result == Result::SaveFailed) {
+        bool capture = result == Result::InvalidCapture;
+        if (capture)
+            SelectSettingsPage(CapturePage);
+        MessageBoxW(h, error.c_str(), capture ? L"截图设置无效" : L"未能应用设置", capture ? MB_ICONWARNING : MB_ICONERROR);
         return false;
-    case Result::SaveFailed:
-        MessageBoxW(h, error.c_str(), L"未能应用设置", MB_ICONERROR);
-        return false;
-    case Result::RefreshTray:
-        // 关闭折叠时才全部恢复。普通分组变更只处理新增和取消的图标。
+    }
+    if (result == Result::RefreshTray) {
         app.Refresh(!app.rules.config.foldIcons);
         draft = app.rules;
         if (!closing)
             FillSettings();
-        break;
-    case Result::Applied:
-        break;
     }
     for (HWND page : app.sheet.pages)
         PropSheet_UnChanged(h, page);
@@ -173,15 +159,9 @@ static void ShowSelectedIcon() {
         MessageBoxW(sheet.window, L"请先选择一个图标。", L"图标详情", MB_ICONINFORMATION);
         return;
     }
-    auto live = app.ScanIcons(false);
-    sheet.draft.Preview(live);
-    auto& config = sheet.draft.config;
-    TrayPanel::ResolveHints(live, config, app.icons, ExplorerProbe());
-    for (auto& icon : live) {
-        if (!SameRuntime(icon, sheet.icons[row]))
-            continue;
-        TrayPanel::ApplyHint(icon, config);
-        TrayInspector::ShowIcon(sheet.window, icon, config.iconMatch, config.foldIcons);
+    if (auto icon = sheet.Inspect(app, row)) {
+        const auto& config = sheet.draft.config;
+        TrayInspector::ShowIcon(sheet.window, *icon, config.iconMatch, config.foldIcons);
         return;
     }
     MessageBoxW(sheet.window, L"图标已退出或重建，请重新打开设置刷新列表。", L"图标详情", MB_ICONINFORMATION);
@@ -300,9 +280,8 @@ static LRESULT CALLBACK SettingsSheetProc(HWND window, UINT message, WPARAM w, L
     }
     if (message == WM_EXITSIZEMOVE)
         RememberSettingsPosition(window);
-    if (message == WM_DISPLAYCHANGE) {
+    if (message == WM_DISPLAYCHANGE)
         WallpaperPage::Refresh(app.sheet.pages[MonitorsPage]);
-    }
     if (message == WM_NCDESTROY) {
         KillTimer(window, 1);
         RememberSettingsPosition(window);
@@ -341,9 +320,7 @@ static RECT SettingsRect() {
         x = work.left + 40;
         y = work.top + 40;
     }
-    x = std::max((int)work.left, std::min(x, (int)work.right - width));
-    y = std::max((int)work.top, std::min(y, (int)work.bottom - height));
-    return {x, y, x + width, y + height};
+    return UiStyle::FitToWorkArea(work, x, y, width, height);
 }
 static void ReloadSettingsPage() {
     if (!app.sheet.window)
@@ -356,8 +333,8 @@ static void ReloadSettingsPage() {
     app.sheet.filling = false;
 }
 
-static void ShowSettings(int page) {
-    ClosePopup();
+static void ShowSettings(int page = GroupsPage) {
+    app.panel.Close();
     if (app.sheet.window && IsWindow(app.sheet.window)) {
         ShowWindow(app.sheet.window, SW_RESTORE);
         SelectSettingsPage(page);
