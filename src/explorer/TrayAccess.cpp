@@ -130,8 +130,7 @@ TrayPanel::Probe ExplorerProbe() {
 // 窗口和编号。只判断地址是否有效，不使用矩形位置，也不猜测 GUID。
 bool VerifyWindowAddress(const TrayItem& item, const TrayGuid::Snapshot& snapshot, const std::vector<Hidden>& journal,
                          const TrayPanel::Probe& probe) {
-    if (!snapshot.Ok() || item.addressKnown || item.usesGuid || (item.state & TBSTATE_HIDDEN) || !item.runtime.Valid() ||
-        item.runtime.owner != item.owner || item.runtime.id != item.id || !item.callback || item.path.empty() || item.ownerClass.empty())
+    if (!snapshot.Ok() || item.addressKnown || item.usesGuid || (item.state & TBSTATE_HIDDEN) || !item.HasCallback() || item.ownerClass.empty())
         return false;
     for (const auto& record : snapshot.records)
         if (record.owner == item.owner && record.id == item.id)

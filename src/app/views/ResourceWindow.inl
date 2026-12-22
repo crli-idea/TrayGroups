@@ -1,4 +1,5 @@
 #pragma once
+#include "../../ui/UiStyle.h"
 static std::wstring ResourceReport() {
     auto  actual  = NativeResources::Read();
     DWORD handles = 0;

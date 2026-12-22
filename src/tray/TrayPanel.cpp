@@ -23,11 +23,8 @@ std::vector<TrayItem> UniqueIcons(std::vector<TrayItem> locations, HWND exclude)
 }
 // Explorer 的工具栏能确认隐藏状态和回调，修改显隐所需的注册地址则可能已经失效。
 // 面板允许使用独立核实的回调。后台折叠、恢复和配置细分始终只使用原扫描结果。
-static bool HasTrayCallback(const TrayItem& icon) {
-    return icon.runtime.Valid() && icon.runtime.owner == icon.owner && icon.runtime.id == icon.id && !icon.path.empty() && icon.callback;
-}
 bool CanFold(const TrayItem& icon) {
-    return !icon.group.empty() && !icon.pending && icon.addressKnown && !(icon.state & TBSTATE_HIDDEN) && HasTrayCallback(icon);
+    return !icon.group.empty() && !icon.pending && icon.addressKnown && !(icon.state & TBSTATE_HIDDEN) && icon.HasCallback();
 }
 
 static bool CanReusePanelHint(const TrayItem& icon, const std::wstring& rule, const std::vector<TrayItem>& previous, HRESULT result,
@@ -76,7 +73,7 @@ void ResolveHints(std::vector<TrayItem>& list, const TrayConfig::Settings& confi
         const auto& key  = rule->second.front();
         auto&       icon = list[indices.front()];
         if (icon.pending || !icon.group.empty() || config.assignments.count(icon.key) || config.assignments.at(key).empty() ||
-            !(icon.state & TBSTATE_HIDDEN) || !HasTrayCallback(icon))
+            !(icon.state & TBSTATE_HIDDEN) || !icon.HasCallback())
             continue;
         if (probe.lookup(icon.owner, icon.id, GUID_NULL) != E_FAIL)
             continue;
@@ -101,14 +98,14 @@ void ApplyHint(TrayItem& copy, const TrayConfig::Settings& config) {
 Decision Decide(const TrayItem& icon, const TrayConfig::Settings& config) {
     if (icon.pending)
         return {Status::Pending, {}};
-    if (!icon.panelHint.empty() && !icon.addressKnown && icon.group.empty() && (icon.state & TBSTATE_HIDDEN) && HasTrayCallback(icon)) {
+    if (!icon.panelHint.empty() && !icon.addressKnown && icon.group.empty() && (icon.state & TBSTATE_HIDDEN) && icon.HasCallback()) {
         auto rule = config.assignments.find(icon.panelHint);
         if (rule != config.assignments.end() && !rule->second.empty())
             return {Status::Candidate, rule->second};
     }
     if (icon.group.empty())
         return {Status::NoRule, {}};
-    if (!HasTrayCallback(icon))
+    if (!icon.HasCallback())
         return {Status::NoCallback, icon.group};
     if (!(icon.state & TBSTATE_HIDDEN))
         return {Status::Visible, icon.group};
@@ -164,7 +161,7 @@ std::wstring FriendlyIconName(const TrayItem& icon) {
 const TrayItem* ClickTarget(const TrayItem& selected, const std::vector<TrayItem>& current) {
     const TrayItem* target = nullptr;
     for (const auto& icon : current) {
-        if (!HasTrayCallback(icon) || !SameRuntime(icon, selected))
+        if (!icon.HasCallback() || !SameRuntime(icon, selected))
             continue;
         if (target)
             return nullptr;

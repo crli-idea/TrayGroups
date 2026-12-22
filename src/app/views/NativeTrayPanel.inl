@@ -1,9 +1,9 @@
 #pragma once
-#include "../../ui/UiStyle.h"
+#include "../../ui/TrayList.h"
 // 图像列表持有像素，面板快照保留提示和原图标身份，后台刷新时两者均可继续使用。
 static const UINT                                CaptureStatusControl = IDC_UI_SUBTITLE, PopupStatusTimer = 2201;
-static constexpr std::pair<UINT, const wchar_t*> PanelButtons[] = {{CaptureTimer::CaptureNowCommand, L"立即截图"},
-                                                                   {CaptureTimer::SettingsCommand, L"截图设置"},
+static constexpr std::pair<UINT, const wchar_t*> PanelButtons[] = {{CaptureMenu::CaptureNowCommand, L"立即截图"},
+                                                                   {CaptureMenu::SettingsCommand, L"截图设置"},
                                                                    {IDC_RESTORE_ALL, L"恢复全部"}};
 static std::wstring                              PanelCaption(const TrayItem& item, int cellWidth, bool unique) {
     auto label = FriendlyIconName(item);
@@ -42,16 +42,6 @@ static std::wstring                              PanelCaption(const TrayItem& it
         --lo;
     return Trim(label.substr(0, lo)) + L"…";
 }
-// 图像列表复制像素后，扫描快照无需继续持有 HICON。系统默认图标仅借用。
-static int AddDisplayIcon(UiStyle::IconPainter& painter, HIMAGELIST list, TrayItem& item) {
-    auto image = std::move(item.image);
-    if (!image && !item.path.empty()) {
-        HICON extracted = nullptr;
-        if (ExtractIconExW(item.path.c_str(), 0, nullptr, &extracted, 1))
-            image = extracted;
-    }
-    return painter.Add(list, image ? (HICON)image : LoadIconW(nullptr, IDI_APPLICATION), GetSysColor(COLOR_WINDOW));
-}
 static POINT PanelAnchor() {
     POINT point = {};
     GetCursorPos(&point);
@@ -61,14 +51,6 @@ static RECT PanelWorkArea(POINT point) {
     MONITORINFO monitor{sizeof(monitor)};
     GetMonitorInfoW(MonitorFromPoint(point, MONITOR_DEFAULTTONEAREST), &monitor);
     return monitor.rcWork;
-}
-static void SetIconTip(LPARAM data, const std::vector<TrayItem>& icons, bool includeProcess) {
-    auto& tip = *(NMLVGETINFOTIPW*)data;
-    if ((size_t)tip.iItem >= icons.size())
-        return;
-    auto& icon = icons[tip.iItem];
-    auto  text = icon.tip.empty() ? icon.process : includeProcess ? icon.process + L"\r\n" + icon.tip : icon.tip;
-    wcsncpy_s(tip.pszText, tip.cchTextMax, text.c_str(), _TRUNCATE);
 }
 static RECT TileRect(int index) {
     RECT rect = {};
@@ -143,7 +125,7 @@ static LRESULT CALLBACK PopupProc(HWND window, UINT message, WPARAM w, LPARAM l)
             return TRUE;
         }
         case LVN_GETINFOTIPW:
-            SetIconTip(l, app.panel.icons, false);
+            UiStyle::SetIconTip(l, app.panel.icons, false);
             return 0;
         case NM_CLICK:
         case NM_DBLCLK:
@@ -264,7 +246,7 @@ static void OpenTrayPanel(POINT position = PanelAnchor()) {
             auto  label = popupOptions.showNames ? PanelCaption(icon, cellWidth - px(6), perPath[icon.path] == 1) : L"";
             if (!icon.image)
                 readers.try_emplace(icon.toolbar, icon.toolbar).first->second.LoadImage(icon);
-            int index = AddDisplayIcon(painter, app.panel.images, icon);
+            int index = painter.Add(app.panel.images, icon);
             if (UiStyle::Insert(app.panel.list, (int)app.panel.icons.size(), std::move(label), index >= 0 ? index : I_IMAGENONE, group.iGroupId) >=
                 0) {
                 app.panel.icons.push_back(icon);

@@ -1,5 +1,4 @@
-#define NATIVE_TEST_BUILD
-#include "../src/app/TrayGroups.cpp"
+#include "TrayHarness.h"
 
 #include "TestFiles.h"
 #include "WallpaperTestSupport.h"
@@ -173,6 +172,15 @@ template <class Check> static void CheckRecoveryJournal(Check check) {
     parsed.clear();
     check(!ReadRecoveryFile(session.recovery.path, parsed),
           L"version 3 journal missing GUID field is rejected rather than treated as window-addressed");
+    WriteText(session.recovery.path, complete + L"\n[Icon2]\nIconId=7\n");
+    parsed = {record};
+    check(!ReadRecoveryFile(session.recovery.path, parsed) && parsed.size() == 1 && parsed.front().runtime == record.runtime,
+          L"an incomplete second icon rolls back the entire import and keeps the caller's previous records");
+    WriteText(session.recovery.path, complete + L"IconId=7\n");
+    check(!ReadRecoveryFile(session.recovery.path, parsed) && parsed.size() == 1, L"duplicate fields cannot overwrite a verified recovery identity");
+    WriteText(session.recovery.path, complete + L"; valid comment\r\n# another comment\r\nProcessStarted");
+    check(!ReadRecoveryFile(session.recovery.path, parsed) && parsed.size() == 1 && parsed.front().runtime == record.runtime,
+          L"a truncated final line without a newline invalidates the import");
     WriteText(session.recovery.path, complete);
     session.recovery.records.clear();
     DeleteFileW(session.recovery.path.c_str());
@@ -344,7 +352,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, LPWSTR, int) {
     CaptureTimer::Initialize(app.window, app.root, ReadText(app.ini));
     CaptureTimer::testCapture = FakeCapture;
     if (CaptureTimer::SessionLocked()) {
-        HandleTrayCommand(app.window, CaptureTimer::CaptureNowCommand);
+        HandleTrayCommand(CaptureMenu::CaptureNowCommand);
         check(CaptureTimer::locked && !CaptureTimer::IsBusy() && !CaptureTimer::DesktopAvailable() && !captures,
               L"starting in a locked session blocks manual capture before the first session notification");
     }
@@ -387,9 +395,9 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, LPWSTR, int) {
     CaptureTimer::OnSessionChange(WTS_SESSION_LOCK);
     CaptureTimer::OnTimer(CaptureTimer::nextTime);
     CaptureTimer::OnSessionChange(WTS_SESSION_UNLOCK);
-    HandleTrayCommand(app.window, CaptureTimer::PauseCommand);
+    HandleTrayCommand(CaptureMenu::PauseCommand);
     CaptureTimer::OnTimer(CaptureTimer::nextTime);
-    HandleTrayCommand(app.window, CaptureTimer::PauseCommand);
+    HandleTrayCommand(CaptureMenu::PauseCommand);
     check(WaitForCompletion() && captures == 1 && CaptureTimer::nextTime > CaptureTimer::Now(),
           L"duplicate, late, locked and paused timers do not take a second screenshot");
     app.registered = true;
@@ -407,30 +415,30 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, LPWSTR, int) {
         check(found && click.wParam == (right ? 2u : 1u),
               right ? L"right click survives loss of tray registration cache" : L"left click survives loss of tray registration cache");
     }
-    HandleTrayCommand(app.window, CaptureTimer::CaptureNowCommand);
+    HandleTrayCommand(CaptureMenu::CaptureNowCommand);
     check(WaitForCompletion() && CaptureTimer::StatusText().find(L"已保存") != std::wstring::npos,
           L"successful worker updates visible status through host message loop");
     check(workerPriority == THREAD_PRIORITY_BELOW_NORMAL && GetThreadPriority(GetCurrentThread()) == THREAD_PRIORITY_NORMAL,
           L"capture yields CPU priority while tray UI keeps normal priority");
     outcome = false;
-    HandleTrayCommand(app.window, CaptureTimer::CaptureNowCommand);
+    HandleTrayCommand(CaptureMenu::CaptureNowCommand);
     check(WaitForCompletion() && CaptureTimer::StatusText().find(L"失败") != std::wstring::npos,
           L"failed worker clears busy state and shows failure");
     wc.lpfnWndProc   = PopupProc;
     wc.lpszClassName = PopupClass;
     RegisterClassW(&wc);
     OpenTrayPanel();
-    check(GetDlgItem(app.panel.window, CaptureStatusControl) && GetDlgItem(app.panel.window, CaptureTimer::SettingsCommand) &&
+    check(GetDlgItem(app.panel.window, CaptureStatusControl) && GetDlgItem(app.panel.window, CaptureMenu::SettingsCommand) &&
               GetDlgItem(app.panel.window, IDC_RESTORE_ALL),
           L"T panel has screenshot controls and a restore-all button");
     outcome    = true;
     HWND popup = app.panel.window;
-    SendMessageW(popup, WM_COMMAND, CaptureTimer::CaptureNowCommand, 0);
+    SendMessageW(popup, WM_COMMAND, CaptureMenu::CaptureNowCommand, 0);
     MSG  command = {};
     bool posted  = PeekMessageW(&command, app.window, WM_COMMAND, WM_COMMAND, PM_REMOVE) != 0;
     if (posted)
         DispatchMessageW(&command);
-    check(posted && command.wParam == CaptureTimer::CaptureNowCommand && WaitForCompletion(), L"T immediate-capture button dispatches to worker");
+    check(posted && command.wParam == CaptureMenu::CaptureNowCommand && WaitForCompletion(), L"T immediate-capture button dispatches to worker");
     DebugLog::Write(L"INTEGRATION log marker");
     check(ReadText(DebugLog::path).find(L"COMPLETE received success=1") != std::wstring::npos, L"local log records capture completion");
     WriteText(DebugLog::path, std::wstring(1024 * 1024, L'x'));

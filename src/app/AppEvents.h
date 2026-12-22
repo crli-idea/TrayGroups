@@ -10,6 +10,9 @@ inline constexpr UINT     TrayCallback = WM_APP + 1, StopApp = WM_APP + 3, Refre
 inline constexpr UINT     TrayIconId        = 1;
 inline constexpr UINT_PTR ResourceTimer = 2, RefreshTimer = 3, SingleTimer = 4, ReFoldTimer = 5, RestoreTimer = 6;
 
+namespace CaptureMenu {
+inline constexpr UINT CaptureNowCommand = 2101, PauseCommand = 2102, SettingsCommand = 2103, ResourcesCommand = 2104, FolderCommand = 2105;
+}
 namespace AppEvents {
 enum class Action : WPARAM { Ignore, TogglePanel, OpenMenu };
 struct Click {
@@ -29,16 +32,8 @@ inline Click Decode(WPARAM w, LPARAM l) {
     }
     return {id, event, action};
 }
-enum class Timer { Ignore, Capture, Restore, Refold, Refresh };
-inline Timer RouteTimer(UINT_PTR id, bool running, bool editing) {
-    if (id == RestoreTimer)
-        return Timer::Restore;
-    if (!running)
-        return Timer::Ignore;
-    if (id == CaptureTimer::IntegratedTimer)
-        return Timer::Capture;
-    if (id == ReFoldTimer)
-        return Timer::Refold;
-    return id == RefreshTimer && !editing ? Timer::Refresh : Timer::Ignore;
+// 退出期间只允许恢复重试。打开设置或面板时暂停常规刷新，截图定时器继续工作。
+inline bool TimerEnabled(UINT_PTR id, bool running, bool editing) {
+    return id == RestoreTimer || (running && (id == CaptureTimer::IntegratedTimer || id == ReFoldTimer || (id == RefreshTimer && !editing)));
 }
 } // namespace AppEvents

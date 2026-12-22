@@ -3,6 +3,7 @@
 #include "../common/TraySupport.h"
 #include <array>
 #include <bcrypt.h>
+#include <charconv>
 #include <vector>
 #include <winhttp.h>
 namespace Update {
@@ -14,22 +15,17 @@ struct Release {
 };
 // 清单只提供版本、校验值，不接受可执行路径或下载地址。
 inline bool ParseVersion(const std::string& text, Version& out) {
-    size_t offset = 0;
-    for (unsigned i = 0; i < out.size(); ++i) {
-        if (i && (offset == text.size() || text[offset++] != '.'))
+    const char* next = text.data();
+    const char* end  = next + text.size();
+    for (size_t i = 0; i < out.size(); ++i) {
+        if (i && (next == end || *next++ != '.'))
             return false;
-        size_t   start  = offset;
-        unsigned number = 0;
-        while (offset < text.size() && text[offset] >= '0' && text[offset] <= '9') {
-            number = number * 10 + text[offset++] - '0';
-            if (number > 65535)
-                return false;
-        }
-        if (offset == start || (offset > start + 1 && text[start] == '0'))
+        auto [after, error] = std::from_chars(next, end, out[i]);
+        if (error != std::errc{} || out[i] > 65535 || (after - next > 1 && *next == '0'))
             return false;
-        out[i] = number;
+        next = after;
     }
-    return offset == text.size();
+    return next == end;
 }
 inline bool ParseManifest(const Bytes& bytes, Release& release) {
     std::string line(bytes.begin(), bytes.end());
@@ -60,39 +56,32 @@ inline std::string Sha256(const Bytes& bytes) {
     }
     return hash;
 }
-struct Internet {
-    HINTERNET handle;
-    ~Internet() {
-        if (handle)
-            WinHttpCloseHandle(handle);
-    }
-};
+using Internet                    = NativeHandles::Unique<HINTERNET, WinHttpCloseHandle>;
 inline constexpr wchar_t Latest[] = L"/crli-idea/TrayGroups/releases/latest/download/TrayGroups-update.txt";
 inline std::wstring      Asset(const Release& release) {
     return L"/crli-idea/TrayGroups/releases/download/" + TraySupport::Wide(release.tag) + L"/TrayGroups.exe";
 }
 inline bool Fetch(const std::wstring& path, size_t limit, Bytes& bytes, std::wstring& error) {
     Internet session{WinHttpOpen(L"TrayGroups Update", WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, nullptr, nullptr, 0)};
-    if (!session.handle || !WinHttpSetTimeouts(session.handle, 6000, 10000, 12000, 20000))
+    if (!session || !WinHttpSetTimeouts(session, 6000, 10000, 12000, 20000))
         return false;
-    Internet connection{WinHttpConnect(session.handle, L"github.com", INTERNET_DEFAULT_HTTPS_PORT, 0)};
-    if (!connection.handle)
+    Internet connection{WinHttpConnect(session, L"github.com", INTERNET_DEFAULT_HTTPS_PORT, 0)};
+    if (!connection)
         return false;
-    Internet request{
-        WinHttpOpenRequest(connection.handle, L"GET", path.c_str(), nullptr, nullptr, nullptr, WINHTTP_FLAG_SECURE | WINHTTP_FLAG_REFRESH)};
-    DWORD policy = WINHTTP_OPTION_REDIRECT_POLICY_DISALLOW_HTTPS_TO_HTTP;
-    if (!request.handle || !WinHttpSetOption(request.handle, WINHTTP_OPTION_REDIRECT_POLICY, &policy, sizeof(policy)) ||
-        !WinHttpSendRequest(request.handle, nullptr, 0, nullptr, 0, 0, 0) || !WinHttpReceiveResponse(request.handle, nullptr))
+    Internet request{WinHttpOpenRequest(connection, L"GET", path.c_str(), nullptr, nullptr, nullptr, WINHTTP_FLAG_SECURE | WINHTTP_FLAG_REFRESH)};
+    DWORD    policy = WINHTTP_OPTION_REDIRECT_POLICY_DISALLOW_HTTPS_TO_HTTP;
+    if (!request || !WinHttpSetOption(request, WINHTTP_OPTION_REDIRECT_POLICY, &policy, sizeof(policy)) ||
+        !WinHttpSendRequest(request, nullptr, 0, nullptr, 0, 0, 0) || !WinHttpReceiveResponse(request, nullptr))
         return false;
     DWORD code = 0, length = sizeof(code);
-    if (!WinHttpQueryHeaders(request.handle, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER, nullptr, &code, &length, nullptr))
+    if (!WinHttpQueryHeaders(request, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER, nullptr, &code, &length, nullptr))
         return false;
     if (code != 200)
         return TraySupport::Fail(error, L"GitHub 返回 HTTP " + std::to_wstring(code) + L"，请稍后重试。");
     bytes.clear();
     unsigned char block[32768];
     DWORD         count = 0;
-    while (WinHttpReadData(request.handle, block, sizeof(block), &count)) {
+    while (WinHttpReadData(request, block, sizeof(block), &count)) {
         if (!count)
             return !bytes.empty();
         if (bytes.size() + count > limit)

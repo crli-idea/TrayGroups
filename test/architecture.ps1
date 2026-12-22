@@ -20,6 +20,8 @@ foreach ($file in $files) {
     if ($file.Extension -eq '.cpp' -and $file.FullName -notin $units) { throw "Missing build source $relative" }
     foreach ($match in Select-String -LiteralPath $file.FullName -Pattern '^\s*#\s*include\s*"([^"]+)"') {
         $include = $match.Matches[0].Groups[1].Value
+        if ($include -like '*.cpp') { throw "$relative must link $include instead of including it" }
+        if ($include -like '*.inl' -and $file.Name -ne 'TrayGroups.cpp') { throw "$relative includes a private host view" }
         $target = (Resolve-Path -LiteralPath (Join-Path $file.DirectoryName $include)).Path
         if (!$target.StartsWith("$source\", [StringComparison]::OrdinalIgnoreCase)) { throw "$relative includes outside src, $include" }
         $dependency = $target.Substring($source.Length + 1).Split('\')[0]

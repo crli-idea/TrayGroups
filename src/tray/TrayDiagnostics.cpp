@@ -26,8 +26,7 @@ std::wstring IconDetails(const TrayItem& item, const std::wstring& mode, bool fo
     else if (item.group.empty())
         state = L"未分组，交由 Windows 显示";
     else if ((item.state & TBSTATE_HIDDEN) && !item.addressKnown)
-        state = item.runtime.Valid() && item.callback && !item.path.empty() ? L"已隐藏，可从 T 面板操作。未取得注册地址，不接管隐藏和恢复"
-                                                                            : L"已隐藏，无法核对原程序回调，未加入 T 面板";
+        state = item.HasCallback() ? L"已隐藏，可从 T 面板操作。未取得注册地址，不接管隐藏和恢复" : L"已隐藏，无法核对原程序回调，未加入 T 面板";
     else if (!foldEnabled)
         state = L"折叠已暂停";
     else if (!item.addressKnown)

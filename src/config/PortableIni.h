@@ -65,31 +65,34 @@ class Transaction {
     }
     bool Save(std::wstring& error) { return Prepare(error) && Commit(error); }
 };
-template <class Visit> inline void Lines(const std::wstring& text, Visit visit) {
-    std::wstring section;
-    for (size_t start = !text.empty() && text.front() == 0xfeff ? 1 : 0; start < text.size();) {
-        auto   end    = text.find(L'\n', start);
-        size_t next   = end == std::wstring::npos ? text.size() : end + 1;
-        auto   line   = Trim(text.substr(start, next - start));
-        bool   header = line.size() >= 2 && line.front() == L'[' && line.back() == L']';
+// 一次解析一行。保留原文偏移，编辑单条规则时不重写缩进、注释或换行。
+struct Reader {
+    const std::wstring& text;
+    size_t              start = 0, next = !text.empty() && text.front() == 0xfeff ? 1 : 0;
+    std::wstring        section, line, key, value;
+    bool                header = false;
+    bool                Next() {
+        if (next >= text.size())
+            return false;
+        start    = next;
+        auto end = text.find(L'\n', start);
+        next     = end == text.npos ? text.size() : end + 1;
+        line     = Trim(text.substr(start, next - start));
+        header   = line.size() >= 2 && line.front() == L'[' && line.back() == L']';
         if (header)
             section = Lower(line);
-        visit(section, line, header, start, next - start);
-        start = next;
+        return true;
     }
-}
-// 保留原始偏移，允许自动细分单条规则而不改动其他文本。
-template <class Visit> inline void Fields(const std::wstring& text, Visit visit) {
-    Lines(text, [&](const auto& section, const auto& line, bool header, size_t start, size_t) {
-        if (header || line.empty() || line.front() == L';' || line.front() == L'#')
-            return;
+    bool Comment() const { return line.empty() || line.front() == L';' || line.front() == L'#'; }
+    bool Field() {
         auto eq = line.find(L'=');
-        if (eq == line.npos)
-            return;
-        auto key = Trim(line.substr(0, eq));
-        visit(section, Lower(key), Trim(line.substr(eq + 1)), text.find(line, start));
-    });
-}
+        if (header || Comment() || eq == line.npos)
+            return false;
+        key   = Lower(Trim(line.substr(0, eq)));
+        value = Trim(line.substr(eq + 1));
+        return true;
+    }
+};
 // 单次读取多个节。顺序和重复键留给调用方处理，只有明确要求映射时才覆盖旧值。
 struct SectionRows {
     std::vector<std::pair<std::wstring, std::wstring>> rows;
@@ -108,15 +111,16 @@ struct SectionRows {
 };
 inline auto Sections(const std::wstring& text) {
     std::map<std::wstring, SectionRows> sections;
-    Fields(text, [&](const auto& section, const auto& key, const auto& value, size_t) { sections[section].rows.emplace_back(key, value); });
+    for (Reader row{text}; row.Next();)
+        if (row.Field())
+            sections[row.section].rows.emplace_back(std::move(row.key), std::move(row.value));
     return sections;
 }
 inline Entries Section(const std::wstring& text, const std::wstring& name) {
     Entries result;
-    Fields(text, [&](const auto& section, const auto& key, const auto& value, size_t) {
-        if (section == name)
-            result[key] = value;
-    });
+    for (Reader row{text}; row.Next();)
+        if (row.section == name && row.Field())
+            result[std::move(row.key)] = std::move(row.value);
     return result;
 }
 inline std::wstring Serialize(const std::wstring& header, const Entries& fields) {
@@ -127,10 +131,9 @@ inline std::wstring Serialize(const std::wstring& header, const Entries& fields)
 }
 inline std::wstring Without(const std::wstring& text, std::initializer_list<const wchar_t*> names, bool keepPreamble = false) {
     std::wstring kept;
-    Lines(text, [&](const auto& section, const auto&, bool, size_t start, size_t count) {
-        if ((keepPreamble || !section.empty()) && std::find(names.begin(), names.end(), section) == names.end())
-            kept.append(text, start, count);
-    });
+    for (Reader row{text}; row.Next();)
+        if ((keepPreamble || !row.section.empty()) && std::find(names.begin(), names.end(), row.section) == names.end())
+            kept.append(text, row.start, row.next - row.start);
     return kept;
 }
 inline std::wstring Replace(const std::wstring& text, std::initializer_list<const wchar_t*> names, const std::wstring& replacement) {

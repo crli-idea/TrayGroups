@@ -68,23 +68,21 @@ static std::wstring WindowSection(int settingsX, int settingsY) {
 // 后台细分规则时只替换目标键，保留手写注释、组名和其他设置。
 bool RefineIconRule(const std::wstring& path, const std::wstring& oldKey, const std::wstring& newKey, const std::wstring& group) {
     PortableIni::Transaction change(path);
-    size_t                   offset = std::wstring::npos, length = 0;
-    bool                     conflict = false;
-    PortableIni::Fields(change.text, [&](const auto& section, const auto& key, const auto& value, size_t start) {
-        if (section != L"[icons]")
-            return;
-        if (key == newKey)
-            conflict = true;
-        if (key != oldKey)
-            return;
-        if (length || value != group)
-            conflict = true;
-        offset = start;
-        length = key.size();
-    });
-    if (conflict || offset == std::wstring::npos)
+    size_t                   offset = std::wstring::npos;
+    for (PortableIni::Reader row{change.text}; row.Next();) {
+        if (row.section != L"[icons]" || !row.Field())
+            continue;
+        if (row.key == newKey)
+            return false;
+        if (row.key == oldKey) {
+            if (offset != std::wstring::npos || row.value != group)
+                return false;
+            offset = change.text.find(row.line, row.start);
+        }
+    }
+    if (offset == std::wstring::npos)
         return false;
-    change.text.replace(offset, length, newKey);
+    change.text.replace(offset, oldKey.size(), newKey);
     return change.Save();
 }
 bool Settings::Save(const std::wstring& configPath) const {
@@ -96,10 +94,9 @@ std::wstring Settings::Merge(const std::wstring& original) const {
     auto text = L"; TrayGroups UTF-8. Right-click T -> Reload after manual edits.\n[Settings]\nFoldOriginalIcons=" + Number(foldIcons) +
                 L"\nDebugLogging=" + Number(debugLogging) + L"\nIconMatch=" + iconMatch + L"\n";
     // 系统面板不读取旧版标签尺寸，保存时保留已有值。
-    PortableIni::Lines(original, [&](const auto& section, const auto& line, bool, size_t, size_t) {
-        if (section == L"[settings]" && Lower(Trim(line.substr(0, line.find(L'=')))) == L"defaultgrouplabelsize")
-            text += line + L"\n";
-    });
+    for (PortableIni::Reader row{original}; row.Next();)
+        if (row.section == L"[settings]" && row.Field() && row.key == L"defaultgrouplabelsize")
+            text += row.line + L"\n";
     text += PortableIni::Serialize(L"\n[Programs]", programAssignments);
     text += PortableIni::Serialize(L"\n[Paths]", pathAssignments);
     text += PortableIni::Serialize(L"\n[Icons]\n; Empty value means explicitly ungrouped.", assignments);
@@ -130,17 +127,16 @@ bool PauseFolding(const std::wstring& configPath) {
     PortableIni::Transaction change(configPath);
     auto&                    text = change.text;
     size_t                   at = std::wstring::npos, length = 0;
-    PortableIni::Lines(text, [&](const auto& section, const auto& line, bool header, size_t start, size_t count) {
-        if (section != L"[settings]")
-            return;
-        if (header && !length)
-            at = start + count;
-        auto eq = line.find(L'=');
-        if (eq != std::wstring::npos && Lower(Trim(line.substr(0, eq))) == L"foldoriginalicons") {
-            at     = text.find(line, start);
-            length = line.size();
+    for (PortableIni::Reader row{text}; row.Next();) {
+        if (row.section != L"[settings]")
+            continue;
+        if (row.header && !length)
+            at = row.next;
+        if (row.Field() && row.key == L"foldoriginalicons") {
+            at     = text.find(row.line, row.start);
+            length = row.line.size();
         }
-    });
+    }
     if (length)
         text.replace(at, length, L"FoldOriginalIcons=0");
     else if (at != std::wstring::npos)

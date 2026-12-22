@@ -1,5 +1,4 @@
-#define NATIVE_TEST_BUILD
-#include "../src/app/TrayGroups.cpp"
+#include "TrayHarness.h"
 
 #include "TestFiles.h"
 int WINAPI wWinMain(HINSTANCE,HINSTANCE,LPWSTR command,int){
@@ -31,7 +30,7 @@ int WINAPI wWinMain(HINSTANCE,HINSTANCE,LPWSTR command,int){
         }else report+=L"exercise skipped: existing popup or menu\n";
     }
     if(args==L"--capture"&&responsive){
-        PostMessageW(owner,WM_COMMAND,CaptureTimer::CaptureNowCommand,0);Sleep(7000);
+        PostMessageW(owner,WM_COMMAND,CaptureMenu::CaptureNowCommand,0);Sleep(7000);
         PostMessageW(owner,WM_APP+8,1,1);Sleep(500);
         HWND popup=FindWindowW(PopupClass,nullptr);wchar_t status[300]={};if(popup)GetDlgItemTextW(popup,CaptureStatusControl,status,300);
         report+=L"after-real-capture="+std::wstring(status)+L"\n";

@@ -231,11 +231,11 @@ void EventCases() {
     Check(v4(WM_RBUTTONUP) == Action::Ignore && v4(WM_CONTEXTMENU) == Action::OpenMenu, "v4 right click opens one menu");
     Check(Decode(7, WM_LBUTTONUP).action == Action::Ignore && Decode(1, MAKELPARAM(NIN_SELECT, 7)).action == Action::Ignore,
           "foreign tray IDs are ignored");
-    Check(RouteTimer(RefreshTimer, true, false) == Timer::Refresh && RouteTimer(RefreshTimer, true, true) == Timer::Ignore &&
-              RouteTimer(CaptureTimer::IntegratedTimer, true, true) == Timer::Capture,
+    Check(TimerEnabled(RefreshTimer, true, false) && !TimerEnabled(RefreshTimer, true, true) && TimerEnabled(CaptureTimer::IntegratedTimer, true, true),
           "editing suspends refresh but keeps capture scheduled");
-    Check(RouteTimer(RefreshTimer, false, false) == Timer::Ignore && RouteTimer(ReFoldTimer, false, false) == Timer::Ignore &&
-              RouteTimer(CaptureTimer::IntegratedTimer, false, false) == Timer::Ignore && RouteTimer(RestoreTimer, false, true) == Timer::Restore,
+    Check(TimerEnabled(ReFoldTimer, true, true) && !TimerEnabled(SingleTimer, true, false), "refold timer stays active and unrelated timers are ignored");
+    Check(!TimerEnabled(RefreshTimer, false, false) && !TimerEnabled(ReFoldTimer, false, false) &&
+              !TimerEnabled(CaptureTimer::IntegratedTimer, false, false) && TimerEnabled(RestoreTimer, false, true),
           "only restoration retries survive shutdown");
 }
 

@@ -1,5 +1,4 @@
-#define NATIVE_TEST_BUILD
-#include "../src/app/TrayGroups.cpp"
+#include "TrayHarness.h"
 
 #include "TestFiles.h"
 int WINAPI wWinMain(HINSTANCE,HINSTANCE,LPWSTR,int) {

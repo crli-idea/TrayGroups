@@ -1,5 +1,4 @@
-#define NATIVE_TEST_BUILD
-#include "../src/app/TrayGroups.cpp"
+#include "TrayHarness.h"
 
 #include "TrayVisibility.tests.h"
 #include "guid-research/TrayNotifySnapshot.h"
@@ -409,9 +408,8 @@ static bool IdentityRegression(std::wstring& report) {
         if (!result)
             ok = false;
     };
-    HMENU captureMenu = CreatePopupMenu();
-    CaptureTimer::AddMenu(captureMenu);
-    check(GetMenuItemCount(captureMenu) == 1 && GetMenuItemCount(GetSubMenu(captureMenu, 0)) == 7,
+    HMENU captureMenu = CreateRootMenu();
+    check(GetMenuItemCount(captureMenu) == 13 && GetMenuItemCount(GetSubMenu(captureMenu, 2)) == 7,
           L"scheduled capture is available as a submenu without another tray entry");
     DestroyMenu(captureMenu);
     auto previousConfig = app.ini;

@@ -2,8 +2,8 @@
 // PropertySheet 管理分页和标准按钮；编辑副本只在应用时保存。
 #pragma once
 #include "../../ui/TrayInspector.h"
+#include "../../ui/TrayList.h"
 #include "../../ui/TraySettingsIds.h"
-#include "../../ui/UiStyle.h"
 #include "../../ui/WallpaperPage.h"
 #include <uxtheme.h>
 static std::wstring ControlText(HWND control) {
@@ -79,7 +79,7 @@ static void FillSettings(std::vector<TrayItem> scan = app.ScanIcons(true)) {
     ListView_SetImageList(app.sheet.list, app.sheet.images, LVSIL_SMALL);
     for (size_t n = 0; n < app.sheet.icons.size(); n++) {
         auto& icon = app.sheet.icons[n];
-        UiStyle::Insert(app.sheet.list, (int)n, FriendlyIconName(icon), AddDisplayIcon(painter, app.sheet.images, icon));
+        UiStyle::Insert(app.sheet.list, (int)n, FriendlyIconName(icon), painter.Add(app.sheet.images, icon));
     }
     ShowAssignments();
     SendMessageW(app.sheet.list, WM_SETREDRAW, TRUE, 0);
@@ -248,7 +248,7 @@ static INT_PTR CALLBACK SettingsPageProc(HWND page, UINT message, WPARAM w, LPAR
         if (header.hwndFrom != sheet.list)
             return FALSE;
         if (header.code == LVN_GETINFOTIPW) {
-            SetIconTip(l, sheet.icons, true);
+            UiStyle::SetIconTip(l, sheet.icons, true);
             return TRUE;
         }
         if (header.code == LVN_ITEMCHANGED) {
@@ -284,9 +284,9 @@ static INT_PTR CALLBACK SettingsPageProc(HWND page, UINT message, WPARAM w, LPAR
     case IDC_RESTORE_ALL:
         return PostMessageW(app.window, RestoreAllApp, 0, 0);
     case IDC_CAPTURE_NOW:
-        return HandleTrayCommand(app.window, CaptureTimer::CaptureNowCommand);
+        return HandleTrayCommand(CaptureMenu::CaptureNowCommand);
     case IDC_CAPTURE_FOLDER:
-        return HandleTrayCommand(app.window, CaptureTimer::FolderCommand);
+        return HandleTrayCommand(CaptureMenu::FolderCommand);
     case IDC_MANAGE_RULES:
         if (sheet.editing && !ApplyGroupEdit())
             return TRUE;

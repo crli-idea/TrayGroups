@@ -565,19 +565,14 @@ std::wstring StatusText(bool compact) {
         return state + L"\r\n" + (completionStatus.find(L"失败") != std::wstring::npos ? L"截图失败" : completionStatus);
     return state + L" · " + completionStatus;
 }
-void AddMenu(HMENU parent) {
-    HMENU      submenu = CreatePopupMenu();
-    SYSTEMTIME t       = FromTicks(nextTime);
+bool IsPaused() {
+    return paused;
+}
+std::wstring MenuStatus() {
+    SYSTEMTIME t = FromTicks(nextTime);
     wchar_t    status[80];
     swprintf_s(status, L"下次截图：%02u:%02u（每 %u 分钟）", t.wHour, t.wMinute, settings.intervalMinutes);
-    AppendMenuW(submenu, MF_STRING | MF_DISABLED, 0, paused ? L"定时截图已暂停" : locked ? L"锁屏暂停截图" : status);
-    AppendMenuW(submenu, MF_SEPARATOR, 0, nullptr);
-    AppendMenuW(submenu, MF_STRING, CaptureNowCommand, L"立即截图");
-    AppendMenuW(submenu, MF_STRING | (paused ? MF_CHECKED : 0), PauseCommand, L"暂停定时截图");
-    AppendMenuW(submenu, MF_STRING, SettingsCommand, L"设置保存目录和文件名…");
-    AppendMenuW(submenu, MF_STRING, ResourcesCommand, L"截图资源占用");
-    AppendMenuW(submenu, MF_STRING, FolderCommand, L"打开截图目录");
-    AppendMenuW(parent, MF_POPUP, (UINT_PTR)submenu, L"定时截图");
+    return paused ? L"定时截图已暂停" : locked ? L"锁屏暂停截图" : status;
 }
 void TogglePause() {
     paused = !paused;

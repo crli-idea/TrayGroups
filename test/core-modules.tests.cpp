@@ -3,6 +3,7 @@
 #include "../src/config/TrayConfig.h"
 #include "../src/tray/TrayDiagnostics.h"
 #include "../src/tray/TrayIdentity.h"
+#include <commctrl.h>
 #include <iostream>
 
 #include "TestFiles.h"
@@ -229,6 +230,11 @@ int main() {
     liveIcon.addressKnown = false;
     Check(TrayDiagnostics::IconDetails(liveIcon, L"path-guid", true).find(L"未取得") != std::wstring::npos,
           "unknown registration is not falsely labelled as an icon without GUID");
+    liveIcon.state |= TBSTATE_HIDDEN;
+    liveIcon.group = L"工具";
+    liveIcon.runtime.id = liveIcon.id + 1;
+    Check(TrayDiagnostics::IconDetails(liveIcon, L"path-guid", true).find(L"无法核对原程序回调") != std::wstring::npos,
+          "details reject a stale callback identity just like the tray panel");
     HANDLE event = CreateEventW(nullptr, TRUE, FALSE, nullptr);
     {
         NativeHandles::Handle first(event);

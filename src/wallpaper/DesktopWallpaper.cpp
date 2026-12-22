@@ -88,34 +88,24 @@ std::wstring ResolveImage(const std::wstring& directory, std::wstring value) {
 }
 void ReadEdid(Monitor& monitor) {
     const GUID monitorClass = {0xe6f07b5f, 0xee97, 0x4a90, {0xb0, 0x76, 0x33, 0xf5, 0x7b, 0xf4, 0xea, 0xa7}};
-    HDEVINFO   devices      = SetupDiGetClassDevsW(&monitorClass, nullptr, nullptr, DIGCF_DEVICEINTERFACE);
-    if (devices == INVALID_HANDLE_VALUE)
+    NativeHandles::Unique<HDEVINFO, SetupDiDestroyDeviceInfoList> devices(
+        SetupDiGetClassDevsW(&monitorClass, nullptr, nullptr, DIGCF_DEVICEINTERFACE));
+    SP_DEVICE_INTERFACE_DATA device{sizeof(device)};
+    if (!devices || !SetupDiOpenDeviceInterfaceW(devices, monitor.devicePath.c_str(), 0, &device))
         return;
-    SP_DEVICE_INTERFACE_DATA deviceInterface{sizeof(deviceInterface)};
-    if (SetupDiOpenDeviceInterfaceW(devices, monitor.devicePath.c_str(), 0, &deviceInterface)) {
-        DWORD size = 0;
-        SetupDiGetDeviceInterfaceDetailW(devices, &deviceInterface, nullptr, 0, &size, nullptr);
-        std::vector<unsigned char> data(size);
-        if (size >= sizeof(SP_DEVICE_INTERFACE_DETAIL_DATA_W)) {
-            auto detail    = (SP_DEVICE_INTERFACE_DETAIL_DATA_W*)data.data();
-            detail->cbSize = sizeof(*detail);
-            SP_DEVINFO_DATA info{sizeof(info)};
-            if (SetupDiGetDeviceInterfaceDetailW(devices, &deviceInterface, detail, size, nullptr, &info)) {
-                HKEY key = SetupDiOpenDevRegKey(devices, &info, DICS_FLAG_GLOBAL, 0, DIREG_DEV, KEY_READ);
-                if (key != INVALID_HANDLE_VALUE) {
-                    DWORD type = 0, bytes = 0;
-                    if (RegQueryValueExW(key, L"EDID", nullptr, &type, nullptr, &bytes) == ERROR_SUCCESS && type == REG_BINARY && bytes >= 128 &&
-                        bytes <= 4096) {
-                        std::vector<unsigned char> edid(bytes);
-                        if (RegQueryValueExW(key, L"EDID", nullptr, &type, edid.data(), &bytes) == ERROR_SUCCESS)
-                            DecodeEdid(edid, monitor);
-                    }
-                    RegCloseKey(key);
-                }
-            }
-        }
+    // 只取设备记录。省略路径缓冲区时，SetupAPI 会填充 info 并报告缓冲区不足。
+    SP_DEVINFO_DATA info{sizeof(info)};
+    if (!SetupDiGetDeviceInterfaceDetailW(devices, &device, nullptr, 0, nullptr, &info) && GetLastError() != ERROR_INSUFFICIENT_BUFFER)
+        return;
+    NativeHandles::Unique<HKEY, RegCloseKey> key(SetupDiOpenDevRegKey(devices, &info, DICS_FLAG_GLOBAL, 0, DIREG_DEV, KEY_QUERY_VALUE));
+    if (!key)
+        return;
+    DWORD                      bytes = 4096;
+    std::vector<unsigned char> edid(bytes);
+    if (RegGetValueW(key, nullptr, L"EDID", RRF_RT_REG_BINARY, nullptr, edid.data(), &bytes) == ERROR_SUCCESS) {
+        edid.resize(bytes);
+        DecodeEdid(edid, monitor);
     }
-    SetupDiDestroyDeviceInfoList(devices);
 }
 struct DisplayTarget {
     std::wstring path, source, name;

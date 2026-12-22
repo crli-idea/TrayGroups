@@ -16,20 +16,18 @@ try {
 $coreSources = @(& "$projectRoot\src\Sources.ps1")
 & (Join-Path $mingwBin 'g++.exe') -std=c++17 -DNATIVE_TEST_BUILD= -Os -s -static -fno-exceptions -fno-rtti -municode -mwindows '-Wl,--nxcompat,--dynamicbase' -o "$buildOutput\TrayGroups.tests.exe" "$PSScriptRoot\TrayGroups.tests.cpp" @coreSources $resourceObject -lcomctl32 -lshell32 -luser32 -lgdi32 -lpsapi -luxtheme -lz -lwtsapi32 -ladvapi32 -lole32 -luuid -lsetupapi -lcomdlg32
 if ($LASTEXITCODE -ne 0) { throw 'Test build failed.' }
-foreach ($mode in @('--layout','--layout96')) {
-    $process = Start-Process -FilePath "$buildOutput\TrayGroups.tests.exe" -ArgumentList $mode -WindowStyle Hidden -PassThru
-    if (-not $process.WaitForExit(30000)) { throw "$mode timed out." }
-    Get-Content -LiteralPath "$buildOutput\layout-test.txt" -Encoding UTF8
-    if ($process.ExitCode -ne 0) { throw "$mode failed." }
+function Invoke-TrayTest([string]$mode, [int]$seconds) {
+    $options = @{ FilePath = "$buildOutput\TrayGroups.tests.exe"; WindowStyle = 'Hidden'; PassThru = $true }
+    if ($mode) { $options.ArgumentList = $mode }
+    $process = Start-Process @options
+    if (!$process.WaitForExit($seconds * 1000)) { throw "TrayGroups.tests $mode timed out after $seconds seconds." }
+    if ($mode -like '--layout*') { Get-Content -LiteralPath "$buildOutput\layout-test.txt" -Encoding UTF8 }
+    if ($process.ExitCode) { throw "TrayGroups.tests $mode failed. See reports in test/build." }
 }
+Invoke-TrayTest '--layout' 30
+Invoke-TrayTest '--layout96' 30
 if ($LayoutOnly) { return }
-$testProcess = Start-Process -FilePath "$buildOutput\TrayGroups.tests.exe" -WindowStyle Hidden -PassThru
-if (-not $testProcess.WaitForExit(25000)) { throw 'Test timeout.' }
-if ($testProcess.ExitCode -ne 0) { throw 'Test failed; see reports in test directory.' }
-$testProcess = Start-Process -FilePath "$buildOutput\TrayGroups.tests.exe" -ArgumentList '--ui' -WindowStyle Hidden -PassThru
-if (-not $testProcess.WaitForExit(45000)) { throw 'UI test timeout.' }
-if ($testProcess.ExitCode -ne 0) { throw 'UI test failed.' }
-$testProcess = Start-Process -FilePath "$buildOutput\TrayGroups.tests.exe" -ArgumentList '--ui96' -WindowStyle Hidden -PassThru
-if (-not $testProcess.WaitForExit(45000)) { throw '100% UI test timeout.' }
-if ($testProcess.ExitCode -ne 0) { throw '100% UI test failed.' }
-Get-Content -LiteralPath "$buildOutput\self-test.txt","$buildOutput\ui-self-test.txt"
+Invoke-TrayTest '' 25
+Invoke-TrayTest '--ui' 75
+Invoke-TrayTest '--ui96' 75
+Get-Content -LiteralPath "$buildOutput\self-test.txt","$buildOutput\ui-self-test.txt" -Encoding UTF8

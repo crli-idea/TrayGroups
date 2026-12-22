@@ -136,14 +136,14 @@ static bool TrayMenuRegression(std::wstring &report, const TrayItem &fixture, bo
           L"tray update command starts one manual check");
     check(choose(SettingsCommand) && app.sheet.window && TabCtrl_GetCurSel(PropSheet_GetTabControl(app.sheet.window)) == 0,
           L"tray Settings opens the grouping page");
-    check(choose(CaptureTimer::SettingsCommand) && TabCtrl_GetCurSel(PropSheet_GetTabControl(app.sheet.window)) == 2,
+    check(choose(CaptureMenu::SettingsCommand) && TabCtrl_GetCurSel(PropSheet_GetTabControl(app.sheet.window)) == 2,
           L"tray Capture Settings selects the screenshot page");
     check(choose(WallpaperCommand) && TabCtrl_GetCurSel(PropSheet_GetTabControl(app.sheet.window)) == 4,
           L"tray Wallpaper opens the wallpaper page");
     check(choose(ResourcesCommand) && app.resources.window && IsWindowVisible(app.resources.window),
           L"tray Resources shows the process information window");
     auto previousResource = app.resources.window;
-    check(choose(CaptureTimer::ResourcesCommand) && app.resources.window && app.resources.window == previousResource &&
+    check(choose(CaptureMenu::ResourcesCommand) && app.resources.window && app.resources.window == previousResource &&
               IsWindowVisible(app.resources.window) && ControlText(app.resources.text).find(L"最近截图采样峰值") != std::wstring::npos,
           L"both menu entries share one resource window including screenshot memory");
     if (app.resources.window)
@@ -188,29 +188,29 @@ static bool TrayMenuRegression(std::wstring &report, const TrayItem &fixture, bo
     auto locked = CaptureTimer::locked;
     CaptureTimer::paused = false;
     CaptureTimer::locked = false;
-    check(choose(CaptureTimer::PauseCommand) && CaptureTimer::paused,
+    check(choose(CaptureMenu::PauseCommand) && CaptureTimer::paused,
           L"tray Pause disables scheduled screenshots");
     updatedMenu = CreateRootMenu();
     HMENU captureMenu = GetSubMenu(updatedMenu, 2);
     wchar_t status[80] = {};
     GetMenuStringW(captureMenu, 0, status, 80, MF_BYPOSITION);
-    check((GetMenuState(captureMenu, CaptureTimer::PauseCommand, MF_BYCOMMAND) & MF_CHECKED) &&
+    check((GetMenuState(captureMenu, CaptureMenu::PauseCommand, MF_BYCOMMAND) & MF_CHECKED) &&
               std::wstring(status).find(L"暂停") != std::wstring::npos,
           L"paused capture menu shows its checkmark and paused status");
     DestroyMenu(updatedMenu);
-    check(choose(CaptureTimer::PauseCommand) && !CaptureTimer::paused,
+    check(choose(CaptureMenu::PauseCommand) && !CaptureTimer::paused,
           L"tray Pause can resume the schedule");
     auto encoder = CaptureTimer::testCapture;
     CaptureTimer::testCapture = ButtonCapture;
     unsigned captures = buttonCaptureCount.load();
-    check(choose(CaptureTimer::CaptureNowCommand) && PumpButtonMessages([&] {
+    check(choose(CaptureMenu::CaptureNowCommand) && PumpButtonMessages([&] {
               return buttonCaptureCount == captures + 1 && !CaptureTimer::IsBusy();
           }),
           L"tray Capture Now calls the screenshot worker and receives completion");
     CaptureTimer::testCapture = encoder;
     CaptureTimer::testOpenFolder = ButtonFolder;
     buttonFolderRequest.clear();
-    check(choose(CaptureTimer::FolderCommand) &&
+    check(choose(CaptureMenu::FolderCommand) &&
               buttonFolderRequest == CaptureTimer::GetPreferences().directory,
           L"tray Open Folder requests the configured screenshot directory");
     CaptureTimer::testOpenFolder = nullptr;
@@ -459,7 +459,7 @@ static bool SettingsButtonsRegression(std::wstring &report) {
     app.rules.config.panel.showCapture = true;
     app.rules.config.Save(app.ini);
     ShowGroups();
-    SendMessageW(GetDlgItem(app.panel.window, CaptureTimer::SettingsCommand), BM_CLICK, 0, 0);
+    SendMessageW(GetDlgItem(app.panel.window, CaptureMenu::SettingsCommand), BM_CLICK, 0, 0);
     check(PumpButtonMessages([] { return app.sheet.window != nullptr; }) && !app.panel.window &&
               TabCtrl_GetCurSel(PropSheet_GetTabControl(app.sheet.window)) == 2,
           L"T panel Screenshot Settings button opens the unified capture property page");
@@ -468,7 +468,7 @@ static bool SettingsButtonsRegression(std::wstring &report) {
     CaptureTimer::testCapture = ButtonCapture;
     unsigned captures = buttonCaptureCount.load();
     ShowGroups();
-    SendMessageW(GetDlgItem(app.panel.window, CaptureTimer::CaptureNowCommand), BM_CLICK, 0, 0);
+    SendMessageW(GetDlgItem(app.panel.window, CaptureMenu::CaptureNowCommand), BM_CLICK, 0, 0);
     check(PumpButtonMessages(
               [&] { return buttonCaptureCount > captures && !CaptureTimer::IsBusy(); }) &&
               !app.panel.window,

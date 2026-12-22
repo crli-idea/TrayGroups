@@ -21,10 +21,6 @@
 #include <set>
 #include <windowsx.h>
 #include <wtsapi32.h>
-#ifdef NATIVE_TEST_BUILD
-// Isolated tests can inject a fake encoder; production links a separate module.
-#include "../capture/ScreenCaptureTimer.cpp"
-#endif
 
 using namespace Explorer;
 using namespace TraySupport;
@@ -118,7 +114,7 @@ static void ClosePopup() {
         DestroyWindow(app.panel.window);
 }
 static void ShowSettings(int page = GroupsPage);
-static bool HandleTrayCommand(HWND owner, UINT command);
+static bool HandleTrayCommand(UINT command);
 #include "views/NativeTrayPanel.inl"
 static void CheckForUpdates() {
     HWND owner = app.sheet.window ? app.sheet.window : app.window;
@@ -180,22 +176,17 @@ static void QueueTrayAction(HWND h, WPARAM w, LPARAM l) {
         PostMessageW(h, TrayActionMessage, (WPARAM)click.action, click.action == AppEvents::Action::TogglePanel ? click.id : 0);
 }
 static void HandleTimer(HWND h, UINT_PTR id) {
-    using AppEvents::Timer;
-    switch (AppEvents::RouteTimer(id, app.lifecycle.CanFold(), app.panel.window || app.sheet.window)) {
-    case Timer::Capture:
-        CaptureTimer::OnTimer();
-        break;
-    case Timer::Restore:
-        ContinueRestoring();
-        break;
-    case Timer::Refold:
-        CheckAfterClick(h);
-        break;
-    case Timer::Refresh:
-        Refresh();
-        break;
-    case Timer::Ignore:
-        break;
+    if (!AppEvents::TimerEnabled(id, app.lifecycle.CanFold(), app.panel.window || app.sheet.window))
+        return;
+    switch (id) {
+    case CaptureTimer::IntegratedTimer:
+        return CaptureTimer::OnTimer();
+    case RestoreTimer:
+        return ContinueRestoring();
+    case ReFoldTimer:
+        return CheckAfterClick(h);
+    case RefreshTimer:
+        return Refresh();
     }
 }
 static LRESULT RequestUpdateExit(HWND h, WPARAM pid) {
@@ -275,7 +266,7 @@ static LRESULT CALLBACK MainProc(HWND h, UINT msg, WPARAM w, LPARAM l) {
         ReloadSettingsPage();
         return 0;
     case WM_COMMAND:
-        if (HandleTrayCommand(h, LOWORD(w)))
+        if (HandleTrayCommand(LOWORD(w)))
             return 0;
         break;
     case WM_POWERBROADCAST:

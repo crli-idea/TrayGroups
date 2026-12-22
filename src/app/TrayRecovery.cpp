@@ -19,91 +19,83 @@ static bool RecoveryNumber(const std::wstring& text, uint64_t& value) {
     value        = wcstoull(text.c_str(), &end, 10);
     return errno != ERANGE && end && *end == 0;
 }
+// 旧 TSV 也必须提供进程创建时间。附加列仍逐一校验，防止读入截断的记录。
+static bool ReadLegacyIcon(const std::wstring& line, Hidden& icon) {
+    std::vector<uint64_t> values;
+    for (size_t at = 0; at < line.size();) {
+        auto tab = line.find(L'\t', at);
+        if (!RecoveryNumber(line.substr(at, tab - at), values.emplace_back()))
+            return false;
+        if (tab == line.npos)
+            break;
+        at = tab + 1;
+    }
+    if (values.size() < 4 || values[2] > MAXDWORD || values[1] > MAXDWORD)
+        return false;
+    icon.runtime = {(DWORD)values[2], values[3], TrayOwner(values[0]), (UINT)values[1]};
+    icon.toolbar = values.size() > 4 ? (HWND)(ULONG_PTR)values[4] : nullptr;
+    return icon.runtime.Valid();
+}
+// 版本 3 中空 Guid 表示按窗口寻址，缺少 Guid 则说明记录不完整。
+static bool ReadIcon(PortableIni::Entries& fields, int version, Hidden& icon) {
+    uint64_t pid, started, owner, id, wasHidden, toolbar = 0, callback = 0;
+    auto     read = [&](const wchar_t* key, uint64_t& out) { return RecoveryNumber(fields[key], out); };
+    if (!read(L"processid", pid) || pid > MAXDWORD || !read(L"processstarted", started) || !read(L"ownerwindow", owner) || !read(L"iconid", id) ||
+        id > MAXDWORD || !read(L"washidden", wasHidden) || wasHidden > 1 || (fields.count(L"toolbar") && !read(L"toolbar", toolbar)) ||
+        (fields.count(L"callback") && (!read(L"callback", callback) || callback > MAXDWORD)) || (version == 3) != fields.count(L"guid"))
+        return false;
+    icon             = {(HWND)(ULONG_PTR)toolbar, {(DWORD)pid, started, TrayOwner(owner), (UINT)id},
+                        bool(wasHidden),          fields[L"path"],
+                        fields[L"class"],         (UINT)callback};
+    const auto& guid = fields[L"guid"];
+    icon.usesGuid    = !guid.empty();
+    return icon.runtime.Valid() &&
+           (!icon.usesGuid || (SUCCEEDED(CLSIDFromString((L"{" + guid + L"}").c_str(), &icon.guid)) && !IsEqualGUID(icon.guid, GUID_NULL)));
+}
+static bool ParseRecovery(const std::wstring& text, std::vector<Hidden>& records) {
+    bool                 ini     = text.front() == L'[' || text.front() == L';';
+    int                  version = 0;
+    PortableIni::Entries fields;
+    bool                 inIcon = false;
+    auto                 finish = [&] { return !inIcon || ReadIcon(fields, version, records.emplace_back()); };
+    PortableIni::Reader  row{text};
+    while (row.Next()) {
+        if (row.Comment())
+            continue;
+        if (!ini) {
+            if (!ReadLegacyIcon(row.line, records.emplace_back()))
+                return false;
+        } else if (row.header) {
+            if (!finish())
+                return false;
+            inIcon = row.section.find(L"[icon") == 0;
+            fields.clear();
+        } else if (!row.Field()) {
+            return false;
+        } else if (row.section == L"[recovery]") {
+            if (row.key == L"version")
+                version = row.value == L"3" ? 3 : row.value == L"2" ? 2 : 0;
+        } else if (!inIcon || !fields.emplace(row.key, row.value).second) {
+            return false;
+        }
+    }
+    return !ini || (version && finish());
+}
 bool ReadRecoveryFile(const std::wstring& path, std::vector<Hidden>& records, std::wstring* original) {
     if (GetFileAttributesW(path.c_str()) == INVALID_FILE_ATTRIBUTES)
         return GetLastError() == ERROR_FILE_NOT_FOUND;
-    std::wstring text = ReadText(path);
+    auto text = ReadText(path);
     if (original)
         *original = text;
-    text = Trim(text);
-    if (!text.empty() && text[0] == 0xfeff)
-        text.erase(0, 1);
-    if (text.empty())
+    auto start = text.find_first_not_of(L"\ufeff \t\r\n");
+    if (start == text.npos)
         return false;
-    bool ini = text[0] == L'[' || text[0] == L';';
-    // 恢复文件必须同时具备完整的运行时身份和原显隐状态。旧版 TSV 也需要进程启动时间。
-    PortableIni::Entries fields;
-    std::wstring         section;
-    int                  version = 0;
-    auto                 finish  = [&] {
-        if (section.find(L"[icon") != 0)
-            return true;
-        uint64_t pid, started, owner, id, wasHidden, toolbar = 0, callback = 0;
-        auto     read = [&](const wchar_t* key, uint64_t& out) { return RecoveryNumber(fields[key], out); };
-        if (!read(L"processid", pid) || !pid || pid > MAXDWORD || !read(L"processstarted", started) || !started || !read(L"ownerwindow", owner) ||
-            !owner || !read(L"iconid", id) || id > MAXDWORD || !read(L"washidden", wasHidden) || wasHidden > 1 ||
-            (fields.count(L"toolbar") && !read(L"toolbar", toolbar)) ||
-            (fields.count(L"callback") && (!read(L"callback", callback) || callback > MAXDWORD)) || (version == 3) != bool(fields.count(L"guid")))
-            return false;
-        HWND   window = TrayOwner(owner);
-        Hidden h{(HWND)(ULONG_PTR)toolbar, {(DWORD)pid, started, window, (UINT)id},
-                 bool(wasHidden),          fields[L"path"],
-                 fields[L"class"],         (UINT)callback};
-        auto&  guid = fields[L"guid"];
-        h.usesGuid  = !guid.empty();
-        GUID empty{};
-        if (h.usesGuid && (FAILED(CLSIDFromString((L"{" + guid + L"}").c_str(), &h.guid)) || IsEqualGUID(h.guid, empty)))
-            return false;
-        records.push_back(std::move(h));
+    text.erase(0, start);
+    const auto initial = records.size();
+    if (ParseRecovery(text, records))
         return true;
-    };
-    bool valid = true;
-    PortableIni::Lines(text, [&](const auto& name, const auto& line, bool header, size_t, size_t) {
-        if (!valid || line.empty() || line[0] == L';' || line[0] == L'#')
-            return;
-        if (!ini) {
-            std::vector<uint64_t> values;
-            for (size_t at = 0; at < line.size();) {
-                auto tab = line.find(L'\t', at);
-                if (!RecoveryNumber(line.substr(at, tab - at), values.emplace_back())) {
-                    valid = false;
-                    return;
-                }
-                if (tab == line.npos)
-                    break;
-                at = tab + 1;
-            }
-            if (values.size() < 4 || values[2] > MAXDWORD || values[1] > MAXDWORD) {
-                valid = false;
-                return;
-            }
-            HWND            window = TrayOwner(values[0]);
-            UINT            id     = (UINT)values[1];
-            RuntimeIdentity runtime{(DWORD)values[2], values[3], window, id};
-            valid = runtime.Valid();
-            if (valid)
-                records.push_back({values.size() > 4 ? (HWND)(ULONG_PTR)values[4] : nullptr, runtime});
-        } else if (header) {
-            valid   = finish();
-            section = name;
-            fields.clear();
-        } else {
-            auto eq = line.find(L'=');
-            if (eq == line.npos) {
-                valid = false;
-                return;
-            }
-            auto key = Lower(Trim(line.substr(0, eq))), value = Trim(line.substr(eq + 1));
-            if (section == L"[recovery]") {
-                if (key == L"version")
-                    version = value == L"3" ? 3 : value == L"2" ? 2 : 0;
-            } else if (section.find(L"[icon") == 0) {
-                valid = fields.emplace(key, value).second;
-            } else
-                valid = false;
-        }
-    });
-    return valid && (!ini || (version && finish()));
+    records.resize(initial);
+    return false;
 }
 bool TraySession::RecoveryResult(bool ok, const wchar_t* error) {
     recovery.healthy = ok;

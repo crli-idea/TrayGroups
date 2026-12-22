@@ -11,9 +11,9 @@ inline unsigned ThreadCount() {
     ULONGLONG        now        = GetTickCount64();
     if (now < nextSample)
         return count;
-    nextSample      = now + 5000;
-    HANDLE snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPTHREAD, 0);
-    if (snapshot == INVALID_HANDLE_VALUE)
+    nextSample = now + 5000;
+    NativeHandles::Handle snapshot(CreateToolhelp32Snapshot(TH32CS_SNAPTHREAD, 0));
+    if (!snapshot)
         return count;
     unsigned      current = 0;
     THREADENTRY32 entry{sizeof(entry)};
@@ -24,7 +24,6 @@ inline unsigned ThreadCount() {
         } while (Thread32Next(snapshot, &entry));
         count = current;
     }
-    CloseHandle(snapshot);
     return count;
 }
 struct Sample {

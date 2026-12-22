@@ -227,7 +227,7 @@ static bool NativePanelRegression(std::wstring& report) {
     OpenTrayPanel(anchor);
     RECT before, footer;
     GetWindowRect(app.panel.window, &before);
-    GetWindowRect(GetDlgItem(app.panel.window, CaptureTimer::CaptureNowCommand), &footer);
+    GetWindowRect(GetDlgItem(app.panel.window, CaptureMenu::CaptureNowCommand), &footer);
     SendMessageW(app.panel.list, WM_KEYDOWN, VK_END, 0);
     ListView_EnsureVisible(app.panel.list, 99, FALSE);
     auto last = TileRect(99);
@@ -247,12 +247,12 @@ static bool NativePanelRegression(std::wstring& report) {
     ListView_SetItemState(app.panel.list, 99, LVIS_SELECTED | LVIS_FOCUSED, LVIS_SELECTED | LVIS_FOCUSED);
     RECT after, footerAfter;
     GetWindowRect(app.panel.window, &after);
-    GetWindowRect(GetDlgItem(app.panel.window, CaptureTimer::CaptureNowCommand), &footerAfter);
+    GetWindowRect(GetDlgItem(app.panel.window, CaptureMenu::CaptureNowCommand), &footerAfter);
     check(EqualRect(&before, &after) && EqualRect(&footer, &footerAfter), L"native scrolling leaves popup position and footer unchanged");
     auto memory = NativeResources::Read();
     report += L"PanelOpenPrivateWorkingSetBytes=" + Number(memory.privateWorking) + L"\n";
     check(memory.privateWorking < 7 * 1048576, L"open panel private working set stays below 7 MiB");
-    SendMessageW(GetDlgItem(app.panel.window, CaptureTimer::CaptureNowCommand), WM_KEYDOWN, VK_ESCAPE, 0);
+    SendMessageW(GetDlgItem(app.panel.window, CaptureMenu::CaptureNowCommand), WM_KEYDOWN, VK_ESCAPE, 0);
     check(!app.panel.window && !app.panel.list && !app.panel.images && app.panel.icons.empty(),
           L"Escape from footer releases the panel, image list and snapshots");
     app.rules.config.panel.width = 340;
@@ -260,7 +260,7 @@ static bool NativePanelRegression(std::wstring& report) {
     RECT previousControl = {}, bounds = {};
     GetWindowRect(app.panel.window, &bounds);
     bool fits = GetWindowRect(GetDlgItem(app.panel.window, CaptureStatusControl), &previousControl);
-    for (int id : {int(CaptureTimer::CaptureNowCommand), int(CaptureTimer::SettingsCommand), IDC_RESTORE_ALL}) {
+    for (int id : {int(CaptureMenu::CaptureNowCommand), int(CaptureMenu::SettingsCommand), IDC_RESTORE_ALL}) {
         RECT control = {};
         fits &= GetWindowRect(GetDlgItem(app.panel.window, id), &control) && control.left > previousControl.right && control.right < bounds.right &&
                 control.top < previousControl.bottom && control.bottom < bounds.bottom;
@@ -278,7 +278,7 @@ static bool NativePanelRegression(std::wstring& report) {
     app.rules.config.panel.showNames   = false;
     app.rules.config.panel.showCapture = false;
     OpenTrayPanel(anchor);
-    check(!GetDlgItem(app.panel.window, CaptureTimer::CaptureNowCommand), L"capture footer can be disabled");
+    check(!GetDlgItem(app.panel.window, CaptureMenu::CaptureNowCommand), L"capture footer can be disabled");
     RECT area = {};
     GetClientRect(app.panel.list, &area);
     RECT left = {}, right = {};
