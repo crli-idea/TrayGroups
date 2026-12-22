@@ -7,14 +7,6 @@ namespace TrayDiagnostics {
 using namespace TraySupport;
 using namespace TrayIdentity;
 namespace {
-bool Matches(const Rule& rule, const TrayItem& item, const std::wstring& mode) {
-    if (rule.scope == Scope::Path)
-        return Lower(item.path) == rule.key;
-    if (rule.scope == Scope::Program)
-        return Lower(item.process) == rule.key;
-    auto keys = CandidateKeys(item, mode);
-    return std::find(keys.begin(), keys.end(), rule.key) != keys.end();
-}
 template <class Settings> auto& Rules(Settings& settings, Scope scope) {
     return scope == Scope::Icon ? settings.assignments : scope == Scope::Path ? settings.pathAssignments : settings.programAssignments;
 }
@@ -36,39 +28,40 @@ std::wstring IconDetails(const TrayItem& item, const std::wstring& mode, bool fo
     else
         state = L"仍显示在 Windows；系统拒绝、图标自行显示或尚未应用，可查看本地日志";
     return L"程序：" + item.process + L"\r\n提示：" + item.tip + L"\r\n路径：" + item.path + L"\r\n窗口类别：" + item.ownerClass + L"\r\n图标编号：" +
-           Number(item.id) + L"\r\n真实 GUID：" +
+           std::to_wstring(item.id) + L"\r\n真实 GUID：" +
            (item.usesGuid       ? GuidKey(item.guid)
             : item.addressKnown ? L"无（普通窗口＋编号注册）"
                                 : L"未取得（可能已隐藏或查询失败）") +
            L"\r\n寻址方式：" + (item.addressKnown ? item.usesGuid ? L"GUID" : L"窗口＋编号" : L"未知") + L"\r\n当前匹配键：" +
            (item.key.empty() ? IconKey(item, mode) : item.key) + L"\r\n分组：" + (item.group.empty() ? L"未分组" : item.group) + L"\r\n匹配结果：" +
-           item.matchStatus + L"\r\n显示状态：" + state + L"\r\n\r\n运行时核验\r\n进程 ID：" + Number(item.runtime.pid) + L"\r\n进程创建时间：" +
-           Number(item.runtime.started) + L"\r\n窗口：" + Number((ULONG_PTR)item.owner) + L"\r\n回调消息：" + Number(item.callback) +
-           L"\r\n图标协议版本：" + Number(item.version);
+           item.matchStatus + L"\r\n显示状态：" + state + L"\r\n\r\n运行时核验\r\n进程 ID：" + std::to_wstring(item.runtime.pid) +
+           L"\r\n进程创建时间：" + std::to_wstring(item.runtime.started) + L"\r\n窗口：" + std::to_wstring((ULONG_PTR)item.owner) +
+           L"\r\n回调消息：" + std::to_wstring(item.callback) + L"\r\n图标协议版本：" + std::to_wstring(item.version);
 }
 std::vector<Rule> UnmatchedRules(const TrayConfig::Settings& settings, const std::vector<TrayItem>& icons) {
     std::vector<Rule> result;
+    auto              matches = IconIndex(icons, settings.iconMatch).rows;
     for (Scope scope : {Scope::Icon, Scope::Path, Scope::Program}) {
         const auto& rules = Rules(settings, scope);
-        for (const auto& entry : rules) {
-            Rule            rule{scope, entry.first, entry.second, L"", 0};
-            const TrayItem* pending = nullptr;
-            for (const auto& icon : icons) {
-                if (Matches(rule, icon, settings.iconMatch)) {
-                    ++rule.matches;
-                    if (icon.pending)
-                        pending = &icon;
-                }
-            }
-            auto mode     = rule.key.substr(0, rule.key.find(L'|'));
-            bool inactive = scope == Scope::Icon && mode != settings.iconMatch &&
-                            !(settings.iconMatch == L"path-guid" && (mode == L"path-class-id" || mode == L"path" || mode == L"path-class"));
+        if (rules.empty())
+            continue;
+        if (scope != Scope::Icon) {
+            matches.clear();
+            for (size_t n = 0; n < icons.size(); ++n)
+                matches[Lower(scope == Scope::Path ? icons[n].path : icons[n].process)].push_back(n);
+        }
+        for (const auto& [key, group] : rules) {
+            const auto& rows = matches[key];
+            Rule        rule{scope, key, group, L"", (unsigned)rows.size()};
+            auto        mode     = rule.key.substr(0, rule.key.find(L'|'));
+            bool        inactive = scope == Scope::Icon && mode != settings.iconMatch &&
+                                   !(settings.iconMatch == L"path-guid" && (mode == L"path-class-id" || mode == L"path" || mode == L"path-class"));
             if (inactive)
                 rule.reason = L"未启用的识别方式";
             else if (rule.matches > 1 && scope == Scope::Icon)
                 rule.reason = L"多个图标匹配，需重新选择";
-            else if (pending && scope == Scope::Icon)
-                rule.reason = pending->matchStatus;
+            else if (scope == Scope::Icon && !rows.empty() && icons[rows.front()].pending)
+                rule.reason = icons[rows.front()].matchStatus;
             else if (rule.matches)
                 continue;
             else {

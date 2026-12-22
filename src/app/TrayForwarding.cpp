@@ -1,23 +1,33 @@
-#pragma once
+#include "../common/Win32.h"
+
+#include "../common/DebugLog.h"
+#include "../explorer/Toolbar.h"
+#include "../explorer/TrayAccess.h"
+#include "AppEvents.h"
+#include "Application.h"
+
+using namespace Explorer;
+using namespace TraySupport;
+static constexpr int ReFoldChecks = 6;
 // 托盘回调、右键菜单的临时显示以及操作后的折叠检查。
-static bool Dispatch(const TrayItem& item, int action, POINT pos) {
+bool Application::Dispatch(const TrayItem& item, int action, POINT pos) {
     if (!IsWindow(item.owner)) {
-        app.LogError(L"程序图标已重建，请刷新后重试");
+        LogError(L"程序图标已重建，请刷新后重试");
         return false;
     }
     if (item.runtime.Valid() && !CurrentOwner(item)) {
-        app.LogError(L"图标已重建，请刷新后重试");
+        LogError(L"图标已重建，请刷新后重试");
         return false;
     }
     AllowSetForegroundWindow(item.runtime.Valid() ? item.runtime.pid : WindowPid(item.owner));
     bool ok = true;
-    for (auto [w, l] : CallbackSequence(item.id, item.version, action, pos)) {
+    for (auto [w, l] : TrayPanel::CallbackSequence(item.id, item.version, action, pos)) {
         if (!PostMessageW(item.owner, item.callback, w, l) && ok) {
             DWORD error = GetLastError();
             ok          = false;
-            app.forwardingFailures++;
-            app.LogError(item.process + (error == ERROR_ACCESS_DENIED ? L" 转发被拒绝，请检查程序权限" : L" 图标消息投递失败") + L" Win32=" +
-                         Number(error) + L" event=" + Number(LOWORD(l)));
+            forwardingFailures++;
+            LogError(item.process + (error == ERROR_ACCESS_DENIED ? L" 转发被拒绝，请检查程序权限" : L" 图标消息投递失败") + L" Win32=" +
+                     std::to_wstring(error) + L" event=" + std::to_wstring(LOWORD(l)));
         }
     }
     return ok;
@@ -33,17 +43,17 @@ static HWND OverflowButton(HWND overflow) {
                ? button
                : nullptr;
 }
-static void CloseMenuOverflow() {
-    auto window = std::exchange(app.openedOverflow, nullptr);
-    if (!window || window != FindWindowW(L"NotifyIconOverflowWindow", nullptr))
+void Application::CloseMenuOverflow() {
+    auto overflow = std::exchange(openedOverflow, nullptr);
+    if (!overflow || overflow != FindWindowW(L"NotifyIconOverflowWindow", nullptr))
         return;
     // Esc 只收起，不会在 Explorer 正自行收起时反向打开。
-    if (IsWindowVisible(window))
-        PostMessageW(window, WM_KEYDOWN, VK_ESCAPE, 1);
+    if (IsWindowVisible(overflow))
+        PostMessageW(overflow, WM_KEYDOWN, VK_ESCAPE, 1);
 }
-static bool PrepareMenuAnchor(const TrayItem& item) {
-    if (!app.window || !app.rules.config.foldIcons || !app.lifecycle.CanFold() || item.version != 0 || item.usesGuid || !item.addressKnown ||
-        !(item.state & TBSTATE_HIDDEN) || item.pending || item.group.empty() || !app.OwnsHidden(item))
+bool Application::PrepareMenuAnchor(const TrayItem& item) {
+    if (!window || !rules.config.foldIcons || phase != TraySession::Phase::Running || item.version != 0 || item.usesGuid || !item.addressKnown ||
+        !(item.state & TBSTATE_HIDDEN) || item.pending || item.group.empty() || !OwnsHidden(item))
         return false;
     HWND overflow = FindWindowW(L"NotifyIconOverflowWindow", nullptr);
     if (!overflow || !IsChild(overflow, item.toolbar))
@@ -56,57 +66,56 @@ static bool PrepareMenuAnchor(const TrayItem& item) {
         DWORD_PTR result = 0;
         Send(button, BM_CLICK, 0, 0, result);
         if (IsWindowVisible(overflow))
-            app.openedOverflow = overflow;
+            openedOverflow = overflow;
     }
     return true;
 }
-static bool Forward(const TrayItem& identity, int action, POINT pos) {
+bool Application::Forward(const TrayItem& identity, int action, POINT pos) {
     // 点击前重找同一生命周期的原图标，沿用它最新的回调和协议版本。
     // 旧协议右键临时显示之前仍要全量判定分组冲突，其他点击只读目标图标。
-    bool needsGroup = action == 2 && identity.version == 0 && !identity.usesGuid && app.OwnsHidden(identity);
-    auto current    = needsGroup ? app.ScanIcons(false) : ReadClickTarget(identity, app.recovery.records);
+    bool needsGroup = action == 2 && identity.version == 0 && !identity.usesGuid && OwnsHidden(identity);
+    auto current    = needsGroup ? ScanIcons(false) : ReadClickTarget(identity, recovery.records);
     if (needsGroup)
-        app.rules.Preview(current);
+        rules.Preview(current);
     auto match    = TrayPanel::ClickTarget(identity, current);
     bool ok       = false;
     bool valid    = match && CommandMatches(*match);
     bool anchored = valid && action == 2 && PrepareMenuAnchor(*match);
     if (anchored) {
         // 显隐操作会让 Explorer 重排工具栏，旧命令编号不能继续使用。
-        current = ReadClickTarget(identity, app.recovery.records);
+        current = ReadClickTarget(identity, recovery.records);
         match   = TrayPanel::ClickTarget(identity, current);
         valid   = match && CommandMatches(*match);
     }
     if (valid)
         ok = Dispatch(*match, action, pos);
     else
-        app.LogError(L"原图标已退出或回调已变化，请刷新");
-    if (ok && app.rules.config.foldIcons && app.window) {
-        app.refoldAttempts = ReFoldChecks;
-        if (!SetTimer(app.window, ReFoldTimer, app.openedOverflow ? 80 : 250, nullptr)) {
-            CloseMenuOverflow();
-            Refresh();
-        }
-    } else if (anchored) {
+        LogError(L"原图标已退出或回调已变化，请刷新");
+    bool refreshNow = anchored;
+    if (ok && rules.config.foldIcons && window) {
+        refoldAttempts = ReFoldChecks;
+        refreshNow     = !SetTimer(window, ReFoldTimer, openedOverflow ? 80 : 250, nullptr);
+    }
+    if (refreshNow) {
         CloseMenuOverflow();
         Refresh();
     }
     if (DebugLog::enabled)
-        DebugLog::Write(L"FORWARD " + identity.process + L" id=" + Number(identity.id) + L" action=" + Number(action) + L" posted=" + Number(ok) +
-                        L" target=" + Number(match != nullptr) + L" version=" + Number(match ? match->version : identity.version) + L" anchor=" +
-                        Number(anchored));
+        DebugLog::Write(L"FORWARD " + identity.process + L" id=" + std::to_wstring(identity.id) + L" action=" + std::to_wstring(action) +
+                        L" posted=" + std::to_wstring(ok) + L" target=" + std::to_wstring(match != nullptr) + L" version=" +
+                        std::to_wstring(match ? match->version : identity.version) + L" anchor=" + std::to_wstring(anchored));
     return ok;
 }
-static void CheckAfterClick(HWND h) {
-    if (app.refoldAttempts <= 0)
+void Application::CheckAfterClick() {
+    if (refoldAttempts <= 0)
         return;
-    if (app.openedOverflow) {
+    if (openedOverflow) {
         CloseMenuOverflow();
-        SetTimer(h, ReFoldTimer, 250, nullptr);
+        SetTimer(window, ReFoldTimer, 250, nullptr);
     }
     // 首次收回借给菜单的图标，最后一次核对重建、迁移或换了命令号的图标。
-    if (!app.panel.window && !app.sheet.window && (app.refoldAttempts == ReFoldChecks || app.refoldAttempts == 1 || app.NeedsReFoldScan()))
+    if (!panel.window && !sheet.window && (refoldAttempts == ReFoldChecks || refoldAttempts == 1 || NeedsReFoldScan()))
         Refresh();
-    if (--app.refoldAttempts <= 0)
-        KillTimer(h, ReFoldTimer);
+    if (--refoldAttempts <= 0)
+        KillTimer(window, ReFoldTimer);
 }

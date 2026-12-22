@@ -30,7 +30,7 @@ template <class Condition> static bool Until(Condition condition, DWORD timeout 
     return false;
 }
 static bool PresentHidden(UINT id) {
-    auto all    = app.ReadTrayLocations();
+    auto all    = Explorer::ReadLocations(app.recovery.records);
     bool result = false;
     for (const auto& i : all)
         if (i.owner == owner && i.id == id)
@@ -39,7 +39,7 @@ static bool PresentHidden(UINT id) {
     return result;
 }
 static TrayItem FindIcon(UINT id) {
-    auto     all = app.ReadTrayLocations();
+    auto     all = Explorer::ReadLocations(app.recovery.records);
     TrayItem found;
     for (const auto& i : all)
         if (i.owner == owner && i.id == id)
@@ -96,7 +96,7 @@ static void RecreatedIconTest(HINSTANCE instance) {
     const bool added         = previous && Shell_NotifyIconW(NIM_ADD, &icon);
     TrayItem   first;
     bool       registered = added && Until([&] {
-                          for (const auto& candidate : app.ReadTrayLocations())
+                          for (const auto& candidate : Explorer::ReadLocations(app.recovery.records))
                               if (candidate.owner == previous && candidate.id == icon.uID && candidate.addressKnown) {
                                   first = candidate;
                                   return true;
@@ -109,13 +109,13 @@ static void RecreatedIconTest(HINSTANCE instance) {
         app.rules.config.foldIcons        = true;
         auto key                          = IconKey(first, app.rules.config.iconMatch);
         app.rules.config.assignments[key] = L"Test";
-        Refresh();
+        app.Refresh();
         Check(app.recovery.records.size() == 1 && app.recovery.records.front().runtime == first.runtime,
               L"initial fold records only the first window");
         Shell_NotifyIconW(NIM_DELETE, &icon);
         icon.hWnd     = owner;
         bool replaced = Shell_NotifyIconW(NIM_ADD, &icon) && Until([] { return FindIcon(8103).addressKnown; });
-        Refresh();
+        app.Refresh();
         Check(replaced && !PresentHidden(8103) && app.rules.bindings.ruleBindings.count(key) &&
                   app.rules.bindings.ruleBindings.at(key) == first.runtime,
               L"a living owner prevents auto-binding another window with the same key");
@@ -131,7 +131,7 @@ static void RecreatedIconTest(HINSTANCE instance) {
         Check(!PresentHidden(8103) && PresentHidden(8102) && app.recovery.records.empty(),
               L"restore uses the new registration and leaves the originally hidden icon alone");
         app.rules.ForgetRule(key);
-        DeleteNotifications();
+        app.DeleteNotifications();
         app.icons.clear();
     }
     if (added)
@@ -288,14 +288,14 @@ static void JournalTests() {
     app.FoldAssigned();
     CaptureTimer::busy = true;
     MainProc(owner, StopApp, 0, 0);
-    Check(IsWindow(owner) && !PresentHidden(8101) && app.lifecycle.IsStopping(), L"exit restores icons while waiting for the capture worker");
-    Refresh();
+    Check(IsWindow(owner) && !PresentHidden(8101) && app.phase == TraySession::Phase::Stopping, L"exit restores icons while waiting for the capture worker");
+    app.Refresh();
     Check(!PresentHidden(8101), L"refresh cannot hide icons again after exit has begun");
     CaptureTimer::busy = false;
     MainProc(owner, StopApp, 0, 0);
     Check(!IsWindow(owner) && app.recovery.records.empty(), L"normal exit waits for verified restoration before destroying its window");
     app.window = owner = nullptr;
-    app.lifecycle.CancelExit();
+    app.SetPhase(TraySession::Phase::Running);
     CaptureTimer::stopRequested = false;
     app.icons.clear();
     DeleteFileW(app.recovery.path.c_str());
@@ -378,7 +378,7 @@ static void PortableTests(HINSTANCE instance, const std::wstring& binary) {
             DWORD code = 99;
             GetExitCodeProcess(guard, &code);
             Check(done && code == 0, L"recovery guard exits successfully after cleanup");
-            report += L"guard exit code=" + Number(code) + L"\n";
+            report += L"guard exit code=" + std::to_wstring(code) + L"\n";
             CloseHandle(guard);
         }
         Check(GetFileAttributesW((AppPaths::Data(folder) + L"\\restore-icons.ini").c_str()) == INVALID_FILE_ATTRIBUTES,
@@ -433,7 +433,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, LPWSTR, int) {
     }
     DebugLog::Initialize(app.root);
     testingOwnIcons = true;
-    auto before     = app.ReadTrayLocations();
+    auto before     = Explorer::ReadLocations(app.recovery.records);
     Check(AddIcons(instance) && Until([] { return FindIcon(8101).runtime.Valid() && PresentHidden(8102); }),
           L"isolated visible and pre-hidden icons registered");
     RecreatedIconTest(instance);
@@ -441,7 +441,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, LPWSTR, int) {
     WriteText(app.ini, L"[Settings]\nFoldOriginalIcons=1\nCustomSetting=keep\n");
     JournalTests();
     PortableTests(instance, binary);
-    auto after     = app.ReadTrayLocations();
+    auto after     = Explorer::ReadLocations(app.recovery.records);
     bool unchanged = true;
     for (const auto& first : before)
         for (const auto& last : after)

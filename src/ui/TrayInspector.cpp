@@ -52,7 +52,7 @@ void RefreshIcons(HWND window, RuleEditor& editor) {
     HWND combo   = GetDlgItem(window, IDC_RULE_TARGET);
     SendMessageW(combo, CB_RESETCONTENT, 0, 0);
     for (const auto& icon : editor.icons) {
-        std::wstring label = icon.process + L" — " + icon.tip + L" [" + TraySupport::Number(icon.id) + L"] " + icon.path;
+        std::wstring label = icon.process + L" — " + icon.tip + L" [" + std::to_wstring(icon.id) + L"] " + icon.path;
         SendMessageW(combo, CB_ADDSTRING, 0, (LPARAM)label.c_str());
     }
     SendMessageW(combo, CB_SETCURSEL, editor.icons.empty() ? -1 : 0, 0);

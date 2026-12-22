@@ -19,7 +19,7 @@ static bool ValidMatch(const std::wstring& value) {
 
 static void ReadPanel(Panel& panel, const PortableIni::SectionRows& fields) {
     auto number = [&](const wchar_t* key, int fallback, Range range) {
-        auto value = fields.Get(key, Number(fallback));
+        auto value = fields.Get(key, std::to_wstring(fallback));
         return std::clamp(_wtoi(value.c_str()), range.min, range.max);
     };
     panel.width       = number(L"width", panel.width, Panel::Width);
@@ -63,7 +63,7 @@ void Settings::Parse(const std::wstring& text) {
         position = WindowPosition{_wtoi(window.at(L"left").c_str()), _wtoi(window.at(L"top").c_str())};
 }
 static std::wstring WindowSection(int settingsX, int settingsY) {
-    return L"[Window]\nLeft=" + Number(settingsX) + L"\nTop=" + Number(settingsY) + L"\n";
+    return L"[Window]\nLeft=" + std::to_wstring(settingsX) + L"\nTop=" + std::to_wstring(settingsY) + L"\n";
 }
 // 后台细分规则时只替换目标键，保留手写注释、组名和其他设置。
 bool RefineIconRule(const std::wstring& path, const std::wstring& oldKey, const std::wstring& newKey, const std::wstring& group) {
@@ -91,8 +91,8 @@ bool Settings::Save(const std::wstring& configPath) const {
     return change.Save();
 }
 std::wstring Settings::Merge(const std::wstring& original) const {
-    auto text = L"; TrayGroups UTF-8. Right-click T -> Reload after manual edits.\n[Settings]\nFoldOriginalIcons=" + Number(foldIcons) +
-                L"\nDebugLogging=" + Number(debugLogging) + L"\nIconMatch=" + iconMatch + L"\n";
+    auto text = L"; TrayGroups UTF-8. Right-click T -> Reload after manual edits.\n[Settings]\nFoldOriginalIcons=" + std::to_wstring(foldIcons) +
+                L"\nDebugLogging=" + std::to_wstring(debugLogging) + L"\nIconMatch=" + iconMatch + L"\n";
     // 系统面板不读取旧版标签尺寸，保存时保留已有值。
     for (PortableIni::Reader row{original}; row.Next();)
         if (row.section == L"[settings]" && row.Field() && row.key == L"defaultgrouplabelsize")
@@ -100,10 +100,11 @@ std::wstring Settings::Merge(const std::wstring& original) const {
     text += PortableIni::Serialize(L"\n[Programs]", programAssignments);
     text += PortableIni::Serialize(L"\n[Paths]", pathAssignments);
     text += PortableIni::Serialize(L"\n[Icons]\n; Empty value means explicitly ungrouped.", assignments);
-    text += L"\n[Panel]\nWidth=" + Number(panel.width) + L"\nIconSize=" + Number(panel.iconSize) + L"\nColumns=" + Number(panel.columns) +
-            L"\nShowNames=" + Number(panel.showNames) + L"\nShowCapture=" + Number(panel.showCapture) + L"\n\n[GroupOrder]\n";
+    text += L"\n[Panel]\nWidth=" + std::to_wstring(panel.width) + L"\nIconSize=" + std::to_wstring(panel.iconSize) + L"\nColumns=" +
+            std::to_wstring(panel.columns) + L"\nShowNames=" + std::to_wstring(panel.showNames) + L"\nShowCapture=" +
+            std::to_wstring(panel.showCapture) + L"\n\n[GroupOrder]\n";
     for (size_t n = 0; n < panel.groupOrder.size(); ++n)
-        text += Number(n + 1) + L"=" + Escape(panel.groupOrder[n]) + L"\n";
+        text += std::to_wstring(n + 1) + L"=" + Escape(panel.groupOrder[n]) + L"\n";
     if (position)
         text += L"\n" + WindowSection(position->left, position->top);
     auto extra = PortableIni::Without(original, {L"[settings]", L"[programs]", L"[paths]", L"[icons]", L"[panel]", L"[grouporder]", L"[window]"});
@@ -114,7 +115,7 @@ std::wstring Settings::Merge(const std::wstring& original) const {
 bool Settings::SaveWindowPosition(const std::wstring& configPath, int left, int top) {
     PortableIni::Transaction change(configPath);
     auto                     saved = PortableIni::Section(change.text, L"[window]");
-    if (saved[L"left"] != Number(left) || saved[L"top"] != Number(top))
+    if (saved[L"left"] != std::to_wstring(left) || saved[L"top"] != std::to_wstring(top))
         change.text = PortableIni::Replace(change.text, {L"[window]"}, WindowSection(left, top));
     if (!change.Save())
         return false;

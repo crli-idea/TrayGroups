@@ -64,7 +64,7 @@ static bool PumpUntil(size_t count) {
 }
 static int SelfTest() {
     std::wstring failures;
-    auto         systemBefore = app.ReadTrayLocations();
+    auto         systemBefore = Explorer::ReadLocations(app.recovery.records);
     WriteText(app.root + L"\\test-progress.txt", L"creating test receiver\n");
     WNDCLASSW c     = {};
     c.lpfnWndProc   = TestProc;
@@ -77,7 +77,7 @@ static int SelfTest() {
     unsigned checks = 0;
     for (UINT version : {0u, 4u})
         for (int action = 0; action < 3; action++) {
-            WriteText(app.root + L"\\test-progress.txt", L"callback version=" + Number(version) + L" action=" + Number(action) + L"\n");
+            WriteText(app.root + L"\\test-progress.txt", L"callback version=" + std::to_wstring(version) + L" action=" + std::to_wstring(action) + L"\n");
             TrayItem i;
             i.owner    = h;
             i.id       = 301;
@@ -85,7 +85,7 @@ static int SelfTest() {
             i.version  = version;
             testEvents.clear();
             auto expected = CallbackSequence(i.id, version, action, p);
-            if (!Dispatch(i, action, p) || !PumpUntil(expected.size()) || testEvents != expected)
+            if (!app.Dispatch(i, action, p) || !PumpUntil(expected.size()) || testEvents != expected)
                 pass = false;
             UINT end = version >= 4 ? (action == 2 ? WM_CONTEXTMENU : NIN_SELECT) : (action == 2 ? WM_RBUTTONUP : WM_LBUTTONUP);
             if (testEvents.empty() || (version >= 4 ? LOWORD(testEvents.back().second) : (UINT)testEvents.back().second) != end)
@@ -119,13 +119,13 @@ static int SelfTest() {
     int  found = 0;
     for (auto& i : own)
         if (i.owner == h && (i.id == 401 || i.id == 402)) {
-            WriteText(app.root + L"\\test-progress.txt", L"hide/restore temporary icon=" + Number(i.id) + L"\n");
+            WriteText(app.root + L"\\test-progress.txt", L"hide/restore temporary icon=" + std::to_wstring(i.id) + L"\n");
             if ((i.id == 401 && i.version != 0) || (i.id == 402 && i.version != 4))
                 pass = false;
             found++;
             if (!NativeVisibility(i, true)) {
                 pass = false;
-                failures += L"Native hide failed: " + Number(i.id) + L"\n";
+                failures += L"Native hide failed: " + std::to_wstring(i.id) + L"\n";
             }
             auto after = app.ReadTray();
             auto match = std::find_if(after.begin(), after.end(), [&](const TrayItem& t) { return t.owner == h && t.id == i.id; });
@@ -134,7 +134,7 @@ static int SelfTest() {
             after.clear();
             if (!NativeVisibility(i, false)) {
                 pass = false;
-                failures += L"Native restore failed: " + Number(i.id) + L"\n";
+                failures += L"Native restore failed: " + std::to_wstring(i.id) + L"\n";
             }
             after = app.ReadTray();
             match = std::find_if(after.begin(), after.end(), [&](const TrayItem& t) { return t.owner == h && t.id == i.id; });
@@ -145,10 +145,10 @@ static int SelfTest() {
         }
     if (!addedA || !addedB || found != 2) {
         pass = false;
-        failures += L"Missing test notification icons, owner=" + Number((ULONG_PTR)h) + L"\n";
+        failures += L"Missing test notification icons, owner=" + std::to_wstring((ULONG_PTR)h) + L"\n";
         for (const auto& i : own)
             if (i.runtime.pid == GetCurrentProcessId())
-                failures += L"actual owner=" + Number((ULONG_PTR)i.owner) + L" id=" + Number(i.id) + L"\n";
+                failures += L"actual owner=" + std::to_wstring((ULONG_PTR)i.owner) + L" id=" + std::to_wstring(i.id) + L"\n";
     }
     own.clear();
     own = app.ReadTray();
@@ -199,13 +199,13 @@ static int SelfTest() {
                         equal = false;
             if (!received || !equal) {
                 pass = false;
-                failures += L"popup id=" + Number(app.icons[n].id) + L" version=" + Number(app.icons[n].version) + L" action=" + Number(action) +
-                            L" expected=" + Number(expected.size()) + L" actual=" + Number(testEvents.size()) + L"\n";
+                failures += L"popup id=" + std::to_wstring(app.icons[n].id) + L" version=" + std::to_wstring(app.icons[n].version) + L" action=" + std::to_wstring(action) +
+                            L" expected=" + std::to_wstring(expected.size()) + L" actual=" + std::to_wstring(testEvents.size()) + L"\n";
                 for (auto e : testEvents)
-                    failures += Number(e.first) + L"," + Number(e.second) + L" ";
+                    failures += std::to_wstring(e.first) + L"," + std::to_wstring(e.second) + L" ";
                 failures += L"\nexpected: ";
                 for (auto e : expected)
-                    failures += Number(e.first) + L"," + Number(e.second) + L" ";
+                    failures += std::to_wstring(e.first) + L"," + std::to_wstring(e.second) + L" ";
                 failures += L"\n";
             }
             ClosePopup();
@@ -220,7 +220,7 @@ static int SelfTest() {
     app.FoldAssigned();
     if (app.recovery.records.size() != 2) {
         pass = false;
-        failures += L"Expected two hidden test icons; actual " + Number(app.recovery.records.size()) + L"\n";
+        failures += L"Expected two hidden test icons; actual " + std::to_wstring(app.recovery.records.size()) + L"\n";
     }
     auto verify = app.ReadTray();
     for (auto& i : verify)
@@ -278,7 +278,7 @@ static int SelfTest() {
         DeleteFileW(app.recovery.path.c_str());
         app.rules.config.foldIcons = true;
         KillTimer(app.window, RestoreTimer);
-        app.lifecycle.CancelExit();
+        app.SetPhase(TraySession::Phase::Running);
         CaptureTimer::stopRequested = false;
     }
     auto savedAssignments = app.rules.config.assignments;
@@ -315,14 +315,14 @@ static int SelfTest() {
                 restored = !(item.state & TBSTATE_HIDDEN) && item.pending;
         if (!added || pendingCount != 2 || !restored || !app.recovery.records.empty()) {
             pass = false;
-            failures += L"live identity collision failed: id=" + Number(duplicateIcon.uID) + L" added=" + Number(added) + L" pending=" +
-                        Number(pendingCount) + L" restored=" + Number(restored) + L" journal=" + Number(app.recovery.records.size()) + L" owner=" +
-                        Number((ULONG_PTR)h) + L" duplicate=" + Number((ULONG_PTR)duplicate) + L"\n";
+            failures += L"live identity collision failed: id=" + std::to_wstring(duplicateIcon.uID) + L" added=" + std::to_wstring(added) + L" pending=" +
+                        std::to_wstring(pendingCount) + L" restored=" + std::to_wstring(restored) + L" journal=" + std::to_wstring(app.recovery.records.size()) + L" owner=" +
+                        std::to_wstring((ULONG_PTR)h) + L" duplicate=" + std::to_wstring((ULONG_PTR)duplicate) + L"\n";
             for (const auto* scan : {&app.icons, &after}) {
                 for (const auto& item : *scan)
                     if (item.key == key || item.runtime.pid == GetCurrentProcessId())
-                        failures += std::wstring(scan == &app.icons ? L"before" : L"after") + L" owner=" + Number((ULONG_PTR)item.owner) +
-                                    L" state=" + Number(item.state) + L" known=" + Number(item.addressKnown) + L" pending=" + Number(item.pending) +
+                        failures += std::wstring(scan == &app.icons ? L"before" : L"after") + L" owner=" + std::to_wstring((ULONG_PTR)item.owner) +
+                                    L" state=" + std::to_wstring(item.state) + L" known=" + std::to_wstring(item.addressKnown) + L" pending=" + std::to_wstring(item.pending) +
                                     L" key=" + item.key + L"\n";
             }
         }
@@ -371,7 +371,7 @@ static int SelfTest() {
     app.rules.config.foldIcons   = folded;
     checks++;
 
-    auto     systemAfter  = app.ReadTrayLocations();
+    auto     systemAfter  = Explorer::ReadLocations(app.recovery.records);
     bool     systemStates = true;
     unsigned compared     = 0;
     for (const auto& before : systemBefore) {
@@ -393,7 +393,7 @@ static int SelfTest() {
     systemBefore.clear();
     systemAfter.clear();
     WriteText(app.root + L"\\self-test.txt",
-              (pass ? L"PASS" : L"FAIL") + std::wstring(L": ") + Number(checks) +
+              (pass ? L"PASS" : L"FAIL") + std::wstring(L": ") + std::to_wstring(checks) +
                   L" checks: legacy/v4 left, double, right callbacks; actual Explorer test-icon enumeration and hide/restore; Unicode settings "
                   L"round-trip; system icon visibility unchanged. No external app was clicked.\n" +
                   failures);
@@ -654,7 +654,7 @@ static bool HiddenPopupRegression(std::wstring& report) {
         ListView_SetItemState(app.sheet.list, row, LVIS_SELECTED | LVIS_FOCUSED, LVIS_SELECTED | LVIS_FOCUSED);
         // Click the icon before assigning it, then choose the Hidden group via real settings controls.
         testEvents.clear();
-        Dispatch(identity, 0, POINT{120, 120});
+        app.Dispatch(identity, 0, POINT{120, 120});
         PumpUntil(3);
         SetWindowTextW(app.sheet.group, L"\u9690\u85cf");
         SendMessageW(GetParent(app.sheet.group), WM_COMMAND, MAKEWPARAM(IDC_GROUP, CBN_EDITCHANGE), (LPARAM)app.sheet.group);
@@ -785,7 +785,7 @@ static bool HiddenPopupRegression(std::wstring& report) {
           L"simulate application revealing the previously folded icon after a click");
     // 模拟工具栏中图标重新出现，但 COM 快照遗漏这一项。仅屏蔽测试进程自己的注册记录。
     testMissingRegistration = identity.runtime;
-    Refresh();
+    app.Refresh();
     testMissingRegistration = {};
     check(!VisibleAtRuntime(identity.runtime) && app.recovery.records.size() == 1 && app.OwnsHidden(identity),
           L"refresh refolds a revealed icon missing from COM without duplicating its journal");
@@ -826,7 +826,7 @@ static bool HiddenPopupRegression(std::wstring& report) {
     check(overflowBefore || !ExplorerProbe().overflowOpen, L"Explorer closes our temporary overflow");
     app.RestoreHidden();
     app.rules.config.foldIcons = false;
-    Refresh();
+    app.Refresh();
     ShowGroups();
     check(app.panel.icons.empty(), L"paused folding does not duplicate visible Windows icons in T");
     ClosePopup();
@@ -910,7 +910,7 @@ static bool GuidRegression(std::wstring& report) {
             identity.image = nullptr;
             found          = true;
         }
-    report += L"GUID registration: added=" + Number(added) + L" win32=" + Number(addError) + L" found=" + Number(found) + L"\n";
+    report += L"GUID registration: added=" + std::to_wstring(added) + L" win32=" + std::to_wstring(addError) + L" found=" + std::to_wstring(found) + L"\n";
     check(added && found && identity.usesGuid, L"GUID-addressed tray icon is recognized separately from owner and numeric ID");
     if (found) {
         auto key           = IconKey(identity, L"path-guid");
@@ -959,12 +959,12 @@ static bool GuidRegression(std::wstring& report) {
         ClosePopup();
         testEvents.clear();
         POINT pos      = {100, 100};
-        bool  sent     = Forward(identity, 2, pos);
+        bool  sent     = app.Forward(identity, 2, pos);
         auto  expected = CallbackSequence(703, 4, 2, pos);
         check(sent && PumpUntil(expected.size()) && testEvents == expected, L"GUID hidden icon retains original right-click callback");
         app.RestoreHidden();
         check(app.recovery.records.empty() && VisibleAtRuntime(identity.runtime), L"GUID-addressed tray icon restores normally");
-        Refresh();
+        app.Refresh();
         check(app.recovery.records.size() == 1 && !VisibleAtRuntime(identity.runtime), L"GUID-addressed icon folds again after restore");
         app.recovery.records.clear();
         app.RestoreHidden();
@@ -1204,7 +1204,7 @@ static int UiSelfTest(bool layoutOnly) {
     check(GetFocus() && GetFocus() != GetDlgItem(app.sheet.window, IDC_APPLY) && IsChild(app.sheet.window, GetFocus()),
           L"Tab key navigates system property sheet controls");
     auto openMemory = NativeResources::Read();
-    report += L"SettingsOpenPrivateWorkingSetBytes=" + Number(openMemory.privateWorking) + L"\n";
+    report += L"SettingsOpenPrivateWorkingSetBytes=" + std::to_wstring(openMemory.privateWorking) + L"\n";
     check(openMemory.privateWorking < 7 * 1048576, L"open settings private working set is below 7 MiB");
     bool previousFold          = app.rules.config.foldIcons;
     app.rules.config.foldIcons = false;
@@ -1240,7 +1240,7 @@ static int UiSelfTest(bool layoutOnly) {
         auto captureContext = SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
         bool captured       = CaptureTimer::Capture(CaptureTimer::settings);
         check(captured, L"real desktop capture succeeds while the native settings sheet stays open");
-        report += L"RealCapturePeakPrivateWorkingSetBytes=" + Number(CaptureTimer::capturePeak.load()) + L"\n";
+        report += L"RealCapturePeakPrivateWorkingSetBytes=" + std::to_wstring(CaptureTimer::capturePeak.load()) + L"\n";
         check(CaptureTimer::capturePeak.load() < 7 * 1048576, L"capture sampled peak with settings open stays below 7 MiB");
         auto                  file = CaptureTimer::JsonValue(ReadText(AppPaths::Data(CaptureTimer::root) + L"\\last-capture.json"), L"file");
         NativeHandles::Handle image(CreateFileW(file.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr));
@@ -1253,7 +1253,7 @@ static int UiSelfTest(bool layoutOnly) {
         check(read && header[0] == 137 && header[1] == 'P' && header[2] == 'N' && header[3] == 'G' &&
                   number(16) == unsigned(GetSystemMetrics(SM_CXVIRTUALSCREEN)) && number(20) == unsigned(GetSystemMetrics(SM_CYVIRTUALSCREEN)),
               L"real PNG dimensions cover the physical virtual desktop across all monitors");
-        report += L"RealCaptureDesktop=" + Number(number(16)) + L"x" + Number(number(20)) + L"\n";
+        report += L"RealCaptureDesktop=" + std::to_wstring(number(16)) + L"x" + std::to_wstring(number(20)) + L"\n";
         SetThreadDpiAwarenessContext(captureContext);
     }
     SetFocus(GetDlgItem(app.sheet.window, IDCANCEL));
@@ -1266,7 +1266,7 @@ static int UiSelfTest(bool layoutOnly) {
         ShowSettings(closePage);
         HWND closing = app.sheet.window;
         SendMessageW(closing, WM_SYSCOMMAND, SC_CLOSE, 0);
-        check(!app.sheet.window && !IsWindow(closing), (L"title-bar X / SC_CLOSE destroys settings page " + Number(closePage)).c_str());
+        check(!app.sheet.window && !IsWindow(closing), (L"title-bar X / SC_CLOSE destroys settings page " + std::to_wstring(closePage)).c_str());
         if (app.sheet.window)
             SendMessageW(app.sheet.window, WM_CLOSE, 0, 0);
     }
@@ -1276,7 +1276,7 @@ static int UiSelfTest(bool layoutOnly) {
     if (app.sheet.window)
         SendMessageW(app.sheet.window, WM_CLOSE, 0, 0);
     // Real Explorer icons owned only by the test: exactly one T despite many groups.
-    SyncNotifications();
+    app.SyncNotifications();
     testingOwnIcons = true;
     WaitForButtonIcon(1);
     auto tray  = app.ReadTray();
@@ -1293,14 +1293,14 @@ static int UiSelfTest(bool layoutOnly) {
     if (!NativePanelRegression(report))
         ok = false;
     ClosePopup();
-    DeleteNotifications();
+    app.DeleteNotifications();
     CaptureTimer::Shutdown();
     DestroyWindow(app.window);
     app.window  = nullptr;
     auto memory = NativeResources::Read();
-    report += L"PrivateWorkingSetBytes=" + Number(memory.privateWorking) + L"\n";
+    report += L"PrivateWorkingSetBytes=" + std::to_wstring(memory.privateWorking) + L"\n";
     WriteText(app.root + L"\\ui-self-test.txt", report);
-    WriteText(app.root + L"\\ui-self-test-" + Number(testDpi) + L".txt", report);
+    WriteText(app.root + L"\\ui-self-test-" + std::to_wstring(testDpi) + L".txt", report);
     app.icon = nullptr;
     DeleteObject(app.font);
     app.font = nullptr;

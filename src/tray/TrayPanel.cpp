@@ -97,19 +97,21 @@ void ApplyHint(TrayItem& copy, const TrayConfig::Settings& config) {
 }
 Decision Decide(const TrayItem& icon, const TrayConfig::Settings& config) {
     if (icon.pending)
-        return {Status::Pending, {}};
+        return {Status::Pending, {}, L"待确认"};
     if (!icon.panelHint.empty() && !icon.addressKnown && icon.group.empty() && (icon.state & TBSTATE_HIDDEN) && icon.HasCallback()) {
         auto rule = config.assignments.find(icon.panelHint);
         if (rule != config.assignments.end() && !rule->second.empty())
-            return {Status::Candidate, rule->second};
+            return {Status::Candidate, rule->second, L"推测匹配"};
     }
     if (icon.group.empty())
-        return {Status::NoRule, {}};
+        return {Status::NoRule, {}, (icon.state & TBSTATE_HIDDEN) ? L"系统已隐藏" : L"未分组"};
     if (!icon.HasCallback())
-        return {Status::NoCallback, icon.group};
+        return {Status::NoCallback, icon.group, L"无可用回调"};
     if (!(icon.state & TBSTATE_HIDDEN))
-        return {Status::Visible, icon.group};
-    return {icon.addressKnown ? Status::Registered : Status::Callback, icon.group};
+        return {Status::Visible, icon.group, !config.foldIcons ? L"已暂停" : icon.addressKnown ? L"仍在托盘" : L"待核验"};
+    if (icon.addressKnown)
+        return {Status::Registered, icon.group, L"已折叠"};
+    return {Status::Callback, icon.group, L"仅在面板"};
 }
 Model Build(const std::vector<TrayItem>& icons, const TrayConfig::Settings& config) {
     Model result;

@@ -124,11 +124,11 @@ bool TraySession::WriteRecovery(bool reuseUnchanged, const std::wstring* origina
                         L"hidden.\r\n[Recovery]\r\nVersion=3\r\n";
     for (size_t n = 0; n < journal.records.size(); n++) {
         const auto& h = journal.records[n];
-        text += L"\r\n[Icon" + Number(n + 1) + L"]\r\nPath=" + Escape(h.path) + L"\r\nClass=" + Escape(h.ownerClass) + L"\r\nProcessId=" +
-                Number(h.runtime.pid) + L"\r\nProcessStarted=" + Number(h.runtime.started) + L"\r\nOwnerWindow=" +
-                Number((ULONG_PTR)h.runtime.owner) + L"\r\nIconId=" + Number(h.runtime.id) + L"\r\nCallback=" + Number(h.callback) + L"\r\nToolbar=" +
-                Number((ULONG_PTR)h.toolbar) + L"\r\nWasHidden=" + Number(h.originalHidden) + L"\r\nGuid=" + (h.usesGuid ? GuidKey(h.guid) : L"") +
-                L"\r\n";
+        text += L"\r\n[Icon" + std::to_wstring(n + 1) + L"]\r\nPath=" + Escape(h.path) + L"\r\nClass=" + Escape(h.ownerClass) + L"\r\nProcessId=" +
+                std::to_wstring(h.runtime.pid) + L"\r\nProcessStarted=" + std::to_wstring(h.runtime.started) + L"\r\nOwnerWindow=" +
+                std::to_wstring((ULONG_PTR)h.runtime.owner) + L"\r\nIconId=" + std::to_wstring(h.runtime.id) + L"\r\nCallback=" +
+                std::to_wstring(h.callback) + L"\r\nToolbar=" + std::to_wstring((ULONG_PTR)h.toolbar) + L"\r\nWasHidden=" +
+                std::to_wstring(h.originalHidden) + L"\r\nGuid=" + (h.usesGuid ? GuidKey(h.guid) : L"") + L"\r\n";
     }
     // 例行刷新可复用已落盘的同一份记录。首次隐藏仍走完整的持久化流程。
     bool legacy = journal.HasLegacy() && GetFileAttributesW(journal.legacyPath.c_str()) != INVALID_FILE_ATTRIBUTES;
@@ -151,19 +151,19 @@ bool TraySession::RecoveryStillHidden(const Hidden& record, const std::vector<Tr
 std::vector<Hidden> TraySession::RestoreBatch(const std::vector<Hidden>& records) {
     if (records.empty())
         return {};
-    auto current = ReadTrayLocations();
+    auto current = Explorer::ReadLocations(recovery.records);
     for (const auto& record : records) {
         if (record.originalHidden)
             continue; // This icon was already hidden before us.
         for (const auto& item : current)
             if (RecoveryMatches(record, item) && (item.state & TBSTATE_HIDDEN)) {
                 bool restored = RequestVisibility(item, false);
-                DebugLog::Write(L"RESTORE requested owner=" + Number((ULONG_PTR)item.owner) + L" id=" + Number(item.id) + L" accepted=" +
-                                Number(restored));
+                DebugLog::Write(L"RESTORE requested owner=" + std::to_wstring((ULONG_PTR)item.owner) + L" id=" + std::to_wstring(item.id) +
+                                L" accepted=" + std::to_wstring(restored));
                 break;
             }
     }
-    current = ReadTrayLocations();
+    current = Explorer::ReadLocations(recovery.records);
     std::vector<Hidden> pending;
     for (const auto& record : records) {
         if (record.originalHidden)
@@ -184,7 +184,7 @@ void TraySession::RestoreHidden() {
     const auto resolved = recovery.records.size() - pending.size();
     recovery.records    = std::move(pending);
     WriteRecovery();
-    DebugLog::Write(L"RESTORE verified resolved=" + Number(resolved) + L" pending=" + Number(recovery.records.size()));
+    DebugLog::Write(L"RESTORE verified resolved=" + std::to_wstring(resolved) + L" pending=" + std::to_wstring(recovery.records.size()));
 }
 bool TraySession::RetryRestore() {
     for (unsigned attempt = 0; attempt < 15; ++attempt) {
@@ -208,7 +208,7 @@ void TraySession::MigrateLegacyRecovery() {
 }
 
 static std::wstring GuardReadyName(DWORD pid, uint64_t started) {
-    return L"Local\\Crli.TrayGroups.RecoveryReady." + Number(pid) + L"." + Number(started);
+    return L"Local\\Crli.TrayGroups.RecoveryReady." + std::to_wstring(pid) + L"." + std::to_wstring(started);
 }
 bool TraySession::EnsureRecoveryGuard() {
     // 第一次隐藏前握手，保证主进程被单独强制结束时仍有独立进程接手恢复。
@@ -224,10 +224,10 @@ bool TraySession::EnsureRecoveryGuard() {
     NativeHandles::Handle ready(CreateEventW(nullptr, TRUE, FALSE, readyName.c_str()));
     if (!ready)
         return false;
-    auto args      = L"--recovery-watch " + Number(pid) + L" " + Number(started) + L" \"" + recovery.path + L"\"";
+    auto args      = L"--recovery-watch " + std::to_wstring(pid) + L" " + std::to_wstring(started) + L" \"" + recovery.path + L"\"";
     recovery.guard = LaunchProcess(ExePath(), args, root, true);
     bool ok        = recovery.guard && WaitForSingleObject(ready, 3000) == WAIT_OBJECT_0 && WaitForSingleObject(recovery.guard, 0) == WAIT_TIMEOUT;
-    DebugLog::Write(L"RECOVERY guard ready=" + Number(ok));
+    DebugLog::Write(L"RECOVERY guard ready=" + std::to_wstring(ok));
     if (!ok)
         LogError(L"恢复看护未就绪，本次不会隐藏图标");
     return ok;
@@ -249,7 +249,7 @@ int TraySession::RunRecoveryWatch(const std::wstring& arguments) {
     root          = recovery.path.substr(0, recovery.path.find_last_of(L'\\'));
     DebugLog::Initialize(root);
     DWORD pid = (DWORD)pidValue;
-    DebugLog::Write(L"RECOVERY guard started owner=" + Number(pid) + L" journal=" + recovery.path);
+    DebugLog::Write(L"RECOVERY guard started owner=" + std::to_wstring(pid) + L" journal=" + recovery.path);
     NativeHandles::Handle parent(OpenProcess(SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid));
     if (!parent || ProcessStart(parent) != started)
         return 2;
@@ -264,8 +264,8 @@ int TraySession::RunRecoveryWatch(const std::wstring& arguments) {
     InstanceLock gate(10000);
     if (!gate.acquired)
         return 3;
-    DebugLog::Write(L"RECOVERY guard observed parent exit pid=" + Number(pid));
+    DebugLog::Write(L"RECOVERY guard observed parent exit pid=" + std::to_wstring(pid));
     bool ok = RetryRestore();
-    DebugLog::Write(L"RECOVERY guard finished pending=" + Number(recovery.records.size()));
+    DebugLog::Write(L"RECOVERY guard finished pending=" + std::to_wstring(recovery.records.size()));
     return ok ? 0 : 1;
 }

@@ -10,11 +10,11 @@ int WINAPI wWinMain(HINSTANCE,HINSTANCE,LPWSTR,int){
   if(!target)continue;
   DWORD_PTR result=0;bool ok=Send(i.toolbar,TB_HIDEBUTTON,i.command,MAKELPARAM(FALSE,0),result)&&result;
   InvalidateRect(i.toolbar,nullptr,TRUE);
-  report+=cls+L" id="+Number(i.id)+L" wasHidden="+Number((i.state&TBSTATE_HIDDEN)!=0)+L" unhideSucceeded="+Number(ok)+L"\n";
+  report+=cls+L" id="+std::to_wstring(i.id)+L" wasHidden="+std::to_wstring((i.state&TBSTATE_HIDDEN)!=0)+L" unhideSucceeded="+std::to_wstring(ok)+L"\n";
  }
  current.clear();auto after=app.ReadTray();for(const auto& i:after)if(Lower(i.process)==L"explorer.exe"){
   std::wstring cls=StableClass(i.ownerClass);
-  if(cls==L"atl@sndvolsso.dll"||cls==L"bluetoothnotificationareaiconwindowclass"||cls==L"atl@pnidui.dll")report+=cls+L" afterHidden="+Number((i.state&TBSTATE_HIDDEN)!=0)+L"\n";
+  if(cls==L"atl@sndvolsso.dll"||cls==L"bluetoothnotificationareaiconwindowclass"||cls==L"atl@pnidui.dll")report+=cls+L" afterHidden="+std::to_wstring((i.state&TBSTATE_HIDDEN)!=0)+L"\n";
  }
  after.clear();std::wstring path=ExePath();path.resize(path.find_last_of(L'\\'));WriteText(path+L"\\restore-system-icons.txt",report);return 0;
 }

@@ -198,8 +198,8 @@ template <class Check> static void CheckRecoveryJournal(Check check) {
               ReadText(other.recovery.path) == complete,
           L"a corrupt journal cannot pause, erase or overwrite another tray session");
     DeleteFileW(other.recovery.path.c_str());
-    std::wstring old = Number((ULONG_PTR)app.window) + L"\t" + Number(record.runtime.id) + L"\t" + Number(record.runtime.pid) + L"\t" +
-                       Number(record.runtime.started) + L"\n";
+    std::wstring old = std::to_wstring((ULONG_PTR)app.window) + L"\t" + std::to_wstring(record.runtime.id) + L"\t" + std::to_wstring(record.runtime.pid) + L"\t" +
+                       std::to_wstring(record.runtime.started) + L"\n";
     WriteText(session.recovery.path, old);
     parsed.clear();
     check(ReadRecoveryFile(session.recovery.path, parsed) && parsed.size() == 1 && parsed[0].runtime == record.runtime,
@@ -208,7 +208,7 @@ template <class Check> static void CheckRecoveryJournal(Check check) {
     RemoteTrayData remote{};
     remote.owner = 0x80db119eULL;
     auto native  = (HWND)(ULONG_PTR)0xffffffff80db119eULL;
-    WriteText(session.recovery.path, Number(remote.owner) + L"\t42\t83\t100\n");
+    WriteText(session.recovery.path, std::to_wstring(remote.owner) + L"\t42\t83\t100\n");
     parsed.clear();
     check(remote.Owner() == native && ReadRecoveryFile(session.recovery.path, parsed) && parsed.size() == 1 &&
               parsed[0].runtime == RuntimeIdentity{83, 100, native, 42} && !(parsed[0].runtime == RuntimeIdentity{83, 100, native, 43}) &&
@@ -233,19 +233,17 @@ template <class Check> static void CheckRuleRefinement(Check check) {
     auto third                    = first;
     third.id = third.runtime.id = 9;
     std::vector<TrayItem> previous{first};
-    auto                  shortKey             = TrayIdentity::AssignmentKey(first, L"path-guid", previous);
+    auto                  shortKey             = TrayIdentity::IconIndex(previous, L"path-guid").Unique(0);
     session.rules.config.assignments[shortKey] = L"Tools";
     session.rules.config.Save(session.ini);
     session.rules.ResolveGroups(previous);
     std::vector<TrayItem> current{second, first};
-    session.rules.ResolveGroups(current);
-    session.RefineConflicts(previous, current);
+    session.ResolveAndRefine(previous, current);
     check(current[0].group.empty() && current[1].group == L"Tools" && current[1].key == IconKey(first, L"path-class"),
           L"adding a second icon refines the original path without grouping the newcomer");
     previous = current;
     current.push_back(third);
-    session.rules.ResolveGroups(current);
-    session.RefineConflicts(previous, current);
+    session.ResolveAndRefine(previous, current);
     session.rules.bindings = {};
     session.rules.config.Load(session.ini);
     session.rules.ResolveGroups(current);
@@ -321,7 +319,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, LPWSTR, int) {
     wc.lpszClassName = L"Crli.Capture.IntegrationTest";
     RegisterClassW(&wc);
     app.window   = CreateWindowW(wc.lpszClassName, L"", WS_POPUP, 0, 0, 0, 0, nullptr, nullptr, instance, nullptr);
-    auto fixture = app.root + L"\\upgrade-" + Number(GetTickCount64());
+    auto fixture = app.root + L"\\upgrade-" + std::to_wstring(GetTickCount64());
     CaptureTimer::MakeDirectories(fixture + L"\\backup");
     WriteText(fixture + L"\\backup\\original.ini", L"backup");
     WriteText(fixture + L"\\last-capture.json", L"previous");

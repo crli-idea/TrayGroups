@@ -31,7 +31,7 @@ inline bool Start(const std::wstring& root) {
     TraySupport::PendingFile updater;
     if (!updater.Write(path, bytes, size) || !updater.Commit(path))
         return false;
-    child   = TraySupport::LaunchProcess(path, TraySupport::Number(GetCurrentProcessId()), root);
+    child   = TraySupport::LaunchProcess(path, std::to_wstring(GetCurrentProcessId()), root);
     childId = child ? GetProcessId(child) : 0;
     return childId != 0;
 #endif

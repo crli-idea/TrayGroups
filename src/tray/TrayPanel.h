@@ -14,9 +14,10 @@ void ResolveHints(std::vector<TrayItem>& icons, const TrayConfig::Settings& conf
 void ApplyHint(TrayItem& copy, const TrayConfig::Settings& config);
 enum class Status { Registered, Callback, Candidate, Pending, NoRule, NoCallback, Visible };
 struct Decision {
-    Status       status;
-    std::wstring group;
-    bool         Shown() const { return status == Status::Registered || status == Status::Callback || status == Status::Candidate; }
+    Status         status;
+    std::wstring   group;
+    const wchar_t* label;
+    bool           Shown() const { return status == Status::Registered || status == Status::Callback || status == Status::Candidate; }
 };
 struct Group {
     std::wstring        name;

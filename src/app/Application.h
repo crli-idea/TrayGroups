@@ -19,7 +19,7 @@ struct PanelWindow {
     std::vector<TrayItem>                      icons;
 };
 // 进程内只有一个宿主。关闭设置或弹窗只能清理对应窗口，不能清空常驻绑定和恢复记录。
-struct AppState : TraySession {
+struct Application : TraySession {
     SettingsWindow sheet;
     PanelWindow    panel;
     struct Resources {
@@ -34,4 +34,14 @@ struct AppState : TraySession {
     int                 refoldAttempts     = 0;
     unsigned            forwardingFailures = 0;
     bool                refreshing = false, registered = false;
+    void                Refresh(bool restore = false);
+    bool                Forward(const TrayItem& identity, int action, POINT pos);
+    bool                Dispatch(const TrayItem& item, int action, POINT pos);
+    void                CheckAfterClick();
+    void                CloseMenuOverflow();
+    void                SyncNotifications();
+    void                DeleteNotifications();
+
+  private:
+    bool PrepareMenuAnchor(const TrayItem& item);
 };

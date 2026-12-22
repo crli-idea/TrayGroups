@@ -9,11 +9,17 @@ std::wstring              StableClass(std::wstring name);
 std::wstring              GuidKey(const GUID& guid);
 std::wstring              IconKey(const TrayItem& item, const std::wstring& mode);
 std::vector<std::wstring> CandidateKeys(const TrayItem& item, const std::wstring& mode);
-std::wstring              AssignmentKey(const TrayItem& item, const std::wstring& mode, const std::vector<TrayItem>& icons);
-std::wstring              RulePath(const std::wstring& key);
-bool                      RuntimeAlive(const RuntimeIdentity& identity);
-bool                      RecoveryMatches(const Hidden& record, const TrayItem& item);
-bool                      SameRuntime(const TrayItem& first, const TrayItem& second);
+// 仅在本次扫描或编辑期间存在。keys 按精确到宽泛排列，反向查找最短唯一键。
+struct IconIndex {
+    std::vector<std::vector<std::wstring>>      keys;
+    std::map<std::wstring, std::vector<size_t>> rows;
+    IconIndex(const std::vector<TrayItem>& icons, const std::wstring& mode);
+    std::wstring Unique(size_t row) const;
+};
+std::wstring RulePath(const std::wstring& key);
+bool         RuntimeAlive(const RuntimeIdentity& identity);
+bool         RecoveryMatches(const Hidden& record, const TrayItem& item);
+bool         SameRuntime(const TrayItem& first, const TrayItem& second);
 // 运行期间的确认结果：不能写入 groups.ini，也不能跨进程重启复用。
 struct MatchState {
     std::map<std::wstring, RuntimeIdentity> ruleBindings;
@@ -29,7 +35,7 @@ enum class EditResult { Applied, Changed, Ambiguous, MissingPath };
 struct Grouping {
     TrayConfig::Settings config;
     MatchState           bindings;
-    void                 ResolveGroups(std::vector<TrayItem>& icons);
+    IconIndex            ResolveGroups(std::vector<TrayItem>& icons);
     void                 Preview(std::vector<TrayItem>& icons) const { Grouping(*this).ResolveGroups(icons); }
 
     EditResult Assign(Scope scope, const std::wstring& group, const std::vector<int>& selected, const std::vector<TrayItem>& shown,

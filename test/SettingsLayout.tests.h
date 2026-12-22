@@ -9,9 +9,9 @@ static bool CheckLayoutSample(std::wstring& report) {
         icon.id           = n;
         icon.runtime      = {GetCurrentProcessId(), ProcessStart(GetCurrentProcess()), app.window, n};
         icon.callback     = ActCallback;
-        icon.process      = L"Sample" + Number(n) + L".exe";
+        icon.process      = L"Sample" + std::to_wstring(n) + L".exe";
         icon.path         = L"C:\\Sample\\" + icon.process;
-        icon.tip          = n == 1 ? L"长名称示例 — Editor with a long title and a recently opened file" : L"示例程序 " + Number(n);
+        icon.tip          = n == 1 ? L"长名称示例 — Editor with a long title and a recently opened file" : L"示例程序 " + std::to_wstring(n);
         icon.image        = CopyIcon(LoadIconW(nullptr, n % 2 ? IDI_INFORMATION : IDI_APPLICATION));
         icon.addressKnown = n % 3 != 0;
         if (n <= 14) {
@@ -44,7 +44,7 @@ static bool SettingsLayoutRegression(std::wstring& report) {
     };
     check(TabCtrl_GetRowCount(PropSheet_GetTabControl(app.sheet.window)) == 1, L"all six settings tabs fit on a single row");
     int visibleRows = ListView_GetCountPerPage(app.sheet.list);
-    report += L"SettingsVisibleRows=" + Number(visibleRows) + L"\n";
+    report += L"SettingsVisibleRows=" + std::to_wstring(visibleRows) + L"\n";
     check(visibleRows >= 11, L"compact settings list shows at least 11 complete rows");
     RECT listBounds = {};
     GetClientRect(app.sheet.list, &listBounds);
@@ -56,7 +56,7 @@ static bool SettingsLayoutRegression(std::wstring& report) {
     for (int page = 0; page < SettingsPageCount; ++page) {
         SelectSettingsPage(page);
         RedrawWindow(app.sheet.window, nullptr, nullptr, RDW_INVALIDATE | RDW_UPDATENOW | RDW_ALLCHILDREN);
-        auto name    = Number(GetDpiForWindow(app.sheet.window)) + L"-page-" + Number(page);
+        auto name    = std::to_wstring(GetDpiForWindow(app.sheet.window)) + L"-page-" + std::to_wstring(page);
         bool fits    = SaveTestWindow(app.sheet.window, app.root + L"\\settings-" + name + L".bmp");
         HWND current = app.sheet.pages[page];
         RECT client;

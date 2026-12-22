@@ -3,6 +3,7 @@ param([switch]$Production)
 # Integration tests supply the entry point and fake encoder. Both builds link these modules.
 $modules = @(
     'app\TraySession.cpp'
+    'app\TrayForwarding.cpp'
     'app\TrayRecovery.cpp'
     'config\TrayConfig.cpp'
     'tray\TrayIdentity.cpp'

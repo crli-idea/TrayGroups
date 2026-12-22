@@ -238,7 +238,7 @@ static bool TrayMenuRegression(std::wstring &report, const TrayItem &fixture, bo
     // 只隐藏本测试自己的图标，再用菜单恢复。
     app.rules.config.iconMatch = L"path-class-id";
     app.rules.config.foldIcons = true;
-    Refresh(true);
+    app.Refresh(true);
     bool previouslyHidden = hasFixture && !VisibleAtRuntime(fixture.runtime);
     check(choose(RestoreCommand) && previouslyHidden && VisibleAtRuntime(fixture.runtime) &&
               !app.rules.config.foldIcons && app.recovery.records.empty(),
@@ -248,7 +248,7 @@ static bool TrayMenuRegression(std::wstring &report, const TrayItem &fixture, bo
           L"tray Exit requests the normal restore-and-shutdown path");
     check(commands == selected, L"all enabled tray menu commands were exercised");
     report +=
-        L"TrayMenuCoverage=" + Number(selected.size()) + L"/" + Number(commands.size()) + L"\n";
+        L"TrayMenuCoverage=" + std::to_wstring(selected.size()) + L"/" + std::to_wstring(commands.size()) + L"\n";
     DestroyMenu(menu);
     return ok;
 }
@@ -396,7 +396,7 @@ static bool SettingsButtonsRegression(std::wstring &report) {
     CaptureTimer::testOpenFolder = ButtonFolder;
     buttonFolderRequest.clear();
     auto directory = CaptureTimer::settings.directory;
-    auto firstDirectory = app.root + L"\\buttons-first-folder-" + Number(GetTickCount64());
+    auto firstDirectory = app.root + L"\\buttons-first-folder-" + std::to_wstring(GetTickCount64());
     CaptureTimer::settings.directory = firstDirectory;
     check(click(2, IDC_CAPTURE_FOLDER) && buttonFolderRequest == firstDirectory &&
               (GetFileAttributesW(firstDirectory.c_str()) != INVALID_FILE_ATTRIBUTES &&
@@ -428,8 +428,8 @@ static bool SettingsButtonsRegression(std::wstring &report) {
           L"OK button applies changes then destroys the sheet");
     check(clicked == inventory,
           L"every push button and checkbox in all six settings pages was clicked");
-    report += L"SettingsButtonCoverage=" + Number(clicked.size()) + L"/" +
-              Number(inventory.size()) + L"\n";
+    report += L"SettingsButtonCoverage=" + std::to_wstring(clicked.size()) + L"/" +
+              std::to_wstring(inventory.size()) + L"\n";
     for (int page = 0; page < SettingsPageCount; ++page) {
         ShowSettings(page);
         HWND window = app.sheet.window;
@@ -450,7 +450,7 @@ static bool SettingsButtonsRegression(std::wstring &report) {
                   !app.sheet.images && app.sheet.icons.empty() && !app.sheet.list && !app.sheet.group &&
                   !app.sheet.pages[page] && app.sheet.draft.bindings.ruleBindings.empty() &&
                   app.sheet.draft.config.assignments.empty() && IsWindow(app.window),
-              (L"X closes page " + Number(page) +
+              (L"X closes page " + std::to_wstring(page) +
                L", discards edits and releases handles through system/message-loop paths")
                   .c_str());
         if (app.sheet.window)
@@ -477,7 +477,7 @@ static bool SettingsButtonsRegression(std::wstring &report) {
     if (row >= 0) {
         app.rules.config.foldIcons = true;
         app.rules.config.Save(app.ini);
-        Refresh(true);
+        app.Refresh(true);
         bool hiddenFixture = !VisibleAtRuntime(fixture.runtime);
         ShowGroups();
         SendMessageW(GetDlgItem(app.panel.window, IDC_RESTORE_ALL), BM_CLICK, 0, 0);

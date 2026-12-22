@@ -11,39 +11,8 @@ static std::wstring ControlText(HWND control) {
 }
 using TrayConfig::MatchModes;
 static const wchar_t* SelectedMatchMode() {
-    auto index = SendMessageW(app.sheet.match, CB_GETCURSEL, 0, 0);
-    return MatchModes[index >= 0 && (size_t)index < std::size(MatchModes) ? index : 0];
-}
-static void SelectComboText(HWND combo) {
-    int  row    = (int)SendMessageW(combo, CB_GETCURSEL, 0, 0);
-    auto length = SendMessageW(combo, CB_GETLBTEXTLEN, row, 0);
-    if (length == CB_ERR)
-        return;
-    std::wstring text(length + 1, 0);
-    if (SendMessageW(combo, CB_GETLBTEXT, row, (LPARAM)text.data()) != CB_ERR)
-        SetWindowTextW(combo, text.c_str());
-}
-static const wchar_t* VisibilityLabel(const TrayItem& item, TrayPanel::Status status) {
-    using TrayPanel::Status;
-    switch (status) {
-    case Status::Registered:
-        return L"已折叠";
-    case Status::Callback:
-        return L"仅在面板";
-    case Status::Candidate:
-        return L"推测匹配";
-    case Status::Pending:
-        return L"待确认";
-    case Status::NoCallback:
-        return L"无可用回调";
-    case Status::NoRule:
-        return item.state & TBSTATE_HIDDEN ? L"系统已隐藏" : L"未分组";
-    case Status::Visible:
-        if (!app.sheet.draft.config.foldIcons)
-            return L"已暂停";
-        return item.addressKnown ? L"仍在托盘" : L"待核验";
-    }
-    return L"";
+    auto index = ComboBox_GetCurSel(app.sheet.match);
+    return MatchModes[(size_t)index < std::size(MatchModes) ? index : 0];
 }
 static void ShowAssignments() {
     size_t folded = 0, pending = 0;
@@ -53,11 +22,11 @@ static void ShowAssignments() {
         folded += row.Shown();
         pending += icon.pending;
         ListView_SetItemText(app.sheet.list, n, 1, (LPWSTR)(row.group.empty() ? L"—" : row.group.c_str()));
-        ListView_SetItemText(app.sheet.list, n, 2, (LPWSTR)VisibilityLabel(icon, row.status));
+        ListView_SetItemText(app.sheet.list, n, 2, (LPWSTR)row.label);
     }
-    auto summary = L"托盘图标 " + Number(app.sheet.icons.size()) + L"    T 面板 " + Number(folded);
+    auto summary = L"托盘图标 " + std::to_wstring(app.sheet.icons.size()) + L"    T 面板 " + std::to_wstring(folded);
     if (pending)
-        summary += L"    待确认 " + Number(pending);
+        summary += L"    待确认 " + std::to_wstring(pending);
     SetDlgItemTextW(app.sheet.pages[GroupsPage], IDC_UI_SUBTITLE, summary.c_str());
 }
 // 设置列表只更新当前草稿。详情与规则对话框自行预览，取消后不影响上层。
@@ -84,13 +53,13 @@ static void FillSettings(std::vector<TrayItem> scan = app.ScanIcons(true)) {
     ShowAssignments();
     SendMessageW(app.sheet.list, WM_SETREDRAW, TRUE, 0);
     InvalidateRect(app.sheet.list, nullptr, TRUE);
-    SendMessageW(app.sheet.group, CB_RESETCONTENT, 0, 0);
+    ComboBox_ResetContent(app.sheet.group);
     for (const auto& name : app.sheet.draft.config.GroupNames())
-        SendMessageW(app.sheet.group, CB_ADDSTRING, 0, (LPARAM)name.c_str());
+        ComboBox_AddString(app.sheet.group, name.c_str());
     for (size_t i = 0; i < std::size(MatchModes); ++i)
         if (app.sheet.draft.config.iconMatch == MatchModes[i])
-            SendMessageW(app.sheet.match, CB_SETCURSEL, i, 0);
-    SendMessageW(app.sheet.fold, BM_SETCHECK, app.sheet.draft.config.foldIcons ? BST_CHECKED : BST_UNCHECKED, 0);
+            ComboBox_SetCurSel(app.sheet.match, i);
+    Button_SetCheck(app.sheet.fold, app.sheet.draft.config.foldIcons);
     SetWindowTextW(app.sheet.group, L"");
     app.sheet.editing = false;
     app.sheet.filling = false;
@@ -98,7 +67,7 @@ static void FillSettings(std::vector<TrayItem> scan = app.ScanIcons(true)) {
 static bool ApplyGroupEdit() {
     int  row                         = -1;
     auto group                       = ControlText(app.sheet.group);
-    int  scope                       = (int)SendMessageW(app.sheet.scope, CB_GETCURSEL, 0, 0);
+    int  scope                       = ComboBox_GetCurSel(app.sheet.scope);
     app.sheet.draft.config.iconMatch = SelectedMatchMode();
     std::vector<int> selected;
     while ((row = ListView_GetNextItem(app.sheet.list, row, LVNI_SELECTED)) != -1)
@@ -170,7 +139,7 @@ static bool ApplySettings(HWND h, bool closing) {
         return false;
     auto& draft            = app.sheet.draft;
     draft.config.iconMatch = SelectedMatchMode();
-    draft.config.foldIcons = SendMessageW(app.sheet.fold, BM_GETCHECK, 0, 0) == BST_CHECKED;
+    draft.config.foldIcons = Button_GetCheck(app.sheet.fold) == BST_CHECKED;
     if (!SyncOptions(true))
         return false;
     std::wstring error;
@@ -185,7 +154,7 @@ static bool ApplySettings(HWND h, bool closing) {
         return false;
     case Result::RefreshTray:
         // 关闭折叠时才全部恢复。普通分组变更只处理新增和取消的图标。
-        Refresh(!app.rules.config.foldIcons);
+        app.Refresh(!app.rules.config.foldIcons);
         draft = app.rules;
         if (!closing)
             FillSettings();
@@ -295,7 +264,8 @@ static INT_PTR CALLBACK SettingsPageProc(HWND page, UINT message, WPARAM w, LPAR
         FillSettings();
         break;
     case MAKEWPARAM(IDC_GROUP, CBN_SELCHANGE):
-        SelectComboText(sheet.group);
+        // CBN_SELCHANGE 在编辑框文字更新前到达，让系统同步当前选中项。
+        ComboBox_SetCurSel(sheet.group, ComboBox_GetCurSel(sheet.group));
         [[fallthrough]];
     case MAKEWPARAM(IDC_GROUP, CBN_EDITCHANGE):
         sheet.editing = true;
@@ -440,10 +410,10 @@ static void ShowSettings(int page) {
     SendMessageW(app.sheet.group, CB_LIMITTEXT, 100, 0);
     SendMessageW(app.sheet.group, CB_SETCUEBANNER, 0, (LPARAM)L"选择或输入组名");
     for (auto text : {L"仅选中的图标", L"同一路径的所有图标", L"同一程序名的所有图标"})
-        SendMessageW(app.sheet.scope, CB_ADDSTRING, 0, (LPARAM)text);
-    SendMessageW(app.sheet.scope, CB_SETCURSEL, 0, 0);
+        ComboBox_AddString(app.sheet.scope, text);
+    ComboBox_SetCurSel(app.sheet.scope, 0);
     for (auto text : {L"路径 + 窗口类别 + 图标编号", L"路径 + 图标编号", L"路径 + 窗口类别 + 提示文字", L"自动 · 优先使用完整路径，冲突时细分"})
-        SendMessageW(app.sheet.match, CB_ADDSTRING, 0, (LPARAM)text);
+        ComboBox_AddString(app.sheet.match, text);
     for (int size : {ICON_BIG, ICON_SMALL})
         SendMessageW(app.sheet.window, WM_SETICON, size, (LPARAM)(HICON)app.icon);
     ReloadSettingsPage();

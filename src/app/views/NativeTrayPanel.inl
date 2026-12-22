@@ -70,7 +70,7 @@ static void PerformTile(int tile, int action, bool keyboard = false) {
     } else
         GetCursorPos(&point);
     ClosePopup();
-    Forward(item, action, point);
+    app.Forward(item, action, point);
 }
 static int CancelPendingClick(HWND window) {
     KillTimer(window, SingleTimer);
@@ -191,7 +191,8 @@ static void OpenTrayPanel(POINT position = PanelAnchor()) {
         if (!row.Shown())
             item.image.Reset();
         if (DebugLog::enabled && (item.pending || !item.group.empty() || (item.state & TBSTATE_HIDDEN))) {
-            trace += L"\r\n  " + item.process + L" id=" + Number(item.id) + (row.Shown() ? L" show=" : L" skip=") + TrayPanel::Reason(row.status);
+            trace +=
+                L"\r\n  " + item.process + L" id=" + std::to_wstring(item.id) + (row.Shown() ? L" show=" : L" skip=") + TrayPanel::Reason(row.status);
         }
     }
     RECT work        = PanelWorkArea(position);
@@ -238,7 +239,7 @@ static void OpenTrayPanel(POINT position = PanelAnchor()) {
         LVGROUP group{sizeof(group)};
         group.mask      = LVGF_HEADER | LVGF_GROUPID;
         group.iGroupId  = (int)n;
-        auto title      = model.groups[n].name + L" (" + Number(model.groups[n].indices.size()) + L")";
+        auto title      = model.groups[n].name + L" (" + std::to_wstring(model.groups[n].indices.size()) + L")";
         group.pszHeader = title.data();
         ListView_InsertGroup(app.panel.list, -1, &group);
         for (size_t source : model.groups[n].indices) {
@@ -293,10 +294,11 @@ static void OpenTrayPanel(POINT position = PanelAnchor()) {
     ShowWindow(app.panel.window, SW_SHOWNORMAL);
     SetForegroundWindow(app.panel.window);
     SetFocus(app.panel.list);
-    DebugLog::Write(L"POPUP native list groups=" + Number(model.groups.size()) + L" icons=" + Number(app.panel.icons.size()) + trace);
+    DebugLog::Write(L"POPUP native list groups=" + std::to_wstring(model.groups.size()) + L" icons=" + std::to_wstring(app.panel.icons.size()) +
+                    trace);
 }
 static void ShowGroups() {
     ClosePopup();
-    Refresh();
+    app.Refresh();
     OpenTrayPanel();
 }

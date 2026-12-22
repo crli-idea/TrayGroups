@@ -53,7 +53,7 @@ struct TrayScanContext {
         TrayItem    item{toolbar, data.Owner(), data.id, data.callback, data.version, button.idCommand, button.fsState};
         item.path         = owner.path;
         size_t slash      = item.path.find_last_of(L"\\/");
-        item.process      = item.path.empty() ? L"PID " + Number(ownerPid) : item.path.substr(slash == std::wstring::npos ? 0 : slash + 1);
+        item.process      = item.path.empty() ? L"PID " + std::to_wstring(ownerPid) : item.path.substr(slash == std::wstring::npos ? 0 : slash + 1);
         auto [cls, first] = classes.try_emplace(item.owner);
         if (first)
             cls->second = OwnerClass(item.owner, ownerPid);
@@ -166,7 +166,7 @@ static void ResolveTrayGuids(std::vector<TrayItem>& list, const std::vector<Hidd
         if (!(item.state & TBSTATE_HIDDEN)) {
             item.addressKnown = VerifyWindowAddress(item, snapshot, journal, probe);
             if (item.addressKnown && DebugLog::enabled)
-                DebugLog::Write(L"ADDRESS source=shell-window-id process=" + item.process + L" id=" + Number(item.id));
+                DebugLog::Write(L"ADDRESS source=shell-window-id process=" + item.process + L" id=" + std::to_wstring(item.id));
             continue;
         }
         // 原本就隐藏的图标不能通过普通地址推断所有权，仍只允许同一生命周期的恢复记录。

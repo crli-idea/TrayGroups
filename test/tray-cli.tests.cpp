@@ -175,6 +175,35 @@ void RefreshCases(Scenario scenario) {
 
 void EditCases() {
     using namespace TrayIdentity;
+    Icons siblings{Icon(10, L"shared"), Icon(20, L"shared"), Icon(30, L"shared")};
+    siblings[2].ownerClass = L"second";
+    auto reversed = siblings;
+    std::reverse(reversed.begin(), reversed.end());
+    Grouping batch;
+    Check(batch.Assign(Scope::Icon, L"组", {0, 2}, siblings, reversed) == EditResult::Applied &&
+              batch.config.assignments.count(IconKey(siblings[0], L"path-class-id")) &&
+              batch.config.assignments.count(IconKey(siblings[2], L"path-class")),
+          "a reordered live scan assigns the shortest unique key for each selected icon");
+    batch.ResolveGroups(reversed);
+    Check(reversed[0].group == L"组" && reversed[1].group.empty() && reversed[2].group == L"组",
+          "a sibling in the same class stays ungrouped after a multi-selection");
+    auto prior = batch;
+    reversed.pop_back();
+    Check(batch.Assign(Scope::Icon, L"变更", {2, 0}, siblings, reversed) == EditResult::Changed &&
+              !batch.RulesDiffer(prior) && !batch.BindingsDiffer(prior),
+          "losing a sibling while editing rejects all changes without stale matches");
+    siblings.push_back(Icon(40, L"other"));
+    const auto otherKey = IconKey(siblings.back(), L"path");
+    batch.config.assignments[otherKey] = L"保留";
+    batch.config.pathAssignments[L"d:\\other\\shared.exe"] = L"覆盖";
+    batch.config.pathAssignments[L"d:\\other\\other.exe"] = L"保留";
+    batch.ResolveGroups(siblings);
+    Check(batch.Assign(Scope::Program, L"所有", {0, 1, 2}, siblings, {}) == EditResult::Applied &&
+              batch.config.programAssignments.size() == 1 && batch.config.programAssignments.at(L"shared.exe") == L"所有" &&
+              batch.config.pathAssignments.size() == 1 && batch.config.pathAssignments.count(L"d:\\other\\other.exe") &&
+              batch.config.assignments.size() == 1 && batch.config.assignments.count(otherKey) &&
+              batch.bindings.ruleBindings.size() == 1 && batch.bindings.ruleBindings.at(otherKey) == siblings.back().runtime,
+          "a batch program assignment drops covered paths and bindings while retaining unrelated rules");
     Icons      shown{Icon(1, L"one"), Icon(2, L"two")};
     Grouping   running;
     const auto key                  = IconKey(shown.front(), L"path");
@@ -231,12 +260,17 @@ void EventCases() {
     Check(v4(WM_RBUTTONUP) == Action::Ignore && v4(WM_CONTEXTMENU) == Action::OpenMenu, "v4 right click opens one menu");
     Check(Decode(7, WM_LBUTTONUP).action == Action::Ignore && Decode(1, MAKELPARAM(NIN_SELECT, 7)).action == Action::Ignore,
           "foreign tray IDs are ignored");
-    Check(TimerEnabled(RefreshTimer, true, false) && !TimerEnabled(RefreshTimer, true, true) && TimerEnabled(CaptureTimer::IntegratedTimer, true, true),
-          "editing suspends refresh but keeps capture scheduled");
-    Check(TimerEnabled(ReFoldTimer, true, true) && !TimerEnabled(SingleTimer, true, false), "refold timer stays active and unrelated timers are ignored");
-    Check(!TimerEnabled(RefreshTimer, false, false) && !TimerEnabled(ReFoldTimer, false, false) &&
-              !TimerEnabled(CaptureTimer::IntegratedTimer, false, false) && TimerEnabled(RestoreTimer, false, true),
-          "only restoration retries survive shutdown");
+    static std::string calls;
+    const Timers timers{[] { calls += 'C'; }, [] { calls += 'R'; }, [] { calls += 'F'; }, [] { calls += 'T'; }};
+    auto tick = [&](bool running, bool editing) {
+        calls.clear();
+        for (UINT_PTR id : {UINT_PTR(CaptureTimer::IntegratedTimer), RestoreTimer, ReFoldTimer, RefreshTimer, SingleTimer, ResourceTimer})
+            timers.Dispatch(id, running, editing);
+        return calls;
+    };
+    Check(tick(true, false) == "CRFT", "host timers dispatch once and ignore timers owned by other windows");
+    Check(tick(true, true) == "CRF", "editing suspends refresh but keeps capture and refold scheduled");
+    Check(tick(false, false) == "R" && tick(false, true) == "R", "only restoration retries survive shutdown");
 }
 
 void ClickCases(Scenario scenario) {

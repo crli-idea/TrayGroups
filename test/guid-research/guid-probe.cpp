@@ -11,7 +11,6 @@
 
 namespace {
 using namespace GuidResearch;
-using TraySupport::Number;
 std::wstring report;
 unsigned checks = 0, failures = 0;
 void SaveProgress() {
@@ -134,8 +133,8 @@ Snapshot SnapshotReport(const wchar_t *name) {
     auto elapsedMs = GetTickCount64() - started;
     report += std::wstring(name) + L": create=" + Hex(snapshot.created) + L" register=" +
               Hex(snapshot.registered) + L" unregister=" + Hex(snapshot.unregistered) +
-              L" records=" + Number(snapshot.records.size()) + L" ms=" +
-              Number(elapsedMs) + L"\n";
+              L" records=" + std::to_wstring(snapshot.records.size()) + L" ms=" +
+              std::to_wstring(elapsedMs) + L"\n";
     return snapshot;
 }
 using RuntimeKey = std::tuple<ULONG_PTR, UINT, DWORD, unsigned long long, std::wstring>;
@@ -210,9 +209,9 @@ void SelfTest(HINSTANCE instance, const Snapshot &before) {
           L"GUID hide sets actual toolbar hidden state");
     bool hiddenFound = FindLiveGuid(whileHidden, own.owner, 4202, path, none);
     bool initiallyFound = FindLiveGuid(whileHidden, own.owner, 4204, path, none);
-    report += L"OBSERVATION fresh-snapshot finds hidden=" + Number(hiddenFound) +
-              L" initially-hidden=" + Number(initiallyFound) + L" hidden-GetRect-still-succeeds=" +
-              Number(HasRect(first)) + L"\n";
+    report += L"OBSERVATION fresh-snapshot finds hidden=" + std::to_wstring(hiddenFound) +
+              L" initially-hidden=" + std::to_wstring(initiallyFound) + L" hidden-GetRect-still-succeeds=" +
+              std::to_wstring(HasRect(first)) + L"\n";
     Check(found && own.SetHidden(learned, false), L"restore own icon using pre-hide GUID");
     Pump(200);
     auto restored = SnapshotReport(L"own-restored");
@@ -237,8 +236,8 @@ void SelfTest(HINSTANCE instance, const Snapshot &before) {
         ++compared;
         changed += match->second != pair.second;
     }
-    report += L"OBSERVATION preexisting compared=" + Number(compared) + L" missing=" +
-              Number(missing) + L" preference-changed=" + Number(changed) + L"\n";
+    report += L"OBSERVATION preexisting compared=" + std::to_wstring(compared) + L" missing=" +
+              std::to_wstring(missing) + L" preference-changed=" + std::to_wstring(changed) + L"\n";
     Check(after.Ok() && compared > 0 && changed == 0 && missing == 0,
           L"preexisting active icon identities and preferences remain unchanged");
     Check(!toolbarBefore.empty() && ReadToolbarStates() == toolbarBefore,
@@ -267,17 +266,17 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, LPWSTR commandLine, int) {
                         ++historical;
                         continue;
                     }
-                    report += L"owner=" + Number((ULONG_PTR)record.owner) + L" id=" +
-                              Number(record.id) + L" guid=" + GuidText(record.guid) + L" exe=" +
+                    report += L"owner=" + std::to_wstring((ULONG_PTR)record.owner) + L" id=" +
+                              std::to_wstring(record.id) + L" guid=" + GuidText(record.guid) + L" exe=" +
                               TraySupport::Escape(NormalizeExecutable(record.executable)) + L"\n";
                 }
-                report += L"historical/inactive=" + Number(historical) + L"\n";
+                report += L"historical/inactive=" + std::to_wstring(historical) + L"\n";
             }
         }
         CoUninitialize();
     } else
         Check(false, L"COM initialization succeeds");
-    report += L"checks=" + Number(checks) + L" failures=" + Number(failures) + L"\n";
+    report += L"checks=" + std::to_wstring(checks) + L" failures=" + std::to_wstring(failures) + L"\n";
     auto path = TraySupport::ExePath();
     path.resize(path.find_last_of(L'\\'));
     bool saved = TraySupport::WriteText(path + L"\\com-snapshot.txt", report);

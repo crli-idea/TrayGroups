@@ -106,15 +106,15 @@ int main() {
     Check(TrayIdentity::IconKey(another, L"path-class-id") != key && TrayIdentity::RulePath(key) == Lower(icon.path),
           "same executable icons stay distinct and escaped paths remain readable");
 
-    auto shortest = TrayIdentity::AssignmentKey(icon, L"path-guid", {icon});
-    auto byClass  = TrayIdentity::AssignmentKey(icon, L"path-guid", {icon, another});
+    auto shortest = TrayIdentity::IconIndex({icon}, L"path-guid").Unique(0);
+    auto byClass  = TrayIdentity::IconIndex({icon, another}, L"path-guid").Unique(0);
     auto sibling  = icon;
     sibling.id++;
     sibling.runtime.id++;
-    auto byNumber = TrayIdentity::AssignmentKey(icon, L"path-guid", {icon, sibling});
+    auto byNumber = TrayIdentity::IconIndex({icon, sibling}, L"path-guid").Unique(0);
     Check(shortest == L"path|c:\\tools%3dlocal\\same.exe" && TrayIdentity::RulePath(shortest) == Lower(icon.path) &&
               byClass == L"path-class|c:\\tools%3dlocal\\same.exe|firstclass" && byNumber == key &&
-              TrayIdentity::AssignmentKey(icon, L"path-guid", {icon, icon}).empty(),
+              TrayIdentity::IconIndex({icon, icon}, L"path-guid").Unique(0).empty(),
           "automatic keys add class and then ID only when needed and reject true duplicates");
     TrayIdentity::Grouping automaticMatcher;
     auto&                  automatic = automaticMatcher.config;

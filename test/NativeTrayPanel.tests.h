@@ -45,7 +45,7 @@ static bool PreHiddenPanelRegression(std::wstring& report) {
     }
     auto invalid = first;
     ++invalid.callback;
-    check(!Forward(invalid, 0, {}) && !app.OwnsHidden(first) && (find().state & TBSTATE_HIDDEN),
+    check(!app.Forward(invalid, 0, {}) && !app.OwnsHidden(first) && (find().state & TBSTATE_HIDDEN),
           L"reject a changed callback and leave the pre-hidden registration untouched");
     app.rules.config.assignments[key].clear();
     ShowGroups();
@@ -88,7 +88,7 @@ static bool PreHiddenPanelRegression(std::wstring& report) {
     check(app.panel.icons.empty(), L"GUID candidate cannot override explicit ungroup");
     ClosePopup();
     Shell_NotifyIconW(NIM_DELETE, &icon);
-    check(!Forward(guidIcon, 0, {}), L"deleted pre-hidden icon cannot receive clicks");
+    check(!app.Forward(guidIcon, 0, {}), L"deleted pre-hidden icon cannot receive clicks");
     testingOwnIcons = false;
     KillTimer(app.window, ReFoldTimer);
     app.refoldAttempts = 0;
@@ -155,7 +155,7 @@ static bool NativePanelRegression(std::wstring& report) {
     const wchar_t* groups[] = {L"效率工具", L"影音娱乐", L"连接服务"};
     for (int n = 0; n < 12; ++n) {
         auto item    = eligible;
-        item.process = L"示例 " + Number(n + 1);
+        item.process = L"示例 " + std::to_wstring(n + 1);
         item.tip     = item.process;
         item.group   = groups[n < 5 ? 0 : n < 8 ? 1 : 2];
         item.image   = CopyIcon(app.icon);
@@ -197,7 +197,7 @@ static bool NativePanelRegression(std::wstring& report) {
     check(!caption.empty() && ListView_GetStringWidth(app.panel.list, caption.c_str()) < cellWidth,
           L"long executable names fit within their own icon column");
     SaveTestWindow(app.panel.window, app.root + L"\\native-panel-preview.bmp");
-    SaveTestWindow(app.panel.window, app.root + L"\\native-panel-" + Number(GetDpiForWindow(app.panel.window)) + L".bmp");
+    SaveTestWindow(app.panel.window, app.root + L"\\native-panel-" + std::to_wstring(GetDpiForWindow(app.panel.window)) + L".bmp");
     DWORD gdi = GetGuiResources(GetCurrentProcess(), GR_GDIOBJECTS);
     for (int repeat = 0; repeat < 15; ++repeat)
         RedrawWindow(app.panel.window, nullptr, nullptr, RDW_INVALIDATE | RDW_UPDATENOW | RDW_ALLCHILDREN);
@@ -234,8 +234,8 @@ static bool NativePanelRegression(std::wstring& report) {
     RECT client;
     GetClientRect(app.panel.list, &client);
     MapWindowPoints(app.panel.list, app.panel.window, (POINT*)&client, 2);
-    report += L"Panel DPI=" + Number(GetDpiForWindow(app.panel.window)) + L" list=" + Number(client.top) + L".." + Number(client.bottom) + L" last=" +
-              Number(last.top) + L".." + Number(last.bottom) + L"\n";
+    report += L"Panel DPI=" + std::to_wstring(GetDpiForWindow(app.panel.window)) + L" list=" + std::to_wstring(client.top) + L".." + std::to_wstring(client.bottom) + L" last=" +
+              std::to_wstring(last.top) + L".." + std::to_wstring(last.bottom) + L"\n";
     check(last.top >= client.top && last.bottom <= client.bottom, L"system scrolling reaches the final icon without covering fixed footer controls");
     SendMessageW(app.panel.list, WM_VSCROLL, SB_BOTTOM, 0);
     last = TileRect(99);
@@ -250,7 +250,7 @@ static bool NativePanelRegression(std::wstring& report) {
     GetWindowRect(GetDlgItem(app.panel.window, CaptureMenu::CaptureNowCommand), &footerAfter);
     check(EqualRect(&before, &after) && EqualRect(&footer, &footerAfter), L"native scrolling leaves popup position and footer unchanged");
     auto memory = NativeResources::Read();
-    report += L"PanelOpenPrivateWorkingSetBytes=" + Number(memory.privateWorking) + L"\n";
+    report += L"PanelOpenPrivateWorkingSetBytes=" + std::to_wstring(memory.privateWorking) + L"\n";
     check(memory.privateWorking < 7 * 1048576, L"open panel private working set stays below 7 MiB");
     SendMessageW(GetDlgItem(app.panel.window, CaptureMenu::CaptureNowCommand), WM_KEYDOWN, VK_ESCAPE, 0);
     check(!app.panel.window && !app.panel.list && !app.panel.images && app.panel.icons.empty(),

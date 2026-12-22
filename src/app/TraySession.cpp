@@ -15,22 +15,21 @@ void TraySession::LogError(const std::wstring& s) {
     DebugLog::Write(L"ERROR " + s);
     OutputDebugStringW((L"TrayGroups: " + s + L"\n").c_str());
 }
-std::vector<TrayItem> TraySession::ReadTrayLocations(bool images) const {
-    return Explorer::ReadLocations(recovery.records, images);
-}
 std::vector<TrayItem> TraySession::ScanIcons(bool images, HWND exclude) const {
-    return TrayPanel::UniqueIcons(ReadTrayLocations(images), exclude);
+    return TrayPanel::UniqueIcons(Explorer::ReadLocations(recovery.records, images), exclude);
 }
 std::vector<TrayItem> TraySession::ReadTray(bool includeImages, HWND exclude) {
     auto result = ScanIcons(includeImages, exclude);
     rules.ResolveGroups(result);
     return result;
 }
-void TraySession::RefineConflicts(const std::vector<TrayItem>& previous, std::vector<TrayItem>& current) {
+void TraySession::ResolveAndRefine(const std::vector<TrayItem>& previous, std::vector<TrayItem>& current) {
+    auto index = rules.ResolveGroups(current);
     if (rules.config.iconMatch != L"path-guid" || rules.bindings.pendingRules.empty())
         return;
     bool changed = false;
-    for (const auto& icon : current) {
+    for (size_t n = 0; n < current.size(); ++n) {
+        const auto& icon = current[n];
         if (!icon.pending || !icon.addressKnown || !rules.bindings.pendingRules.count(icon.key) ||
             (icon.key.find(L"path|") != 0 && icon.key.find(L"path-class|") != 0))
             continue;
@@ -41,7 +40,7 @@ void TraySession::RefineConflicts(const std::vector<TrayItem>& previous, std::ve
         if (std::none_of(previous.begin(), previous.end(),
                          [&](const TrayItem& old) { return old.key == icon.key && old.addressKnown && SameRuntime(old, icon); }))
             continue;
-        auto key = TrayIdentity::AssignmentKey(icon, rules.config.iconMatch, current);
+        auto key = index.Unique(n);
         if (key.empty() || key.find(L"path|") == 0 || key == icon.key || rules.config.assignments.count(key))
             continue;
         auto group = rules.config.assignments.at(icon.key);
@@ -87,7 +86,7 @@ bool TraySession::RestoreUnassigned() {
 }
 void TraySession::FoldAssigned(bool recoveryLoaded) {
     // 退出/销毁阶段绝不重新折叠；写入恢复日志和看护握手必须发生在实际隐藏之前。
-    if (!rules.config.foldIcons || !lifecycle.CanFold() || (!recoveryLoaded && !ImportRecovery()))
+    if (!rules.config.foldIcons || phase != Phase::Running || (!recoveryLoaded && !ImportRecovery()))
         return;
     std::vector<size_t> todo;
     for (size_t n = 0; n < icons.size(); ++n)
@@ -115,21 +114,21 @@ void TraySession::FoldAssigned(bool recoveryLoaded) {
         return;
     std::vector<RuntimeIdentity> rejected;
     // 落盘和看护握手期间图标可能被重建，重新取得一次整批地址。
-    auto before = ReadTrayLocations();
+    auto before = Explorer::ReadLocations(recovery.records);
     for (size_t n : todo) {
         const auto& item = icons[n];
         auto live     = std::find_if(before.begin(), before.end(),
                                      [&](const TrayItem& candidate) { return !(candidate.state & TBSTATE_HIDDEN) && SameRuntime(item, candidate); });
         bool accepted = live != before.end() && RequestVisibility(*live, true);
         if (DebugLog::enabled)
-            DebugLog::Write(L"FOLD process=" + item.process + L" id=" + Number(item.id) + L" accepted=" + Number(accepted));
+            DebugLog::Write(L"FOLD process=" + item.process + L" id=" + std::to_wstring(item.id) + L" accepted=" + std::to_wstring(accepted));
         if (!accepted) {
             rejected.push_back(item.runtime);
             LogError(L"此图标不支持折叠，已保留原图标");
         }
     }
     // 同一图标有多个位置时，以任意一处可见为准；恢复日志仍需核对所有位置。
-    auto live = ReadTrayLocations();
+    auto live = Explorer::ReadLocations(recovery.records);
     for (auto& item : icons) {
         bool found = false, visible = false;
         for (const auto& current : live)
@@ -138,8 +137,8 @@ void TraySession::FoldAssigned(bool recoveryLoaded) {
                 visible |= !(current.state & TBSTATE_HIDDEN);
             }
         if (DebugLog::enabled && TrayPanel::CanFold(item))
-            DebugLog::Write(L"FOLD verified process=" + item.process + L" id=" + Number(item.id) + L" found=" + Number(found) + L" hidden=" +
-                            Number(found && !visible));
+            DebugLog::Write(L"FOLD verified process=" + item.process + L" id=" + std::to_wstring(item.id) + L" found=" + std::to_wstring(found) +
+                            L" hidden=" + std::to_wstring(found && !visible));
         if (found)
             item.state = visible ? item.state & ~TBSTATE_HIDDEN : item.state | TBSTATE_HIDDEN;
     }

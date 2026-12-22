@@ -23,7 +23,6 @@ static bool                paused = false, locked = false, stopRequested = false
 static ULONGLONG           nextTime         = 0;
 static std::wstring        completionStatus = L"尚未截图";
 using TraySupport::Json;
-using TraySupport::Number;
 using TraySupport::WriteAll;
 static std::wstring JsonValue(const std::wstring& s, const wchar_t* key) {
     auto p = s.find(L"\"" + std::wstring(key) + L"\"");
@@ -140,8 +139,8 @@ static std::wstring FormatName(const std::wstring& format, const SYSTEMTIME& t) 
 }
 static std::wstring CaptureSection(const Preferences& value) {
     auto directory = TraySupport::RelativeTo(root, value.directory);
-    return L"[Capture]\nOutputDirectory=" + directory + L"\nFileNameFormat=" + value.format + L"\nIntervalMinutes=" + Number(value.intervalMinutes) +
-           L"\n";
+    return L"[Capture]\nOutputDirectory=" + directory + L"\nFileNameFormat=" + value.format + L"\nIntervalMinutes=" +
+           std::to_wstring(value.intervalMinutes) + L"\n";
 }
 static std::wstring ConvertLegacy(const std::wstring& json) {
     Preferences old;
@@ -356,7 +355,7 @@ static bool SavePng(const std::wstring& stem, const std::vector<Monitor>& monito
     if (!image.Create(stem, [&](HANDLE file) { return EncodeDesktop(file, monitors, bounds); }))
         return false;
     for (unsigned n = 1; n <= 10000; ++n) {
-        path = stem + (n == 1 ? L"" : L"_" + Number(n)) + L".png";
+        path = stem + (n == 1 ? L"" : L"_" + std::to_wstring(n)) + L".png";
         if (image.Commit(path, false))
             return true;
         if (GetLastError() != ERROR_FILE_EXISTS && GetLastError() != ERROR_ALREADY_EXISTS)
@@ -387,23 +386,25 @@ static bool Capture(const Preferences& s) {
     }
     std::wstring path;
     if (!SavePng(dir + L"\\" + name, monitors, bounds, path)) {
-        Log(L"CAPTURE ERROR cannot save PNG win32=" + Number(GetLastError()));
+        Log(L"CAPTURE ERROR cannot save PNG win32=" + std::to_wstring(GetLastError()));
         return false;
     }
-    std::wstring json = L"{\"file\":" + Json(path) + L",\"width\":" + Number(bounds.right - bounds.left) + L",\"height\":" +
-                        Number(bounds.bottom - bounds.top) + L",\"capturePeakPrivateWorkingSetBytes\":" + Number(capturePeak.load()) +
-                        L",\"monitors\":[";
+    std::wstring json = L"{\"file\":" + Json(path) + L",\"width\":" + std::to_wstring(bounds.right - bounds.left) + L",\"height\":" +
+                        std::to_wstring(bounds.bottom - bounds.top) + L",\"capturePeakPrivateWorkingSetBytes\":" +
+                        std::to_wstring(capturePeak.load()) + L",\"monitors\":[";
     for (size_t i = 0; i < monitors.size(); i++) {
         auto& m = monitors[i];
         if (i)
             json += L",";
-        json += L"{\"name\":" + Json(m.name) + L",\"primary\":" + (m.primary ? L"true" : L"false") + L",\"left\":" + Number(m.rect.left) +
-                L",\"top\":" + Number(m.rect.top) + L",\"width\":" + Number(m.rect.right - m.rect.left) + L",\"height\":" +
-                Number(m.rect.bottom - m.rect.top) + L"}";
+        json += L"{\"name\":" + Json(m.name) + L",\"primary\":" + (m.primary ? L"true" : L"false") + L",\"left\":" + std::to_wstring(m.rect.left) +
+                L",\"top\":" + std::to_wstring(m.rect.top) + L",\"width\":" + std::to_wstring(m.rect.right - m.rect.left) + L",\"height\":" +
+                std::to_wstring(m.rect.bottom - m.rect.top) + L"}";
     }
-    PortableIni::Save(AppPaths::Data(root) + L"\\last-capture.json", json + L"],\"durationMs\":" + Number(GetTickCount64() - started) + L"}");
-    Log(L"SAVED " + path + L" native-streaming monitors=" + Number(monitors.size()) + L" size=" + Number(bounds.right - bounds.left) + L"x" +
-        Number(bounds.bottom - bounds.top) + L" durationMs=" + Number(GetTickCount64() - started));
+    PortableIni::Save(AppPaths::Data(root) + L"\\last-capture.json",
+                      json + L"],\"durationMs\":" + std::to_wstring(GetTickCount64() - started) + L"}");
+    Log(L"SAVED " + path + L" native-streaming monitors=" + std::to_wstring(monitors.size()) + L" size=" +
+        std::to_wstring(bounds.right - bounds.left) + L"x" + std::to_wstring(bounds.bottom - bounds.top) + L" durationMs=" +
+        std::to_wstring(GetTickCount64() - started));
     return true;
 }
 #ifdef NATIVE_TEST_BUILD
@@ -412,7 +413,7 @@ static bool (*testCapture)(const Preferences&) = nullptr;
 static DWORD WINAPI Worker(void* p) {
     // Keep PNG encoding behind foreground work without lowering tray UI priority.
     if (!SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL))
-        Log(L"ERROR SetThreadPriority win32=" + Number(GetLastError()));
+        Log(L"ERROR SetThreadPriority win32=" + std::to_wstring(GetLastError()));
     Preferences* s = (Preferences*)p;
 #ifdef NATIVE_TEST_BUILD
     bool ok = testCapture ? testCapture(*s) : Capture(*s);
@@ -420,9 +421,9 @@ static DWORD WINAPI Worker(void* p) {
     bool ok = Capture(*s);
 #endif
     delete s;
-    Log(L"WORKER done success=" + Number(ok) + L" message=" + Number(IntegratedDone));
+    Log(L"WORKER done success=" + std::to_wstring(ok) + L" message=" + std::to_wstring(IntegratedDone));
     if (!PostMessageW(mainWindow, IntegratedDone, ok, 0)) {
-        Log(L"ERROR completion PostMessage win32=" + Number(GetLastError()));
+        Log(L"ERROR completion PostMessage win32=" + std::to_wstring(GetLastError()));
         busy = false;
     }
     return 0;
@@ -430,7 +431,7 @@ static DWORD WINAPI Worker(void* p) {
 void QueueCapture() {
     // busy.exchange 防止手动和定时任务重叠；Preferences 副本由 Worker 负责释放。
     if (stopRequested || locked || busy.exchange(true)) {
-        Log(L"SKIP stopping=" + Number(stopRequested) + L" locked=" + Number(locked) + L" busy=" + Number(busy.load()));
+        Log(L"SKIP stopping=" + std::to_wstring(stopRequested) + L" locked=" + std::to_wstring(locked) + L" busy=" + std::to_wstring(busy.load()));
         return;
     }
     Log(L"QUEUED");
@@ -443,7 +444,7 @@ void QueueCapture() {
         delete s;
         busy             = false;
         completionStatus = L"截图线程启动失败";
-        Log(L"ERROR CreateThread win32=" + Number(error));
+        Log(L"ERROR CreateThread win32=" + std::to_wstring(error));
     }
 }
 #ifdef NATIVE_TEST_BUILD
@@ -452,7 +453,7 @@ static void (*testOpenFolder)(const std::wstring&) = nullptr;
 void OpenFolder() {
     // 首次截图前默认目录可能尚未创建，先确保目标存在，避免 Explorer 打开其他位置。
     if (!MakeDirectories(settings.directory)) {
-        Log(L"ERROR cannot open capture directory win32=" + Number(GetLastError()));
+        Log(L"ERROR cannot open capture directory win32=" + std::to_wstring(GetLastError()));
         MessageBoxW(mainWindow, L"截图目录无法创建，请检查保存位置和目录权限。", L"打开保存目录", MB_ICONERROR);
         return;
     }
@@ -478,7 +479,7 @@ void        Initialize(HWND owner, const std::wstring& directory, std::wstring t
         Log(L"CONFIG migration incomplete; check legacy files and groups.ini");
     Load(text);
     Reschedule();
-    Log(L"START integrated capture; locked=" + Number(locked) + L" fileFormat=" + settings.format + L" output=" + settings.directory);
+    Log(L"START integrated capture; locked=" + std::to_wstring(locked) + L" fileFormat=" + settings.format + L" output=" + settings.directory);
 }
 bool IsBusy() {
     return busy.load();
@@ -518,7 +519,7 @@ void Reschedule(ULONGLONG now) {
         return;
     KillTimer(mainWindow, IntegratedTimer);
     if (!stopRequested && !locked && !paused && !SetTimer(mainWindow, IntegratedTimer, DelayUntil(now, nextTime), nullptr))
-        Log(L"ERROR SetTimer win32=" + Number(GetLastError()));
+        Log(L"ERROR SetTimer win32=" + std::to_wstring(GetLastError()));
 }
 void ReloadPreferences(const std::wstring& text) {
     if (initialized) {
@@ -548,7 +549,7 @@ void OnCompletion(bool success) {
     wchar_t stamp[30];
     swprintf_s(stamp, L"%02u:%02u:%02u", now.wHour, now.wMinute, now.wSecond);
     completionStatus = success ? L"已保存 " + std::wstring(stamp) : L"截图失败，请查看日志";
-    Log(L"COMPLETE received success=" + Number(success) + L" sampledPrivateWorkingSetPeak=" + Number(capturePeak.load()));
+    Log(L"COMPLETE received success=" + std::to_wstring(success) + L" sampledPrivateWorkingSetPeak=" + std::to_wstring(capturePeak.load()));
 }
 void PrepareStop() {
     stopRequested = true;

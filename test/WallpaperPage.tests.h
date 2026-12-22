@@ -170,14 +170,14 @@ static bool WallpaperPageButtons(std::wstring& report) {
     WallpaperPage::Refresh(page);
     SaveTestWindow(app.sheet.window, app.root + L"\\wallpaper-settings-preview.bmp");
     auto memory = NativeResources::Read();
-    report += L"WallpaperPagePrivateWorkingSetBytes=" + Number(memory.privateWorking) + L"\n";
+    report += L"WallpaperPagePrivateWorkingSetBytes=" + std::to_wstring(memory.privateWorking) + L"\n";
     check(memory.privateWorking < 7 * 1048576, L"wallpaper page with device metadata and small preview stays below 7 MiB");
     wchar_t realCapture[2] = {};
     if (GetEnvironmentVariableW(L"TRAYGROUPS_TEST_REAL_CAPTURE", realCapture, 2)) {
         auto previousDpi = SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
         bool captured    = CaptureTimer::Capture(CaptureTimer::settings);
         SetThreadDpiAwarenessContext(previousDpi);
-        report += L"WallpaperOpenCapturePeakPrivateWorkingSetBytes=" + Number(CaptureTimer::capturePeak.load()) + L"\n";
+        report += L"WallpaperOpenCapturePeakPrivateWorkingSetBytes=" + std::to_wstring(CaptureTimer::capturePeak.load()) + L"\n";
         check(captured && CaptureTimer::capturePeak.load() < 7 * 1048576,
               L"real multi-monitor capture while wallpaper preview is open stays below 7 MiB");
     }

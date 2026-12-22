@@ -95,7 +95,7 @@ static HMENU CreateRootMenu() {
     return menu;
 }
 static bool HandleTrayCommand(UINT command) {
-    DebugLog::Write(L"MENU command=" + Number(command));
+    DebugLog::Write(L"MENU command=" + std::to_wstring(command));
     if (command == IDC_RESTORE_ALL)
         command = RestoreCommand;
     for (const auto& action : TrayActions)

@@ -6,9 +6,6 @@
 #include <string>
 // 公共 UTF-8、路径及小型文本文件操作。这里只提供工具函数，不保存应用状态。
 namespace TraySupport {
-template <typename T> inline std::wstring Number(T n) {
-    return std::to_wstring(n);
-}
 inline bool Fail(std::wstring& error, const std::wstring& message) {
     error = message;
     return false;
@@ -95,7 +92,7 @@ class PendingFile {
     template <class Writer> bool Create(const std::wstring& target, Writer write) {
         if (!temp.empty())
             return false;
-        auto                  name = target + L"." + Number(GetCurrentProcessId()) + L"." + Number(GetTickCount64()) + L".tmp";
+        auto                  name = target + L"." + std::to_wstring(GetCurrentProcessId()) + L"." + std::to_wstring(GetTickCount64()) + L".tmp";
         NativeHandles::Handle file(CreateFileW(name.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, nullptr));
         if (!file)
             return false;

@@ -33,7 +33,22 @@ inline Click Decode(WPARAM w, LPARAM l) {
     return {id, event, action};
 }
 // 退出期间只允许恢复重试。打开设置或面板时暂停常规刷新，截图定时器继续工作。
-inline bool TimerEnabled(UINT_PTR id, bool running, bool editing) {
-    return id == RestoreTimer || (running && (id == CaptureTimer::IntegratedTimer || id == ReFoldTimer || (id == RefreshTimer && !editing)));
-}
+struct Timers {
+    void (*capture)();
+    void (*restore)();
+    void (*refold)();
+    void (*refresh)();
+    void Dispatch(UINT_PTR id, bool running, bool editing) const {
+        if (id == RestoreTimer)
+            return restore();
+        if (!running)
+            return;
+        if (id == CaptureTimer::IntegratedTimer)
+            capture();
+        else if (id == ReFoldTimer)
+            refold();
+        else if (id == RefreshTimer && !editing)
+            refresh();
+    }
+};
 } // namespace AppEvents

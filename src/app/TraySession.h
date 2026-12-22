@@ -1,6 +1,5 @@
 #pragma once
 #include "../tray/TrayIdentity.h"
-#include "AppLifecycle.h"
 
 struct RecoveryState {
     std::wstring          path, legacyPath;
@@ -12,16 +11,22 @@ struct RecoveryState {
 
 // 常驻进程、独立恢复和测试各自持有会话。扫描与恢复无需创建主窗口。
 struct TraySession {
-    AppLifecycle           lifecycle;
+    // 退出期间等待截图与恢复结束，销毁窗口时禁止再次折叠。
+    enum class Phase { Running, Stopping, Destroying };
+    Phase    phase           = Phase::Running;
+    unsigned restoreAttempts = 0;
+    void     SetPhase(Phase next) {
+        phase           = next;
+        restoreAttempts = 0;
+    }
     TrayIdentity::Grouping rules;
     std::vector<TrayItem>  icons;
     RecoveryState          recovery;
     std::wstring           root, ini, lastError;
     void                   LogError(const std::wstring& message);
-    std::vector<TrayItem>  ReadTrayLocations(bool images = false) const;
     std::vector<TrayItem>  ScanIcons(bool images, HWND exclude = nullptr) const;
     std::vector<TrayItem>  ReadTray(bool images = true, HWND exclude = nullptr);
-    void                   RefineConflicts(const std::vector<TrayItem>& previous, std::vector<TrayItem>& current);
+    void                   ResolveAndRefine(const std::vector<TrayItem>& previous, std::vector<TrayItem>& current);
     bool                   OwnsHidden(const TrayItem& item) const;
     bool                   RestoreUnassigned();
     void                   FoldAssigned(bool recoveryLoaded = false);

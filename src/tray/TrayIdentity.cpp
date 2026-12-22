@@ -46,51 +46,44 @@ std::wstring GuidKey(const GUID& guid) {
                guid.Data4[2], guid.Data4[3], guid.Data4[4], guid.Data4[5], guid.Data4[6], guid.Data4[7]);
     return text;
 }
-std::wstring IconKey(const TrayItem& i, const std::wstring& mode) {
-    // 保存的键只用于寻找候选图标；真正隐藏/转发前还必须核对运行时身份。
-    // GUID 模式拿不到 GUID 时沿用路径、窗口类、编号，不能编造稳定身份。
-    if (i.path.empty())
-        return L""; // A PID is not a durable identity.
-    std::wstring path = KeyPart(i.path);
-    if (mode == L"path")
-        return L"path|" + path;
-    if (mode == L"path-class")
-        return i.ownerClass.empty() ? L"" : L"path-class|" + path + L"|" + KeyPart(StableClass(i.ownerClass));
-    if (mode == L"path-guid" && i.usesGuid && !IsEqualGUID(i.guid, GUID{}))
-        return mode + L"|" + path + L"|" + GuidKey(i.guid);
-    if (mode == L"path-id")
-        return mode + L"|" + path + L"|" + Number(i.id);
-    auto prefix = mode == L"path-guid" ? L"path-class-id" : mode;
-    return prefix + L"|" + path + L"|" + KeyPart(StableClass(i.ownerClass)) + L"|" + (mode == L"path-class-tip" ? KeyPart(i.tip) : Number(i.id));
-}
-// 精确的旧规则优先。自动模式为单图标保留短键，与 [Paths] 的整路径规则分开。
-std::vector<std::wstring> CandidateKeys(const TrayItem& item, const std::wstring& mode) {
-    if (item.path.empty())
+// 查找规则时精确键优先。新建规则从末尾的短键开始尝试，路径和窗口类各转义一次。
+std::vector<std::wstring> CandidateKeys(const TrayItem& icon, const std::wstring& mode) {
+    if (icon.path.empty() || (mode == L"path-class" && icon.ownerClass.empty()))
         return {};
-    std::vector<std::wstring> keys{IconKey(item, mode)};
-    if (mode == L"path-guid") {
-        if (!item.usesGuid && !item.ownerClass.empty())
-            keys.push_back(IconKey(item, L"path-class"));
-        keys.push_back(IconKey(item, L"path"));
-    }
+    auto path = KeyPart(icon.path);
+    if (mode == L"path")
+        return {L"path|" + path};
+    if (mode == L"path-id")
+        return {L"path-id|" + path + L"|" + std::to_wstring(icon.id)};
+    if (mode == L"path-guid" && icon.usesGuid && !IsEqualGUID(icon.guid, GUID{}))
+        return {L"path-guid|" + path + L"|" + GuidKey(icon.guid), L"path|" + path};
+    auto owner = path + L"|" + KeyPart(StableClass(icon.ownerClass));
+    if (mode == L"path-class")
+        return {L"path-class|" + owner};
+    if (mode != L"path-guid")
+        return {mode + L"|" + owner + L"|" + (mode == L"path-class-tip" ? KeyPart(icon.tip) : std::to_wstring(icon.id))};
+    std::vector<std::wstring> keys{L"path-class-id|" + owner + L"|" + std::to_wstring(icon.id)};
+    if (!icon.usesGuid && !icon.ownerClass.empty())
+        keys.push_back(L"path-class|" + owner);
+    keys.push_back(L"path|" + path);
     return keys;
 }
-using KeyCounts = std::map<std::wstring, unsigned>;
-static KeyCounts CountKeys(const std::vector<TrayItem>& icons, const std::wstring& mode) {
-    KeyCounts counts;
-    for (const auto& item : icons)
-        for (const auto& key : CandidateKeys(item, mode))
-            ++counts[key];
-    return counts;
+std::wstring IconKey(const TrayItem& icon, const std::wstring& mode) {
+    auto keys = CandidateKeys(icon, mode);
+    return keys.empty() ? std::wstring{} : std::move(keys.front());
 }
-static std::wstring UniqueKey(const std::vector<std::wstring>& keys, const KeyCounts& counts) {
-    for (auto it = keys.rbegin(); it != keys.rend(); ++it)
-        if (auto found = counts.find(*it); found != counts.end() && found->second == 1)
+IconIndex::IconIndex(const std::vector<TrayItem>& icons, const std::wstring& mode) {
+    keys.reserve(icons.size());
+    for (size_t n = 0; n < icons.size(); ++n)
+        for (const auto& key : keys.emplace_back(CandidateKeys(icons[n], mode)))
+            rows[key].push_back(n);
+}
+std::wstring IconIndex::Unique(size_t row) const {
+    const auto& candidates = keys[row];
+    for (auto it = candidates.rbegin(); it != candidates.rend(); ++it)
+        if (rows.at(*it).size() == 1)
             return *it;
     return {};
-}
-std::wstring AssignmentKey(const TrayItem& item, const std::wstring& mode, const std::vector<TrayItem>& icons) {
-    return UniqueKey(CandidateKeys(item, mode), CountKeys(icons, mode));
 }
 
 struct MatchResult {
@@ -123,16 +116,16 @@ static MatchResult FindGroup(const Grouping& rules, const TrayItem& item, const 
         return {it->second, {}, L"按程序名分组"};
     return {{}, {}, L"未分组"};
 }
-void Grouping::ResolveGroups(std::vector<TrayItem>& list) {
+IconIndex Grouping::ResolveGroups(std::vector<TrayItem>& list) {
     // 歧义在本次运行中保持待确认，即使重复图标消失，也不自动认领剩下的那个。
-    auto counts = CountKeys(list, config.iconMatch);
-    for (const auto& count : counts)
-        if (count.second > 1 && config.assignments.count(count.first))
-            bindings.pendingRules.insert(count.first);
-    for (auto& item : list) {
-        auto keys  = CandidateKeys(item, config.iconMatch);
-        auto match = FindGroup(*this, item, keys);
-        item.key   = match.key.empty() ? UniqueKey(keys, counts) : match.key;
+    IconIndex index(list, config.iconMatch);
+    for (const auto& [key, rows] : index.rows)
+        if (rows.size() > 1 && config.assignments.count(key))
+            bindings.pendingRules.insert(key);
+    for (size_t n = 0; n < list.size(); ++n) {
+        auto& item  = list[n];
+        auto  match = FindGroup(*this, item, index.keys[n]);
+        item.key    = match.key.empty() ? index.Unique(n) : match.key;
         if (item.owner && !item.runtime.Valid() && !match.group.empty()) {
             match.pending = true;
             match.status  = L"待确认：无法核对程序身份";
@@ -143,6 +136,7 @@ void Grouping::ResolveGroups(std::vector<TrayItem>& list) {
         if (!match.pending && item.runtime.Valid() && !match.key.empty())
             bindings.ruleBindings[match.key] = item.runtime;
     }
+    return index;
 }
 bool Grouping::RulesDiffer(const Grouping& other) const {
     const auto& b = other.config;
@@ -153,60 +147,58 @@ bool Grouping::RulesDiffer(const Grouping& other) const {
 // 整批校验后再改规则。两份快照分别统计一次，避免多选时为每一行重算所有候选键。
 EditResult Grouping::Assign(Scope scope, const std::wstring& group, const std::vector<int>& selected, const std::vector<TrayItem>& shown,
                             const std::vector<TrayItem>& live) {
-    const auto& mode = config.iconMatch;
-    KeyCounts   before, now;
-    if (scope == Scope::Icon && !selected.empty()) {
-        before = CountKeys(shown, mode);
-        now    = CountKeys(live, mode);
-    }
-    std::vector<std::wstring> keys;
+    if (selected.empty())
+        return EditResult::Applied;
     for (int row : selected) {
-        if (row < 0 || size_t(row) >= shown.size())
+        if (size_t(row) >= shown.size())
             return EditResult::Changed;
-        const auto& icon = shown[row];
-        if (scope == Scope::Path && icon.path.empty())
+        if (scope == Scope::Path && shown[row].path.empty())
             return EditResult::MissingPath;
-        if (scope != Scope::Icon)
-            continue;
-        auto candidates = CandidateKeys(icon, mode);
-        auto key        = UniqueKey(candidates, before);
-        if (icon.owner && (key != UniqueKey(candidates, now) || std::none_of(live.begin(), live.end(), [&](const TrayItem& current) {
-                               return SameRuntime(icon, current) && IconKey(current, mode) == IconKey(icon, mode);
-                           })))
-            return EditResult::Changed;
-        if (key.empty())
-            return EditResult::Ambiguous;
-        keys.push_back(std::move(key));
     }
-    for (size_t i = 0; i < selected.size(); ++i) {
-        const auto& icon = shown[selected[i]];
-        if (scope == Scope::Icon) {
-            for (const auto& old : CandidateKeys(icon, mode))
+    if (scope == Scope::Icon) {
+        IconIndex                 before(shown, config.iconMatch), now(live, config.iconMatch);
+        std::vector<std::wstring> keys;
+        for (int row : selected) {
+            const auto& item = shown[row];
+            const auto& key  = keys.emplace_back(before.Unique(row));
+            if (key.empty())
+                return EditResult::Ambiguous;
+            if (!item.owner)
+                continue;
+            auto found = now.rows.find(key);
+            if (found == now.rows.end() || found->second.size() != 1)
+                return EditResult::Changed;
+            auto current = found->second.front();
+            if (!SameRuntime(item, live[current]) || now.Unique(current) != key || before.keys[row].front() != now.keys[current].front())
+                return EditResult::Changed;
+        }
+        for (size_t i = 0; i < selected.size(); ++i) {
+            int row = selected[i];
+            for (const auto& old : before.keys[row])
                 ForgetRule(old);
             config.assignments[keys[i]] = group;
-            if (icon.runtime.Valid())
-                bindings.ruleBindings[keys[i]] = icon.runtime;
-            continue;
+            if (shown[row].runtime.Valid())
+                bindings.ruleBindings[keys[i]] = shown[row].runtime;
         }
-        auto path = Lower(icon.path), program = Lower(icon.process);
-        // 作用范围扩大时，同时清掉覆盖该范围的旧规则及其运行时绑定。
-        for (auto it = config.assignments.begin(); it != config.assignments.end();) {
-            auto key   = (it++)->first;
-            auto saved = RulePath(key);
-            if (scope == Scope::Path ? saved == path : FileName(saved) == program)
-                ForgetRule(key);
-        }
-        if (scope == Scope::Path)
-            config.pathAssignments[path] = group;
-        else {
-            for (auto it = config.pathAssignments.begin(); it != config.pathAssignments.end();)
-                if (FileName(it->first) == program)
-                    it = config.pathAssignments.erase(it);
-                else
-                    ++it;
-            config.programAssignments[program] = group;
-        }
+        return EditResult::Applied;
     }
+    // 同一范围只处理一次。整批清理旧的单图标规则，不为每个选中项遍历一次全部规则。
+    const bool             byPath = scope == Scope::Path;
+    std::set<std::wstring> targets;
+    for (int row : selected)
+        targets.insert(Lower(byPath ? shown[row].path : shown[row].process));
+    for (auto it = config.assignments.begin(); it != config.assignments.end();) {
+        auto key  = (it++)->first;
+        auto path = RulePath(key);
+        if (targets.count(byPath ? path : FileName(path)))
+            ForgetRule(key);
+    }
+    if (!byPath)
+        for (auto it = config.pathAssignments.begin(); it != config.pathAssignments.end();)
+            it = targets.count(FileName(it->first)) ? config.pathAssignments.erase(it) : std::next(it);
+    auto& destination = byPath ? config.pathAssignments : config.programAssignments;
+    for (const auto& target : targets)
+        destination[target] = group;
     return EditResult::Applied;
 }
 bool RecoveryMatches(const Hidden& record, const TrayItem& item) {

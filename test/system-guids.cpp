@@ -13,7 +13,7 @@ int WINAPI wWinMain(HINSTANCE,HINSTANCE,LPWSTR,int){
    for(size_t offset=section.PointerToRawData;offset+16<=section.PointerToRawData+section.SizeOfRawData;offset+=4){
     GUID guid;memcpy(&guid,bytes.data()+offset,16);if(!guid.Data1||!guid.Data2||!guid.Data3)continue;
     NOTIFYICONIDENTIFIER id={};id.cbSize=sizeof(id);id.guidItem=guid;RECT rect={};HRESULT hr=Shell_NotifyIconGetRect(&id,&rect);
-    if(SUCCEEDED(hr))report+=path+L" guid="+GuidKey(guid)+L" hr="+Number(hr)+L" rect="+std::to_wstring(rect.left)+L","+std::to_wstring(rect.top)+L"\n";
+    if(SUCCEEDED(hr))report+=path+L" guid="+GuidKey(guid)+L" hr="+std::to_wstring(hr)+L" rect="+std::to_wstring(rect.left)+L","+std::to_wstring(rect.top)+L"\n";
    }
   }
  }
