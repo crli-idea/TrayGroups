@@ -1,6 +1,7 @@
 #pragma once
 #include "../common/Win32.h"
 
+#include "../ui/TraySettingsIds.h"
 #include "SettingsDraft.h"
 
 enum SettingsPage { GroupsPage, AppearancePage, CapturePage, AdvancedPage, MonitorsPage, AboutPage, SettingsPageCount };
@@ -12,15 +13,19 @@ struct SettingsWindow {
     bool                                                 editing = false, filling = false;
     NativeHandles::Unique<HIMAGELIST, ImageList_Destroy> images{};
     void                                                 Show(TraySession& tray, HWND owner, HICON icon, int page);
-    void                                                 Reload();
+    void                                                 Reload(bool restoreOnly = false);
+    bool                                                 HasChanges() const { return window && IsWindowEnabled(GetDlgItem(window, IDC_APPLY)); }
     void                                                 Fill(std::vector<TrayItem> scan);
     void                                                 Select(int page) { PropSheet_SetCurSel(window, nullptr, page); }
     bool                                                 Process(MSG& message);
-    bool                                                 ApplyGroupEdit();
+    bool                                                 ApplyGroupEdit(bool ungroup = false);
     RECT                                                 Placement() const;
     void                                                 RememberPosition() const;
 
   private:
+    bool                    Create(TraySession& tray, HWND owner, HICON icon, int page);
+    void                    CloseIfFinished();
+    INT_PTR                 Command(HWND page, WPARAM w);
     void                    ShowAssignments();
     void                    ShowSelectedIcon();
     bool                    SyncOptions(bool reading);

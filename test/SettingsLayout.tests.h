@@ -23,6 +23,24 @@ static bool CheckLayoutSample(std::wstring& report) {
     app.sheet.Fill(sample);
     bool ok = ListView_GetItemCount(app.sheet.list) == 24 &&
               ControlText(GetDlgItem(app.sheet.pages[0], IDC_UI_SUBTITLE)).find(L"T 面板 14") != std::wstring::npos;
+    // 样例图标没有注册到 Explorer，取消分组会触发“图标已变化”。失败后应能正常选择下一行。
+    ListView_SetItemState(app.sheet.list, 0, LVIS_SELECTED, LVIS_SELECTED);
+    static bool warned;
+    warned = false;
+    auto timer = SetTimer(nullptr, 0, 40, [](HWND, UINT, UINT_PTR, DWORD) {
+        if (auto dialog = ButtonDialog(L"请重新选择")) {
+            warned = true;
+            SendMessageW(dialog, WM_COMMAND, IDOK, 0);
+        }
+    });
+    if (timer) {
+        SendDlgItemMessageW(app.sheet.pages[GroupsPage], IDC_UNGROUP, BM_CLICK, 0, 0);
+        KillTimer(nullptr, timer);
+    }
+    ListView_SetItemState(app.sheet.list, 0, 0, LVIS_SELECTED);
+    ListView_SetItemState(app.sheet.list, 8, LVIS_SELECTED, LVIS_SELECTED);
+    bool preserved = warned && ControlText(app.sheet.group) == L"隐藏" && !IsWindowEnabled(GetDlgItem(app.sheet.window, IDC_APPLY));
+    report += preserved ? L"PASS: stale ungroup leaves the next selection intact\n" : L"FAIL: stale ungroup affected the next selection\n";
     app.sheet.edit.draft.ResolveGroups(sample);
     app.tray.icons = std::move(sample);
     app.OpenTrayPanel();
@@ -33,7 +51,7 @@ static bool CheckLayoutSample(std::wstring& report) {
     app.tray.icons.clear();
     report += ok ? L"PASS: sample list shows 24 icons, T contains exactly the 14 grouped icons\n"
                  : L"FAIL: settings summary or T panel disagrees with sample membership\n";
-    return ok;
+    return ok && preserved;
 }
 
 static bool SettingsLayoutRegression(std::wstring& report) {

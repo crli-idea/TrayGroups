@@ -166,11 +166,17 @@ bool TraySession::RestoreHidden(RestoreScope scope) {
         DebugLog::Write(L"RESTORE verified resolved=" + std::to_wstring(initial - records.size()) + L" pending=" + std::to_wstring(records.size()));
     return WriteRecovery(!all, &original);
 }
+void TraySession::PauseFolding() {
+    restoreAttempts        = 0;
+    rules.config.foldIcons = false;
+    if (!TrayConfig::PauseFolding(ini))
+        LogError(L"折叠已暂停，但暂停设置未能保存");
+}
 bool TraySession::RetryRestore() {
     for (unsigned attempt = 0; attempt < 15; ++attempt) {
         RestoreHidden();
-        if (!recovery.healthy || recovery.records.empty())
-            return recovery.healthy && recovery.records.empty();
+        if (!recovery.Pending())
+            return recovery.Complete();
         Sleep(150);
     }
     return false;

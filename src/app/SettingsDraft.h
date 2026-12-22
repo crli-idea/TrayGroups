@@ -30,11 +30,13 @@ struct SettingsDraft {
         return result;
     }
     std::optional<TrayItem> Inspect(const TraySession& session, size_t row) const {
+        if (row >= icons.size())
+            return {};
         auto live    = session.ScanIcons(false);
         auto preview = draft;
         session.Match(preview, live);
         for (auto& item : live)
-            if (TrayIdentity::SameRuntime(item, icons.at(row))) {
+            if (TrayIdentity::SameRuntime(item, icons[row])) {
                 TrayPanel::ApplyHint(item, draft.config);
                 return std::move(item);
             }

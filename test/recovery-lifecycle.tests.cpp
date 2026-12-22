@@ -131,7 +131,7 @@ static void RecreatedIconTest(HINSTANCE instance) {
         Check(!PresentHidden(8103) && PresentHidden(8102) && app.tray.recovery.records.empty(),
               L"restore uses the new registration and leaves the originally hidden icon alone");
         app.tray.rules.ForgetRule(key);
-        app.DeleteNotifications();
+        app.SyncNotifications(false);
         app.tray.icons.clear();
     }
     if (added)
@@ -280,6 +280,9 @@ static void JournalTests() {
     app.tray.FoldAssigned();
     Check(!app.tray.recovery.healthy && ReadText(app.tray.recovery.path) == corrupt && !PresentHidden(8101),
           L"corrupt recovery files are retained and block new hides");
+    Check(!app.Handle(owner, WM_QUERYENDSESSION, 0, 0) && IsWindow(owner) && ReadText(app.tray.recovery.path) == corrupt,
+          L"shutdown cannot treat an unreadable journal as an empty successful restore");
+    app.Handle(owner, WM_ENDSESSION, FALSE, 0);
     DeleteFileW(app.tray.recovery.path.c_str());
     app.tray.recovery.healthy = true;
     app.tray.recovery.records.clear();

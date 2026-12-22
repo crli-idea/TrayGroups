@@ -19,10 +19,6 @@ void SettingsWindow::RememberPosition() const {
         session->LogError(L"无法保存设置窗口位置");
 }
 
-static const wchar_t* SelectedMatchMode(HWND match) {
-    auto index = ComboBox_GetCurSel(match);
-    return MatchModes[(size_t)index < std::size(MatchModes) ? index : 0];
-}
 void SettingsWindow::ShowAssignments() {
     size_t folded = 0, pending = 0;
     for (size_t n = 0; n < edit.rows.size(); ++n) {
@@ -65,16 +61,17 @@ void SettingsWindow::Fill(std::vector<TrayItem> scan) {
     editing = false;
     filling = false;
 }
-bool SettingsWindow::ApplyGroupEdit() {
-    int  row                    = -1;
-    auto name                   = Trim(WindowText(group));
-    int  scopeIndex             = ComboBox_GetCurSel(scope);
-    edit.draft.config.iconMatch = SelectedMatchMode(match);
+bool SettingsWindow::ApplyGroupEdit(bool ungroup) {
+    auto index                  = ComboBox_GetCurSel(match);
+    edit.draft.config.iconMatch = MatchModes[(size_t)index < std::size(MatchModes) ? index : 0];
+    if (!editing && !ungroup)
+        return true;
     std::vector<int> selected;
-    while ((row = ListView_GetNextItem(list, row, LVNI_SELECTED)) != -1)
+    for (int row = -1; (row = ListView_GetNextItem(list, row, LVNI_SELECTED)) != -1;)
         selected.push_back(row);
-    auto kind   = scopeIndex == 1 ? Scope::Path : scopeIndex == 2 ? Scope::Program : Scope::Icon;
-    auto result = edit.Assign(*session, kind, name, selected);
+    int  scopeIndex = ComboBox_GetCurSel(scope);
+    auto kind       = scopeIndex == 1 ? Scope::Path : scopeIndex == 2 ? Scope::Program : Scope::Icon;
+    auto result     = edit.Assign(*session, kind, ungroup ? L"" : Trim(WindowText(group)), selected);
     if (result != EditResult::Applied) {
         const wchar_t* message = result == EditResult::MissingPath ? L"无法读取该图标的程序路径。"
                                  : result == EditResult::Changed   ? L"图标已变化，请重新打开设置后再选择。"
@@ -105,22 +102,16 @@ bool SettingsWindow::SyncOptions(bool reading) {
         MessageBoxW(window, L"请输入说明范围内的整数。", L"数值无效", MB_ICONWARNING);
         return false;
     };
-    auto check = [&](int id, bool& field) {
+    for (auto [id, value] : {std::pair{IDC_PANEL_NAMES, &panel.showNames}, {IDC_PANEL_CAPTURE, &panel.showCapture}})
         if (reading)
-            field = IsDlgButtonChecked(pages[AppearancePage], id) == BST_CHECKED;
+            *value = IsDlgButtonChecked(pages[AppearancePage], id) == BST_CHECKED;
         else
-            CheckDlgButton(pages[AppearancePage], id, field ? BST_CHECKED : BST_UNCHECKED);
-    };
-    auto text = [&](int id, std::wstring& field) {
+            CheckDlgButton(pages[AppearancePage], id, *value);
+    for (auto [id, value] : {std::pair{IDC_CAPTURE_DIRECTORY, &capture.directory}, {IDC_CAPTURE_FORMAT, &capture.format}})
         if (reading)
-            field = Trim(WindowText(GetDlgItem(pages[CapturePage], id)));
+            *value = Trim(WindowText(GetDlgItem(pages[CapturePage], id)));
         else
-            SetDlgItemTextW(pages[CapturePage], id, field.c_str());
-    };
-    check(IDC_PANEL_NAMES, panel.showNames);
-    check(IDC_PANEL_CAPTURE, panel.showCapture);
-    text(IDC_CAPTURE_DIRECTORY, capture.directory);
-    text(IDC_CAPTURE_FORMAT, capture.format);
+            SetDlgItemTextW(pages[CapturePage], id, value->c_str());
     using TrayConfig::Panel;
     return number(AppearancePage, IDC_PANEL_WIDTH, panel.width, Panel::Width) &&
            number(AppearancePage, IDC_PANEL_ICON_SIZE, panel.iconSize, Panel::IconSize) &&
@@ -128,12 +119,9 @@ bool SettingsWindow::SyncOptions(bool reading) {
            number(CapturePage, IDC_CAPTURE_INTERVAL, capture.intervalMinutes, {1, 1440});
 }
 bool SettingsWindow::Apply(bool closing) {
-    if (editing && !ApplyGroupEdit())
+    if (!ApplyGroupEdit() || !SyncOptions(true))
         return false;
-    edit.draft.config.iconMatch = SelectedMatchMode(match);
     edit.draft.config.foldIcons = Button_GetCheck(fold) == BST_CHECKED;
-    if (!SyncOptions(true))
-        return false;
     std::wstring error;
     using Result = SettingsDraft::Result;
     auto result  = edit.Apply(session->rules, DebugLog::enabled.load(), session->ini, session->root, error);
@@ -150,103 +138,92 @@ bool SettingsWindow::Apply(bool closing) {
         if (!closing)
             Fill(session->ScanIcons(true));
     }
-    for (HWND page : pages)
-        PropSheet_UnChanged(window, page);
     return true;
 }
 void SettingsWindow::ShowSelectedIcon() {
-    int row = ListView_GetNextItem(list, -1, LVNI_SELECTED);
-    if ((size_t)row >= edit.icons.size()) {
-        MessageBoxW(window, L"请先选择一个图标。", L"图标详情", MB_ICONINFORMATION);
-        return;
-    }
-    if (auto icon = edit.Inspect(*session, row)) {
-        const auto& config = edit.draft.config;
+    int         row    = ListView_GetNextItem(list, -1, LVNI_SELECTED);
+    auto        icon   = edit.Inspect(*session, row);
+    const auto& config = edit.draft.config;
+    if (icon)
         TrayInspector::ShowIcon(window, *icon, config.iconMatch, config.foldIcons);
-        return;
-    }
-    MessageBoxW(window, L"图标已退出或重建，请重新打开设置刷新列表。", L"图标详情", MB_ICONINFORMATION);
+    else
+        MessageBoxW(window, row < 0 ? L"请先选择一个图标。" : L"图标已退出或重建，请重新打开设置刷新列表。", L"图标详情", MB_ICONINFORMATION);
 }
 // 控件只通知所属属性页。外层窗口只处理关闭、位置及状态刷新。
 INT_PTR CALLBACK SettingsWindow::PageProc(HWND page, UINT message, WPARAM w, LPARAM l) {
     if (message == WM_INITDIALOG) {
-        auto& spec  = *(PROPSHEETPAGEW*)l;
-        auto& sheet = *(SettingsWindow*)spec.lParam;
+        auto& spec = *(PROPSHEETPAGEW*)l;
         SetWindowLongPtrW(page, GWLP_USERDATA, spec.lParam);
         auto tab = std::ranges::find(templates, LOWORD(spec.pszTemplate));
         if (tab == std::end(templates))
             return FALSE;
-        sheet.pages[tab - templates] = page;
+        ((SettingsWindow*)spec.lParam)->pages[tab - templates] = page;
         EnableThemeDialogTexture(page, ETDT_ENABLETAB);
         return TRUE;
     }
     auto* state = (SettingsWindow*)GetWindowLongPtrW(page, GWLP_USERDATA);
     if (!state)
         return FALSE;
-    auto& sheet     = *state;
-    bool  wallpaper = page == sheet.pages[MonitorsPage];
+    bool wallpaper = page == state->pages[MonitorsPage];
     if (message == WM_DESTROY && wallpaper)
         WallpaperPage::Destroy(page);
-    if (message == WM_NOTIFY) {
-        const auto& header = *(NMHDR*)l;
-        if (header.code == PSN_SETACTIVE && wallpaper)
-            WallpaperPage::Initialize(page, sheet.session->root, sheet.edit.wallpaper);
-        if (header.code == PSN_APPLY) {
-            // 所有页面共用一次提交，其他页只确认通知。
-            bool ok = page != sheet.pages[GroupsPage] || sheet.Apply(((PSHNOTIFY*)l)->lParam != 0);
-            SetWindowLongPtrW(page, DWLP_MSGRESULT, ok ? PSNRET_NOERROR : PSNRET_INVALID_NOCHANGEPAGE);
-            return TRUE;
-        }
-        if (header.hwndFrom != sheet.list)
-            return FALSE;
-        if (header.code == LVN_GETINFOTIPW) {
-            UiStyle::SetIconTip(l, sheet.edit.icons, true);
-            return TRUE;
-        }
-        if (header.code == LVN_ITEMCHANGED) {
-            auto& change = *(NMLISTVIEW*)l;
-            if (!sheet.filling && !sheet.editing && (change.uChanged & LVIF_STATE) && !(change.uOldState & LVIS_SELECTED) &&
-                (change.uNewState & LVIS_SELECTED) && (size_t)change.iItem < sheet.edit.icons.size())
-                SetWindowTextW(sheet.group, sheet.edit.rows[change.iItem].group.c_str());
-            return TRUE;
-        }
+    if (message == WM_COMMAND)
+        return wallpaper ? WallpaperPage::Command(page, w) : state->Command(page, w);
+    if (message != WM_NOTIFY)
         return FALSE;
+    const auto& header = *(NMHDR*)l;
+    if (header.code == PSN_SETACTIVE && wallpaper)
+        WallpaperPage::Initialize(page, state->session->root, state->edit.wallpaper);
+    // 所有页面共用一次提交，其他页交给系统默认处理。
+    if (header.code == PSN_APPLY && page == state->pages[GroupsPage]) {
+        bool ok = state->Apply(((PSHNOTIFY*)l)->lParam != 0);
+        SetWindowLongPtrW(page, DWLP_MSGRESULT, ok ? PSNRET_NOERROR : PSNRET_INVALID_NOCHANGEPAGE);
+        return TRUE;
     }
-    if (message != WM_COMMAND)
+    if (header.hwndFrom != state->list)
         return FALSE;
-    if (wallpaper)
-        return WallpaperPage::Command(page, w);
-    if (sheet.filling)
+    if (header.code == LVN_GETINFOTIPW)
+        UiStyle::SetIconTip(l, state->edit.icons, true);
+    else if (header.code == LVN_ITEMCHANGED && !state->filling && !state->editing) {
+        auto& change = *(NMLISTVIEW*)l;
+        if ((change.uChanged & LVIF_STATE) && !(change.uOldState & LVIS_SELECTED) && (change.uNewState & LVIS_SELECTED) &&
+            (size_t)change.iItem < state->edit.rows.size())
+            SetWindowTextW(state->group, state->edit.rows[change.iItem].group.c_str());
+    } else
+        return FALSE;
+    return TRUE;
+}
+INT_PTR SettingsWindow::Command(HWND page, WPARAM w) {
+    if (filling)
         return FALSE;
     // 按控件和通知组合分派，焦点改变不会标记为编辑。
     switch (w) {
     case IDC_ICON_DETAILS:
-        sheet.ShowSelectedIcon();
+        ShowSelectedIcon();
         return TRUE;
     case IDC_CHECK_UPDATE:
     case IDC_RESOURCES:
     case IDC_RESTORE_ALL:
     case IDC_CAPTURE_NOW:
     case IDC_CAPTURE_FOLDER:
-        SendMessageW(sheet.host, WM_COMMAND, w, 0);
+        SendMessageW(host, WM_COMMAND, w, 0);
         return TRUE;
     case IDC_MANAGE_RULES:
-        if ((sheet.editing && !sheet.ApplyGroupEdit()) ||
-            !TrayInspector::ManageRules(sheet.window, sheet.edit.draft, [&sheet] { return sheet.session->ScanIcons(false); }))
+        if (!ApplyGroupEdit() || !TrayInspector::ManageRules(window, edit.draft, [this] { return session->ScanIcons(false); }))
             return TRUE;
-        sheet.Fill(sheet.session->ScanIcons(true));
+        Fill(session->ScanIcons(true));
         break;
     case MAKEWPARAM(IDC_GROUP, CBN_SELCHANGE):
         // CBN_SELCHANGE 在编辑框文字更新前到达，让系统同步当前选中项。
-        ComboBox_SetCurSel(sheet.group, ComboBox_GetCurSel(sheet.group));
+        ComboBox_SetCurSel(group, ComboBox_GetCurSel(group));
         [[fallthrough]];
     case MAKEWPARAM(IDC_GROUP, CBN_EDITCHANGE):
-        sheet.editing = true;
+        editing = true;
         break;
     case IDC_UNGROUP:
-        SetWindowTextW(sheet.group, L"");
-        if (!sheet.ApplyGroupEdit())
+        if (!ApplyGroupEdit(true))
             return TRUE;
+        SetWindowTextW(group, L"");
         break;
     case MAKEWPARAM(IDC_SCOPE, CBN_SELCHANGE):
     case MAKEWPARAM(IDC_MATCH, CBN_SELCHANGE):
@@ -258,7 +235,7 @@ INT_PTR CALLBACK SettingsWindow::PageProc(HWND page, UINT message, WPARAM w, LPA
         if (HIWORD(w) != EN_CHANGE)
             return FALSE;
     }
-    PropSheet_Changed(sheet.window, page);
+    PropSheet_Changed(window, page);
     return TRUE;
 }
 LRESULT CALLBACK SettingsWindow::SheetProc(HWND window, UINT message, WPARAM w, LPARAM l, UINT_PTR id, DWORD_PTR data) {
@@ -272,31 +249,29 @@ LRESULT CALLBACK SettingsWindow::SheetProc(HWND window, UINT message, WPARAM w, 
         SetDlgItemTextW(sheet.pages[CapturePage], IDC_CAPTURE_STATUS, CaptureTimer::StatusText().c_str());
         return 0;
     }
-    if (message == WM_EXITSIZEMOVE)
-        sheet.RememberPosition();
     if (message == WM_DISPLAYCHANGE)
         WallpaperPage::Refresh(sheet.pages[MonitorsPage]);
-    if (message == WM_NCDESTROY) {
-        KillTimer(window, 1);
+    if (message == WM_EXITSIZEMOVE || message == WM_NCDESTROY)
         sheet.RememberPosition();
+    if (message == WM_NCDESTROY)
         RemoveWindowSubclass(window, SheetProc, id);
-        auto result = DefSubclassProc(window, message, w, l);
-        sheet       = {};
-        return result;
-    }
     auto result = DefSubclassProc(window, message, w, l);
-    // 无模式 PropertySheet 在确定/取消后需要宿主销毁，不遗留空白窗口。
-    if (message == WM_COMMAND && LOWORD(w) == IDOK && !sheet.filling && IsWindow(window) && !PropSheet_GetCurrentPageHwnd(window))
-        DestroyWindow(window);
+    if (message == WM_NCDESTROY)
+        sheet = {};
+    else if (message == WM_COMMAND && LOWORD(w) == IDOK)
+        sheet.CloseIfFinished();
     return result;
 }
-// 无模式属性页也可能在预处理键盘/系统消息时结束；所有消息入口共用销毁检查。
+// 确定按钮和键盘预处理都可能结束无模式属性页，宿主负责销毁窗口。
+void SettingsWindow::CloseIfFinished() {
+    if (window && !filling && !PropSheet_GetCurrentPageHwnd(window))
+        DestroyWindow(window);
+}
 bool SettingsWindow::Process(MSG& message) {
     if (!window)
         return false;
     bool handled = PropSheet_IsDialogMessage(window, &message) != FALSE;
-    if (IsWindow(window) && !PropSheet_GetCurrentPageHwnd(window))
-        DestroyWindow(window);
+    CloseIfFinished();
     return handled;
 }
 RECT SettingsWindow::Placement() const {
@@ -309,30 +284,30 @@ RECT SettingsWindow::Placement() const {
     MONITORINFO monitor{sizeof(monitor)};
     GetMonitorInfoW(MonitorFromRect(&desired, MONITOR_DEFAULTTONEAREST), &monitor);
     auto work = monitor.rcWork;
-    if (!position) {
-        x = work.left + 40;
-        y = work.top + 40;
-    }
-    return UiStyle::FitToWorkArea(work, x, y, width, height);
+    return UiStyle::FitToWorkArea(work, position ? x : work.left + 40, position ? y : work.top + 40, width, height);
 }
-void SettingsWindow::Reload() {
+void SettingsWindow::Reload(bool restoreOnly) {
     if (!window)
         return;
-    edit.draft = session->rules;
-    Fill(session->ScanIcons(true));
-    filling      = true;
-    edit.capture = CaptureTimer::GetPreferences();
-    SyncOptions(false);
-    filling = false;
-}
-
-void SettingsWindow::Show(TraySession& tray, HWND owner, HICON icon, int page) {
-    if (window) {
-        ShowWindow(window, SW_RESTORE);
-        Select(page);
-        SetForegroundWindow(window);
-        return;
+    if (restoreOnly)
+        edit.draft.config.foldIcons = false;
+    else {
+        filling      = true;
+        edit.draft   = session->rules;
+        edit.capture = CaptureTimer::GetPreferences();
+        SyncOptions(false);
     }
+    Fill(session->ScanIcons(true));
+}
+void SettingsWindow::Show(TraySession& tray, HWND owner, HICON icon, int page) {
+    if (window)
+        Select(page);
+    else if (!Create(tray, owner, icon, page))
+        return;
+    ShowWindow(window, SW_RESTORE);
+    SetForegroundWindow(window);
+}
+bool SettingsWindow::Create(TraySession& tray, HWND owner, HICON icon, int page) {
     filling                                 = true;
     session                                 = &tray;
     host                                    = owner;
@@ -357,7 +332,7 @@ void SettingsWindow::Show(TraySession& tray, HWND owner, HICON icon, int page) {
     if (!IsWindow(window)) {
         *this = {};
         tray.LogError(L"设置属性页创建失败");
-        return;
+        return false;
     }
     SetWindowSubclass(window, SheetProc, 1, (DWORD_PTR)this);
     auto groups = pages[GroupsPage], advanced = pages[AdvancedPage];
@@ -384,9 +359,6 @@ void SettingsWindow::Show(TraySession& tray, HWND owner, HICON icon, int page) {
     SendDlgItemMessageW(pages[CapturePage], IDC_CAPTURE_INTERVAL, EM_SETLIMITTEXT, 4, 0);
     SetDlgItemTextW(pages[CapturePage], IDC_CAPTURE_STATUS, CaptureTimer::StatusText().c_str());
     SetDlgItemTextW(pages[AboutPage], IDC_ABOUT_VERSION, L"TrayGroups " TRAYGROUPS_VERSION_W);
-    for (HWND current : pages)
-        PropSheet_UnChanged(window, current);
     SetTimer(window, 1, 1000, nullptr);
-    ShowWindow(window, SW_RESTORE);
-    SetForegroundWindow(window);
+    return true;
 }

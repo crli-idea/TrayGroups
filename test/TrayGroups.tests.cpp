@@ -1182,7 +1182,9 @@ static int UiSelfTest(bool layoutOnly) {
     app.sheet.RememberPosition();
     auto beforeClose = ReadText(app.tray.ini);
     SetWindowTextW(app.sheet.group, L"不保存的分组");
-    app.sheet.ApplyGroupEdit();
+    SendMessageW(app.sheet.pages[GroupsPage], WM_COMMAND, MAKEWPARAM(IDC_GROUP, CBN_EDITCHANGE), (LPARAM)app.sheet.group);
+    check(app.sheet.ApplyGroupEdit() && PreviewGroup(app.sheet.edit.draft, a) == L"不保存的分组" && ReadText(app.tray.ini) == beforeClose,
+          L"editing again changes only the draft before closing");
     SetDlgItemInt(app.sheet.pages[1], IDC_PANEL_WIDTH, 540, FALSE);
     SendMessageW(app.sheet.window, WM_CLOSE, 0, 0);
     app.LoadSettings();
@@ -1200,14 +1202,18 @@ static int UiSelfTest(bool layoutOnly) {
     GetWindowRect(PropSheet_GetTabControl(app.sheet.window), &tabBounds);
     GetWindowRect(app.sheet.pages[0], &pageBounds);
     check(pageBounds.top > tabBounds.top + MulDiv(15, GetDpiForWindow(app.sheet.window), 96), L"tab labels remain above the page content");
-    SetFocus(GetDlgItem(app.sheet.window, IDC_APPLY));
-    MSG key     = {};
+    // 上一个样例关闭了第二个窗口。此时“应用”禁用，从可用的“确定”按钮验证真实焦点移动。
+    SetActiveWindow(app.sheet.window);
+    auto start = GetDlgItem(app.sheet.window, IDOK);
+    SendMessageW(app.sheet.window, WM_NEXTDLGCTL, (WPARAM)start, TRUE);
+    MSG key{};
     key.hwnd    = GetFocus();
     key.message = WM_KEYDOWN;
     key.wParam  = VK_TAB;
-    app.sheet.Process(key);
-    check(GetFocus() && GetFocus() != GetDlgItem(app.sheet.window, IDC_APPLY) && IsChild(app.sheet.window, GetFocus()),
-          L"Tab key navigates system property sheet controls");
+    bool startedOnOk = key.hwnd == start && IsWindowEnabled(start);
+    bool handled = app.sheet.Process(key);
+    check(startedOnOk && handled && GetFocus() != start && IsChild(app.sheet.window, GetFocus()) && IsWindowEnabled(GetFocus()),
+          L"Tab moves focus from OK to another enabled property sheet control");
     auto openMemory = NativeResources::Read();
     report += L"SettingsOpenPrivateWorkingSetBytes=" + std::to_wstring(openMemory.privateWorking) + L"\n";
     check(openMemory.privateWorking < 7 * 1048576, L"open settings private working set is below 7 MiB");
@@ -1299,7 +1305,7 @@ static int UiSelfTest(bool layoutOnly) {
     if (!NativePanelRegression(report))
         ok = false;
     app.panel.Close();
-    app.DeleteNotifications();
+    app.SyncNotifications(false);
     CaptureTimer::Shutdown();
     DestroyWindow(app.window);
     app.window  = nullptr;

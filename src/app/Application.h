@@ -35,8 +35,9 @@ struct Application {
     bool                SaveSettings();
     bool                Forward(const TrayItem& identity, int action, POINT pos);
     void                CheckAfterClick();
-    void                SyncNotifications();
-    void                DeleteNotifications();
+    void                StartTray(bool restore);
+    void                Shutdown(bool destroying);
+    void                SyncNotifications(bool show = true);
     void                OpenTrayPanel(POINT position = PanelAnchor());
     void                ShowGroups();
     void                ShowSettings(int page = GroupsPage) {
