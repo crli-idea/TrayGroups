@@ -22,7 +22,7 @@ static bool PreHiddenPanelRegression(std::wstring& report) {
     icon.uCallbackMessage           = ActCallback;
     wcscpy_s(icon.szTip, L"Originally hidden test");
     auto find = [&]() {
-        for (auto& item : ReadTray(false))
+        for (auto& item : app.ReadTray(false))
             if (item.owner == app.window && item.id == icon.uID)
                 return item;
         return TrayItem{};
@@ -32,7 +32,7 @@ static bool PreHiddenPanelRegression(std::wstring& report) {
     auto key                          = IconKey(first, L"path-class-id");
     app.rules.config.assignments[key] = L"隐藏";
     MainProc(app.window, WM_APP + 8, 1, 1);
-    check(first.runtime.Valid() && !first.addressKnown && app.panel.icons.size() == 1 && SameRuntime(first, app.panel.icons[0]) && !OwnsHidden(first),
+    check(first.runtime.Valid() && !first.addressKnown && app.panel.icons.size() == 1 && SameRuntime(first, app.panel.icons[0]) && !app.OwnsHidden(first),
           L"T includes the matched pre-hidden icon without claiming recovery ownership");
     for (int action : {0, 1, 2}) {
         if (!app.panel.window)
@@ -45,7 +45,7 @@ static bool PreHiddenPanelRegression(std::wstring& report) {
     }
     auto invalid = first;
     ++invalid.callback;
-    check(!Forward(invalid, 0, {}) && !OwnsHidden(first) && (find().state & TBSTATE_HIDDEN),
+    check(!Forward(invalid, 0, {}) && !app.OwnsHidden(first) && (find().state & TBSTATE_HIDDEN),
           L"reject a changed callback and leave the pre-hidden registration untouched");
     app.rules.config.assignments[key].clear();
     ShowGroups();
@@ -64,7 +64,7 @@ static bool PreHiddenPanelRegression(std::wstring& report) {
     app.rules.config.assignments = {{guidKey, L"隐藏"}};
     ShowGroups();
     check(!guidIcon.addressKnown && app.panel.icons.size() == 1 && !app.panel.icons[0].addressKnown && !app.panel.icons[0].usesGuid &&
-              app.panel.icons[0].key == guidKey && !OwnsHidden(guidIcon) && find().group.empty(),
+              app.panel.icons[0].key == guidKey && !app.OwnsHidden(guidIcon) && find().group.empty(),
           L"single GUID candidate is display-only and never changes matching or recovery");
     ClosePopup();
     auto second = icon;

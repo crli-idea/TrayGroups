@@ -47,12 +47,7 @@ template <class Check> static void CheckTrayScanning(Check check, std::wstring& 
     }
     bool ready      = toolbar && SendMessageW(toolbar, TB_ADDBUTTONSW, buttons.size(), (LPARAM)buttons.data());
     testingOwnIcons = true;
-    auto scan       = [&](bool images) {
-        std::vector<TrayItem> list;
-        TrayScanContext       context{list, images, {}, {}};
-        ReadToolbar(toolbar, context);
-        return list;
-    };
+    auto     scan   = [&](bool images) { return ScanTestToolbar(toolbar, images); };
     auto     light = scan(false), full = scan(true);
     bool     equal       = ready && light.size() == 24 && full.size() == 24;
     unsigned lightImages = 0, fullImages = 0;
@@ -109,21 +104,19 @@ template <class Check> static void CheckTrayScanning(Check check, std::wstring& 
         item         = light[7];
         probe.lookup = [](HWND, UINT, const GUID&) -> HRESULT { return E_FAIL; };
         check(!verify(), L"no refold when both COM and direct Shell lookup fail");
-        auto target = ReadClickTarget(light[7]);
+        auto target = ReadClickTarget(light[7], {});
         check(target.size() == 1 && SameRuntime(light[7], target.front()) && target.front().version == 4,
               L"direct command lookup verifies the original icon and reads its current protocol");
         ToolbarReader reader(toolbar);
         check(reader.LoadImage(light[7]) && !light[6].image, L"only the requested panel image is copied");
         records[7].callback++;
-        check(!reader.LoadImage(light[7]) && ReadClickTarget(light[7]).empty(),
+        check(!reader.LoadImage(light[7]) && ReadClickTarget(light[7], {}).empty(),
               L"reassigned callback is rejected by both panel loading and direct click");
         records[7].callback--;
         auto stale    = light[7];
         stale.command = light[8].command;
-        check(!reader.LoadImage(stale) && ReadClickTarget(stale).empty(), L"reused command cannot select a different icon");
-        std::vector<TrayItem> selected;
-        TrayScanContext       targeted{selected, false, {}, {}, &light[7]};
-        ReadToolbar(toolbar, targeted);
+        check(!reader.LoadImage(stale) && ReadClickTarget(stale, {}).empty(), L"reused command cannot select a different icon");
+        auto selected = ScanTestToolbar(toolbar, false, &light[7]);
         check(selected.size() == 1 && SameRuntime(light[7], selected.front()) && selected.front().tip.empty(),
               L"click scan reads just the selected runtime and skips labels");
     }
@@ -150,67 +143,75 @@ template <class Check> static void CheckTrayScanning(Check check, std::wstring& 
     DestroyWindow(toolbar);
 }
 template <class Check> static void CheckRecoveryJournal(Check check) {
-    std::wstring previous = app.recovery.path;
-    app.recovery.path     = app.root + L"\\durable-recovery.ini";
-    app.recovery.records.clear();
+    TraySession session;
+    session.recovery.path = app.root + L"\\durable-recovery.ini";
+    session.recovery.records.clear();
     Hidden record;
-    record.runtime       = {GetCurrentProcessId(), ProcessStart(GetCurrentProcess()), app.window, 62100};
-    record.usesGuid      = SUCCEEDED(CoCreateGuid(&record.guid));
-    app.recovery.records = {record};
-    bool wrote           = WriteRecovery();
-    app.recovery.records.clear();
-    RestoreHidden();
-    check(wrote && app.recovery.records.size() == 1 && !ReadText(app.recovery.path).empty(),
+    record.runtime           = {GetCurrentProcessId(), ProcessStart(GetCurrentProcess()), app.window, 62100};
+    record.usesGuid          = SUCCEEDED(CoCreateGuid(&record.guid));
+    session.recovery.records = {record};
+    bool wrote               = session.WriteRecovery();
+    session.recovery.records.clear();
+    session.RestoreHidden();
+    check(wrote && session.recovery.records.size() == 1 && !ReadText(session.recovery.path).empty(),
           L"disk ownership journal survives memory loss and an unenumerated live icon");
-    RestoreUnassigned();
-    FoldAssigned();
-    check(app.recovery.records.size() == 1 && !ReadText(app.recovery.path).empty(), L"refresh preserves a pending disk recovery record");
+    session.RestoreUnassigned();
+    session.FoldAssigned();
+    check(session.recovery.records.size() == 1 && !ReadText(session.recovery.path).empty(), L"refresh preserves a pending disk recovery record");
     std::vector<Hidden> parsed;
-    check(ReadRecoveryFile(app.recovery.path, parsed) && parsed.size() == 1 && !parsed[0].originalHidden,
+    check(ReadRecoveryFile(session.recovery.path, parsed) && parsed.size() == 1 && !parsed[0].originalHidden,
           L"readable recovery INI retains the original visibility state");
     check(parsed.size() == 1 && parsed[0].usesGuid && IsEqualGUID(parsed[0].guid, record.guid),
           L"real GUID survives recovery serialization and memory loss");
-    std::wstring complete = ReadText(app.recovery.path), broken = complete;
+    std::wstring complete = ReadText(session.recovery.path), broken = complete;
     size_t       guidAt = broken.find(L"Guid=");
     if (guidAt != std::wstring::npos) {
         size_t end = broken.find(L'\n', guidAt);
         broken.erase(guidAt, end == std::wstring::npos ? broken.size() - guidAt : end - guidAt + 1);
     }
-    WriteText(app.recovery.path, broken);
+    WriteText(session.recovery.path, broken);
     parsed.clear();
-    check(!ReadRecoveryFile(app.recovery.path, parsed), L"version 3 journal missing GUID field is rejected rather than treated as window-addressed");
-    WriteText(app.recovery.path, complete);
-    app.recovery.records.clear();
-    DeleteFileW(app.recovery.path.c_str());
+    check(!ReadRecoveryFile(session.recovery.path, parsed),
+          L"version 3 journal missing GUID field is rejected rather than treated as window-addressed");
+    WriteText(session.recovery.path, complete);
+    session.recovery.records.clear();
+    DeleteFileW(session.recovery.path.c_str());
     std::wstring corrupt = L"[Recovery]\nVersion=2\n[Icon1]\nIconId=62100\n";
-    WriteText(app.recovery.path, corrupt);
-    RestoreHidden();
-    check(!app.recovery.healthy && ReadText(app.recovery.path) == corrupt, L"invalid ownership journals are preserved rather than overwritten");
-    DeleteFileW(app.recovery.path.c_str());
-    app.recovery.healthy = true;
-    std::wstring old     = Number((ULONG_PTR)app.window) + L"\t" + Number(record.runtime.id) + L"\t" + Number(record.runtime.pid) + L"\t" +
-                           Number(record.runtime.started) + L"\n";
-    WriteText(app.recovery.path, old);
+    TraySession  other;
+    other.recovery.path    = app.root + L"\\other-recovery.ini";
+    other.recovery.records = {record};
+    check(other.WriteRecovery(), L"second session keeps a separate recovery journal");
+    WriteText(session.recovery.path, corrupt);
+    session.RestoreHidden();
+    check(!session.recovery.healthy && ReadText(session.recovery.path) == corrupt,
+          L"invalid ownership journals are preserved rather than overwritten");
+    DeleteFileW(session.recovery.path.c_str());
+    check(other.recovery.healthy && other.lastError.empty() && !session.lastError.empty() && other.recovery.records.size() == 1 &&
+              ReadText(other.recovery.path) == complete,
+          L"a corrupt journal cannot pause, erase or overwrite another tray session");
+    DeleteFileW(other.recovery.path.c_str());
+    std::wstring old = Number((ULONG_PTR)app.window) + L"\t" + Number(record.runtime.id) + L"\t" + Number(record.runtime.pid) + L"\t" +
+                       Number(record.runtime.started) + L"\n";
+    WriteText(session.recovery.path, old);
     parsed.clear();
-    check(ReadRecoveryFile(app.recovery.path, parsed) && parsed.size() == 1 && parsed[0].runtime == record.runtime,
+    check(ReadRecoveryFile(session.recovery.path, parsed) && parsed.size() == 1 && parsed[0].runtime == record.runtime,
           L"legacy TSV ownership journals remain readable");
     // 同一 HWND 的 Explorer 零扩展值和本机符号扩展值必须匹配，其他编号仍须区分。
     RemoteTrayData remote{};
     remote.owner = 0x80db119eULL;
     auto native  = (HWND)(ULONG_PTR)0xffffffff80db119eULL;
-    WriteText(app.recovery.path, Number(remote.owner) + L"\t42\t83\t100\n");
+    WriteText(session.recovery.path, Number(remote.owner) + L"\t42\t83\t100\n");
     parsed.clear();
-    check(remote.Owner() == native && ReadRecoveryFile(app.recovery.path, parsed) && parsed.size() == 1 &&
+    check(remote.Owner() == native && ReadRecoveryFile(session.recovery.path, parsed) && parsed.size() == 1 &&
               parsed[0].runtime == RuntimeIdentity{83, 100, native, 42} && !(parsed[0].runtime == RuntimeIdentity{83, 100, native, 43}) &&
               TrayOwner(0x80db119fULL) != native,
           L"Explorer and recovery match a sign-extended HWND while preserving icon and window identity");
-    DeleteFileW(app.recovery.path.c_str());
-    app.recovery.records.clear();
-    app.recovery.path = previous;
+    DeleteFileW(session.recovery.path.c_str());
+    session.recovery.records.clear();
 }
 template <class Check> static void CheckRuleRefinement(Check check) {
-    auto originalPath = app.ini;
-    app.ini           = app.root + L"\\auto-keys.ini";
+    TraySession session;
+    session.ini = app.root + L"\\auto-keys.ini";
     TrayItem first;
     first.path         = ExePath();
     first.owner        = app.window;
@@ -224,28 +225,25 @@ template <class Check> static void CheckRuleRefinement(Check check) {
     auto third                    = first;
     third.id = third.runtime.id = 9;
     std::vector<TrayItem> previous{first};
-    auto                  shortKey         = TrayIdentity::AssignmentKey(first, L"path-guid", previous);
-    app.rules.config.assignments[shortKey] = L"Tools";
-    app.rules.config.Save(app.ini);
-    app.rules.ResolveGroups(previous);
+    auto                  shortKey             = TrayIdentity::AssignmentKey(first, L"path-guid", previous);
+    session.rules.config.assignments[shortKey] = L"Tools";
+    session.rules.config.Save(session.ini);
+    session.rules.ResolveGroups(previous);
     std::vector<TrayItem> current{second, first};
-    app.rules.ResolveGroups(current);
-    RefineConflicts(previous, current);
+    session.rules.ResolveGroups(current);
+    session.RefineConflicts(previous, current);
     check(current[0].group.empty() && current[1].group == L"Tools" && current[1].key == IconKey(first, L"path-class"),
           L"adding a second icon refines the original path without grouping the newcomer");
     previous = current;
     current.push_back(third);
-    app.rules.ResolveGroups(current);
-    RefineConflicts(previous, current);
-    app.rules.bindings = {};
-    LoadSettings();
-    app.rules.ResolveGroups(current);
-    check(app.rules.config.assignments.size() == 1 && current[0].group.empty() && current[1].group == L"Tools" &&
+    session.rules.ResolveGroups(current);
+    session.RefineConflicts(previous, current);
+    session.rules.bindings = {};
+    session.rules.config.Load(session.ini);
+    session.rules.ResolveGroups(current);
+    check(session.rules.config.assignments.size() == 1 && current[0].group.empty() && current[1].group == L"Tools" &&
               current[1].key == IconKey(first, L"path-class-id") && current[2].group.empty(),
           L"same-class collision adds the number and survives reload without widening the rule");
-    app.rules.config.assignments.clear();
-    app.rules.bindings = {};
-    app.ini            = originalPath;
 }
 template <class Check> static void CheckSettingsCommit(Check check) {
     using Result = SettingsDraft::Result;

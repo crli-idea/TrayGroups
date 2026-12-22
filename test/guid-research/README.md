@@ -1,6 +1,6 @@
 # 托盘 GUID 通用读取实验
 
-实验来自 `research/tray-guid-discovery`，现已接入正式 `src/tray/TrayGuid.h/.cpp`。本目录只编译独立测试入口，直接链接正式模块，不维护 COM 读取逻辑副本。
+实验来自 `research/tray-guid-discovery`，现已接入正式 `src/explorer/TrayGuid.h/.cpp`。本目录只编译独立测试入口，直接链接正式模块，不维护 COM 读取逻辑副本。
 
 ## 运行
 

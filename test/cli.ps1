@@ -1,5 +1,6 @@
 ﻿param([string]$Executable)
 $ErrorActionPreference = 'Stop'
+& "$PSScriptRoot\architecture.ps1"
 $project = Split-Path -Parent $PSScriptRoot
 $output = Join-Path $PSScriptRoot 'build\cli'
 New-Item -ItemType Directory -Path $output -Force | Out-Null

@@ -1,10 +1,10 @@
 // 主窗口私有设置页实现；布局定义在 resources/TrayGroups.rc。
 // PropertySheet 管理分页和标准按钮；编辑副本只在应用时保存。
 #pragma once
-#include "TrayInspector.h"
-#include "TraySettingsIds.h"
-#include "UiStyle.h"
-#include "WallpaperPage.h"
+#include "../../ui/TrayInspector.h"
+#include "../../ui/TraySettingsIds.h"
+#include "../../ui/UiStyle.h"
+#include "../../ui/WallpaperPage.h"
 #include <uxtheme.h>
 static std::wstring ControlText(HWND control) {
     return Trim(WindowText(control));
@@ -61,7 +61,7 @@ static void ShowAssignments() {
     SetDlgItemTextW(app.sheet.pages[GroupsPage], IDC_UI_SUBTITLE, summary.c_str());
 }
 // 设置列表只更新当前草稿。详情与规则对话框自行预览，取消后不影响上层。
-static void FillSettings(std::vector<TrayItem> scan = ScanIcons(true)) {
+static void FillSettings(std::vector<TrayItem> scan = app.ScanIcons(true)) {
     app.sheet.filling = true;
     SendMessageW(app.sheet.list, WM_SETREDRAW, FALSE, 0);
     ListView_DeleteAllItems(app.sheet.list);
@@ -104,7 +104,7 @@ static bool ApplyGroupEdit() {
     while ((row = ListView_GetNextItem(app.sheet.list, row, LVNI_SELECTED)) != -1)
         selected.push_back(row);
     auto       kind   = scope == 1 ? Scope::Path : scope == 2 ? Scope::Program : Scope::Icon;
-    auto       live   = kind == Scope::Icon && !selected.empty() ? ScanIcons(false) : std::vector<TrayItem>{};
+    auto       live   = kind == Scope::Icon && !selected.empty() ? app.ScanIcons(false) : std::vector<TrayItem>{};
     const auto result = app.sheet.draft.Assign(kind, group, selected, app.sheet.icons, live);
     if (result != EditResult::Applied) {
         const wchar_t* message = result == EditResult::MissingPath ? L"无法读取该图标的程序路径。"
@@ -204,7 +204,7 @@ static void ShowSelectedIcon() {
         MessageBoxW(sheet.window, L"请先选择一个图标。", L"图标详情", MB_ICONINFORMATION);
         return;
     }
-    auto live = ScanIcons(false);
+    auto live = app.ScanIcons(false);
     sheet.draft.Preview(live);
     auto& config = sheet.draft.config;
     TrayPanel::ResolveHints(live, config, app.icons, ExplorerProbe());
@@ -290,7 +290,7 @@ static INT_PTR CALLBACK SettingsPageProc(HWND page, UINT message, WPARAM w, LPAR
     case IDC_MANAGE_RULES:
         if (sheet.editing && !ApplyGroupEdit())
             return TRUE;
-        if (!TrayInspector::ManageRules(sheet.window, rules, [] { return ScanIcons(false); }))
+        if (!TrayInspector::ManageRules(sheet.window, rules, [] { return app.ScanIcons(false); }))
             return TRUE;
         FillSettings();
         break;
@@ -427,7 +427,7 @@ static void ShowSettings(int page) {
     // 无模式属性页返回 HWND，不能按有符号整数的正负判断是否成功。
     if (!IsWindow((HWND)created)) {
         app.sheet = {};
-        LogError(L"设置属性页创建失败");
+        app.LogError(L"设置属性页创建失败");
         return;
     }
     auto group = app.sheet.pages[GroupsPage], advanced = app.sheet.pages[AdvancedPage];

@@ -12,6 +12,7 @@ std::vector<std::wstring> CandidateKeys(const TrayItem& item, const std::wstring
 std::wstring              AssignmentKey(const TrayItem& item, const std::wstring& mode, const std::vector<TrayItem>& icons);
 std::wstring              RulePath(const std::wstring& key);
 bool                      RuntimeAlive(const RuntimeIdentity& identity);
+bool                      RecoveryMatches(const Hidden& record, const TrayItem& item);
 bool                      SameRuntime(const TrayItem& first, const TrayItem& second);
 // 运行期间的确认结果：不能写入 groups.ini，也不能跨进程重启复用。
 struct MatchState {

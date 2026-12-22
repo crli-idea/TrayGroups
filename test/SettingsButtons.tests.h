@@ -96,7 +96,7 @@ static bool PumpButtonMessages(const std::function<bool()> &done) {
 static bool WaitForButtonIcon(UINT id) {
     // Shell_NotifyIcon 的返回不代表 Explorer 已完成工具栏更新，等待可扫描的注册状态。
     return PumpButtonMessages([&] {
-        auto tray = ReadTray(false);
+        auto tray = app.ReadTray(false);
         return std::any_of(tray.begin(), tray.end(), [&](const TrayItem &icon) {
             return icon.owner == app.window && icon.id == id;
         });
@@ -489,7 +489,7 @@ static bool SettingsButtonsRegression(std::wstring &report) {
     ClosePopup();
     if (!TrayMenuRegression(report, fixture, row >= 0))
         ok = false;
-    RestoreHidden();
+    app.RestoreHidden();
     if (added)
         Shell_NotifyIconW(NIM_DELETE, &notification);
     buttonHostMessages = testingOwnIcons = false;

@@ -209,6 +209,12 @@ EditResult Grouping::Assign(Scope scope, const std::wstring& group, const std::v
     }
     return EditResult::Applied;
 }
+bool RecoveryMatches(const Hidden& record, const TrayItem& item) {
+    return record.runtime == item.runtime && (record.path.empty() || Lower(record.path) == Lower(item.path)) &&
+           (record.ownerClass.empty() || StableClass(record.ownerClass) == StableClass(item.ownerClass)) &&
+           (!record.callback || record.callback == item.callback) &&
+           (!item.addressKnown || (record.usesGuid == item.usesGuid && (!record.usesGuid || IsEqualGUID(record.guid, item.guid))));
+}
 bool SameRuntime(const TrayItem& a, const TrayItem& b) {
     // PID 和 HWND 都可能被系统复用；创建时间与回调信息一起核验，避免操作新图标。
     return a.owner == b.owner && a.id == b.id && a.runtime.Valid() && b.runtime.Valid() && a.runtime == b.runtime && a.usesGuid == b.usesGuid &&

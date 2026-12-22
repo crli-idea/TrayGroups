@@ -5,7 +5,7 @@
 
 // Read-only snapshot. Does not change icon state or send application callbacks.
 int WINAPI wWinMain(HINSTANCE,HINSTANCE,LPWSTR,int){
-    auto icons=ReadTrayLocations();unsigned hiddenCount=0;std::wstring report;
+    auto icons=app.ReadTrayLocations();unsigned hiddenCount=0;std::wstring report;
     HWND host=FindWindowW(AppClass,nullptr);DWORD hostPid=0;if(host)GetWindowThreadProcessId(host,&hostPid);
     report=L"host="+Number((ULONG_PTR)host)+L" pid="+Number(hostPid)+L"\n";
     for(const auto& item:icons){

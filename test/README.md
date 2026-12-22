@@ -1,5 +1,7 @@
 # 测试目录
 
+`architecture.ps1` 检查源文件清单与目录之间的包含关系，随 `cli.ps1` 自动运行。`capture-integration.ps1` 还会在同一进程创建两个托盘会话，确认一份恢复日志损坏不会改变另一个会话的状态或文件。
+
 `NativeTrayPanel.tests.h` 验证系统 ListView 多组同时展开、四列、图标快照隔离、重绘句柄稳定、固定截图区、滚动到达最后图标和 Esc；自测图在 `build/native-panel-preview.bmp`。`core-modules.ps1` 验证配置默认值、往返和非法参数处理。`ui-preview/` 是独立离线 HTML 设计预览，不参与原生程序运行。
 
 `guid-research/` 的 [托盘 GUID 回归测试](guid-research/README.md) 直接链接正式 `TrayGuid.cpp`，验证内部 COM 快照、普通/GUID 图标识别与隐藏恢复；自测入口不参与正式构建。

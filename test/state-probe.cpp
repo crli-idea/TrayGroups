@@ -22,9 +22,9 @@ int WINAPI wWinMain(HINSTANCE,HINSTANCE,LPWSTR command,int){
  NOTIFYICONDATAW icon={};icon.cbSize=sizeof(icon);icon.hWnd=owner;icon.uID=61401;icon.uFlags=NIF_ICON|NIF_TIP;icon.hIcon=LoadIconW(nullptr,IDI_INFORMATION);wcscpy_s(icon.szTip,L"TrayGroups isolated visibility probe");
  bool added=Shell_NotifyIconW(NIM_ADD,&icon)!=FALSE;testingOwnIcons=true;
  icon.uFlags=NIF_STATE;icon.dwStateMask=NIS_HIDDEN;icon.dwState=NIS_HIDDEN;bool hid=external(owner,icon.uID,true);
- auto current=ReadTrayLocations();int hidden=-1;for(const auto& item:current)if(item.owner==owner&&item.id==icon.uID)hidden=(item.state&TBSTATE_HIDDEN)!=0;current.clear();
+ auto current=app.ReadTrayLocations();int hidden=-1;for(const auto& item:current)if(item.owner==owner&&item.id==icon.uID)hidden=(item.state&TBSTATE_HIDDEN)!=0;current.clear();
  icon.dwState=0;bool restored=external(owner,icon.uID,false);
- current=ReadTrayLocations();int visible=-1;for(const auto& item:current)if(item.owner==owner&&item.id==icon.uID)visible=!(item.state&TBSTATE_HIDDEN);current.clear();
+ current=app.ReadTrayLocations();int visible=-1;for(const auto& item:current)if(item.owner==owner&&item.id==icon.uID)visible=!(item.state&TBSTATE_HIDDEN);current.clear();
  Shell_NotifyIconW(NIM_DELETE,&icon);DestroyWindow(owner);
  std::wstring exe=ExePath();exe.resize(exe.find_last_of(L'\\'));WriteText(exe+L"\\state-probe.txt",L"added="+Number(added)+L" hiddenCall="+Number(hid)+L" hidden="+std::to_wstring(hidden)+L" restoreCall="+Number(restored)+L" visible="+std::to_wstring(visible)+L"\n");return added&&hid&&hidden==1&&restored&&visible==1?0:1;
 }

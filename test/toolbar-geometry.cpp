@@ -3,7 +3,7 @@
 
 #include "TestFiles.h"
 int WINAPI wWinMain(HINSTANCE,HINSTANCE,LPWSTR,int){
- auto current=ReadTray();std::wstring out;
+ auto current=app.ReadTray();std::wstring out;
  for(const auto& item:current){
   RECT toolbarRect={};GetWindowRect(item.toolbar,&toolbarRect);DWORD pid=0;GetWindowThreadProcessId(item.toolbar,&pid);
   HANDLE process=OpenProcess(PROCESS_VM_OPERATION|PROCESS_VM_READ,FALSE,pid);if(!process)continue;

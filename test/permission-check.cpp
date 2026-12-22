@@ -15,7 +15,7 @@ static std::wstring TokenState(DWORD pid) {
 }
 int WINAPI wWinMain(HINSTANCE,HINSTANCE,LPWSTR,int) {
     std::wstring report=L"probe "+TokenState(GetCurrentProcessId())+L"\n";
-    auto current=ReadTray();bool found=false;
+    auto current=app.ReadTray();bool found=false;
     for(const auto& item:current)if(Lower(item.process)==L"securityhealthsystray.exe"||Lower(item.process)==L"traygroups.exe"){
         report+=item.process+L" "+TokenState(item.runtime.pid)+L"\n";
         if(Lower(item.process)!=L"securityhealthsystray.exe")continue;

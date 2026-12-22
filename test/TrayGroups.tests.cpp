@@ -65,7 +65,7 @@ static bool PumpUntil(size_t count) {
 }
 static int SelfTest() {
     std::wstring failures;
-    auto         systemBefore = ReadTrayLocations();
+    auto         systemBefore = app.ReadTrayLocations();
     WriteText(app.root + L"\\test-progress.txt", L"creating test receiver\n");
     WNDCLASSW c     = {};
     c.lpfnWndProc   = TestProc;
@@ -116,7 +116,7 @@ static int SelfTest() {
     testingOwnIcons = true;
     WriteText(app.root + L"\\test-progress.txt", L"reading Explorer icons\n");
     Sleep(100);
-    auto own   = ReadTray();
+    auto own   = app.ReadTray();
     int  found = 0;
     for (auto& i : own)
         if (i.owner == h && (i.id == 401 || i.id == 402)) {
@@ -128,7 +128,7 @@ static int SelfTest() {
                 pass = false;
                 failures += L"Native hide failed: " + Number(i.id) + L"\n";
             }
-            auto after = ReadTray();
+            auto after = app.ReadTray();
             auto match = std::find_if(after.begin(), after.end(), [&](const TrayItem& t) { return t.owner == h && t.id == i.id; });
             if (match == after.end() || !(match->state & TBSTATE_HIDDEN))
                 pass = false;
@@ -137,7 +137,7 @@ static int SelfTest() {
                 pass = false;
                 failures += L"Native restore failed: " + Number(i.id) + L"\n";
             }
-            after = ReadTray();
+            after = app.ReadTray();
             match = std::find_if(after.begin(), after.end(), [&](const TrayItem& t) { return t.owner == h && t.id == i.id; });
             if (match == after.end() || (match->state & TBSTATE_HIDDEN))
                 pass = false;
@@ -152,7 +152,7 @@ static int SelfTest() {
                 failures += L"actual owner=" + Number((ULONG_PTR)i.owner) + L" id=" + Number(i.id) + L"\n";
     }
     own.clear();
-    own = ReadTray();
+    own = app.ReadTray();
     // Exercise popup handlers directly against isolated icons, including deferred
     // single-click and WM_CONTEXTMENU for v4. The test popup stays invisible.
     for (auto& i : own)
@@ -218,21 +218,21 @@ static int SelfTest() {
         i.group = L"Self-test";
     bool originalFold          = app.rules.config.foldIcons;
     app.rules.config.foldIcons = true;
-    FoldAssigned();
+    app.FoldAssigned();
     if (app.recovery.records.size() != 2) {
         pass = false;
         failures += L"Expected two hidden test icons; actual " + Number(app.recovery.records.size()) + L"\n";
     }
-    auto verify = ReadTray();
+    auto verify = app.ReadTray();
     for (auto& i : verify)
         if (i.owner == h && (i.id == 401 || i.id == 402) && !(i.state & TBSTATE_HIDDEN))
             pass = false;
     verify.clear();
     checks++;
-    RestoreHidden();
+    app.RestoreHidden();
     if (!app.recovery.records.empty() || GetFileAttributesW(app.recovery.path.c_str()) != INVALID_FILE_ATTRIBUTES)
         pass = false;
-    verify = ReadTray();
+    verify = app.ReadTray();
     for (auto& i : verify)
         if (i.owner == h && (i.id == 401 || i.id == 402) && (i.state & TBSTATE_HIDDEN))
             pass = false;
@@ -242,11 +242,11 @@ static int SelfTest() {
     // Simulate loss of in-memory state and restore solely from the recovery journal.
     for (auto& item : app.icons)
         item.group = L"RecoveryTest";
-    FoldAssigned();
+    app.FoldAssigned();
     bool journalReady = app.recovery.records.size() == 2 && GetFileAttributesW(app.recovery.path.c_str()) != INVALID_FILE_ATTRIBUTES;
     app.recovery.records.clear();
-    RestoreHidden();
-    auto     recovered      = ReadTray();
+    app.RestoreHidden();
+    auto     recovered      = app.ReadTray();
     bool     allRecovered   = true;
     unsigned recoveredCount = 0;
     for (const auto& item : recovered)
@@ -268,7 +268,7 @@ static int SelfTest() {
         unresolved.id         = 62401;
         unresolved.runtime.id = 62401;
         app.recovery.records.push_back({unresolved.toolbar, unresolved.runtime});
-        WriteRecovery();
+        app.WriteRecovery();
         MainProc(h, StopApp, 0, 0);
         if (app.recovery.records.empty() || !IsWindow(h) || GetFileAttributesW(app.recovery.path.c_str()) == INVALID_FILE_ATTRIBUTES) {
             pass = false;
@@ -294,22 +294,22 @@ static int SelfTest() {
         auto key                          = IconKey(app.icons[0], L"path-class-id");
         app.rules.config.assignments[key] = L"CollisionTest";
         app.rules.ResolveGroups(app.icons);
-        FoldAssigned();
+        app.FoldAssigned();
         HWND            duplicate     = CreateWindowW(c.lpszClassName, L"", 0, 0, 0, 0, 0, nullptr, nullptr, c.hInstance, nullptr);
         NOTIFYICONDATAW duplicateIcon = a;
         duplicateIcon.hWnd            = duplicate;
         duplicateIcon.uID             = app.icons[0].id;
         wcscpy_s(duplicateIcon.szTip, L"Isolated duplicate identity");
         bool     added        = Shell_NotifyIconW(NIM_ADD, &duplicateIcon) != FALSE;
-        auto     collision    = ReadTray();
+        auto     collision    = app.ReadTray();
         unsigned pendingCount = 0;
         for (const auto& item : collision)
             if ((item.owner == h || item.owner == duplicate) && item.id == duplicateIcon.uID && item.pending)
                 pendingCount++;
         app.icons.clear();
         app.icons = std::move(collision);
-        RestoreUnassigned();
-        auto after    = ReadTray();
+        app.RestoreUnassigned();
+        auto after    = app.ReadTray();
         bool restored = false;
         for (const auto& item : after)
             if (item.owner == h && item.id == duplicateIcon.uID)
@@ -372,7 +372,7 @@ static int SelfTest() {
     app.rules.config.foldIcons   = folded;
     checks++;
 
-    auto     systemAfter  = ReadTrayLocations();
+    auto     systemAfter  = app.ReadTrayLocations();
     bool     systemStates = true;
     unsigned compared     = 0;
     for (const auto& before : systemBefore) {
@@ -789,11 +789,11 @@ static bool HiddenPopupRegression(std::wstring& report) {
     testMissingRegistration = identity.runtime;
     Refresh();
     testMissingRegistration = {};
-    check(!VisibleAtRuntime(identity.runtime) && app.recovery.records.size() == 1 && OwnsHidden(identity),
+    check(!VisibleAtRuntime(identity.runtime) && app.recovery.records.size() == 1 && app.OwnsHidden(identity),
           L"refresh refolds a revealed icon missing from COM without duplicating its journal");
     // 中途重新出现的图标应当立即折回，不等最后一次完整刷新。
-    check(!NeedsReFoldScan(), L"stable hidden group needs no intermediate full scan");
-    check(NativeVisibility(identity, false) && NeedsReFoldScan(), L"the state probe notices a delayed reveal");
+    check(!app.NeedsReFoldScan(), L"stable hidden group needs no intermediate full scan");
+    check(NativeVisibility(identity, false) && app.NeedsReFoldScan(), L"the state probe notices a delayed reveal");
     app.refoldAttempts = 3;
     MainProc(app.window, WM_TIMER, ReFoldTimer, 0);
     check(!VisibleAtRuntime(identity.runtime) && app.recovery.records.size() == 1,
@@ -801,10 +801,10 @@ static bool HiddenPopupRegression(std::wstring& report) {
     for (auto& item : app.icons)
         if (item.runtime == identity.runtime)
             item.command = -1;
-    check(NeedsReFoldScan(), L"missing toolbar command requests identity revalidation");
+    check(app.NeedsReFoldScan(), L"missing toolbar command requests identity revalidation");
     app.refoldAttempts = 1;
     MainProc(app.window, WM_TIMER, ReFoldTimer, 0);
-    check(!NeedsReFoldScan() && !VisibleAtRuntime(identity.runtime), L"final scan replaces stale commands while keeping the icon folded");
+    check(!app.NeedsReFoldScan() && !VisibleAtRuntime(identity.runtime), L"final scan replaces stale commands while keeping the icon folded");
     icon.uVersion = 0;
     check(Shell_NotifyIconW(NIM_SETVERSION, &icon), L"switch isolated receiver to legacy callbacks");
     bool overflowBefore = ExplorerProbe().overflowOpen;
@@ -826,7 +826,7 @@ static bool HiddenPopupRegression(std::wstring& report) {
     for (int wait = 0; !overflowBefore && ExplorerProbe().overflowOpen && wait < 30; ++wait)
         Sleep(10);
     check(overflowBefore || !ExplorerProbe().overflowOpen, L"Explorer closes our temporary overflow");
-    RestoreHidden();
+    app.RestoreHidden();
     app.rules.config.foldIcons = false;
     Refresh();
     ShowGroups();
@@ -835,7 +835,7 @@ static bool HiddenPopupRegression(std::wstring& report) {
     ShowGroups();
     check(app.panel.icons.empty() && ListView_GetGroupCount(app.panel.list) == 0, L"empty-group requests never expose Windows-owned ungrouped icons");
     ClosePopup();
-    RestoreHidden();
+    app.RestoreHidden();
     check(VisibleAtRuntime(identity.runtime) && app.recovery.records.empty() &&
               GetFileAttributesW(app.recovery.path.c_str()) == INVALID_FILE_ATTRIBUTES,
           L"all hidden test icons restored and recovery journal removed");
@@ -866,7 +866,7 @@ static bool GuidRegression(std::wstring& report) {
     };
     auto previousRecovery = app.recovery.path;
     app.recovery.path     = app.root + L"\\guid-test-restore.tsv";
-    auto actual           = ReadTray();
+    auto actual           = app.ReadTray();
     auto snapshot         = TrayGuid::ReadSnapshot();
     for (const auto& item : actual)
         if (item.usesGuid && !(item.state & TBSTATE_HIDDEN)) {
@@ -903,7 +903,7 @@ static bool GuidRegression(std::wstring& report) {
     icon.uVersion  = 4;
     Shell_NotifyIconW(NIM_SETVERSION, &icon);
     app.icons.clear();
-    app.icons = ReadTray();
+    app.icons = app.ReadTray();
     TrayItem identity;
     bool     found = false;
     for (const auto& item : app.icons)
@@ -948,7 +948,7 @@ static bool GuidRegression(std::wstring& report) {
               L"path plus GUID matching mode and assignment persist through INI save and load");
         app.ini = oldConfig;
         app.rules.ResolveGroups(app.icons);
-        FoldAssigned();
+        app.FoldAssigned();
         check(app.recovery.records.size() == 1 && !VisibleAtRuntime(identity.runtime),
               L"GUID-addressed tray icon really hides through Shell notification state API");
         ClosePopup();
@@ -964,16 +964,16 @@ static bool GuidRegression(std::wstring& report) {
         bool  sent     = Forward(identity, 2, pos);
         auto  expected = CallbackSequence(703, 4, 2, pos);
         check(sent && PumpUntil(expected.size()) && testEvents == expected, L"GUID hidden icon retains original right-click callback");
-        RestoreHidden();
+        app.RestoreHidden();
         check(app.recovery.records.empty() && VisibleAtRuntime(identity.runtime), L"GUID-addressed tray icon restores normally");
         Refresh();
         check(app.recovery.records.size() == 1 && !VisibleAtRuntime(identity.runtime), L"GUID-addressed icon folds again after restore");
         app.recovery.records.clear();
-        RestoreHidden();
+        app.RestoreHidden();
         check(VisibleAtRuntime(identity.runtime) && GetFileAttributesW(app.recovery.path.c_str()) == INVALID_FILE_ATTRIBUTES,
               L"GUID icon restores from persisted journal after in-memory state is lost");
     }
-    RestoreHidden();
+    app.RestoreHidden();
     Shell_NotifyIconW(NIM_DELETE, &icon);
     app.icons.clear();
     testingOwnIcons            = false;
@@ -1281,7 +1281,7 @@ static int UiSelfTest(bool layoutOnly) {
     SyncNotifications();
     testingOwnIcons = true;
     WaitForButtonIcon(1);
-    auto tray  = ReadTray();
+    auto tray  = app.ReadTray();
     int  count = 0;
     for (const auto& i : tray)
         if (i.owner == app.window)

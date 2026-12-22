@@ -3,7 +3,7 @@
 #endif
 #define _WIN32_WINNT 0x0A00
 #include "../src/update/Install.h"
-#include "../src/app/AppVersion.h"
+#include "../src/common/AppVersion.h"
 #include <cstdio>
 
 #include "TestFiles.h"

@@ -3,7 +3,7 @@
 
 #include "TestFiles.h"
 int WINAPI wWinMain(HINSTANCE,HINSTANCE,LPWSTR,int){
- auto current=ReadTray();std::wstring report;
+ auto current=app.ReadTray();std::wstring report;
  for(const auto& i:current){
   if(Lower(i.process)!=L"explorer.exe")continue;
   std::wstring cls=StableClass(i.ownerClass);
@@ -13,7 +13,7 @@ int WINAPI wWinMain(HINSTANCE,HINSTANCE,LPWSTR,int){
   InvalidateRect(i.toolbar,nullptr,TRUE);
   report+=cls+L" id="+Number(i.id)+L" wasHidden="+Number((i.state&TBSTATE_HIDDEN)!=0)+L" unhideSucceeded="+Number(ok)+L"\n";
  }
- current.clear();auto after=ReadTray();for(const auto& i:after)if(Lower(i.process)==L"explorer.exe"){
+ current.clear();auto after=app.ReadTray();for(const auto& i:after)if(Lower(i.process)==L"explorer.exe"){
   std::wstring cls=StableClass(i.ownerClass);
   if(cls==L"atl@sndvolsso.dll"||cls==L"bluetoothnotificationareaiconwindowclass"||cls==L"atl@pnidui.dll")report+=cls+L" afterHidden="+Number((i.state&TBSTATE_HIDDEN)!=0)+L"\n";
  }

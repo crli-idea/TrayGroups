@@ -1,5 +1,5 @@
 #pragma once
-#include "UiStyle.h"
+#include "../../ui/UiStyle.h"
 // 图像列表持有像素，面板快照保留提示和原图标身份，后台刷新时两者均可继续使用。
 static const UINT                                CaptureStatusControl = IDC_UI_SUBTITLE, PopupStatusTimer = 2201;
 static constexpr std::pair<UINT, const wchar_t*> PanelButtons[] = {{CaptureTimer::CaptureNowCommand, L"立即截图"},
@@ -216,7 +216,7 @@ static void OpenTrayPanel(POINT position = PanelAnchor()) {
     app.panel.window = CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_TOPMOST, PopupClass, L"托盘分组", WS_POPUP | WS_BORDER | WS_CLIPCHILDREN,
                                        work.left + 8, work.top + 8, 420, 100, app.window, nullptr, GetModuleHandleW(nullptr), nullptr);
     if (!app.panel.window) {
-        LogError(L"无法打开分组面板");
+        app.LogError(L"无法打开分组面板");
         return;
     }
     // T 面板可能在与主窗口不同的屏幕上弹出，按所在屏幕获取系统字体。

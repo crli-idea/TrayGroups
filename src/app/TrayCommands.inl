@@ -56,7 +56,7 @@ static void OpenTrayText(HWND owner, const std::wstring& path) {
     }
 #endif
     if ((INT_PTR)ShellExecuteW(owner, L"open", L"notepad.exe", (L"\"" + path + L"\"").c_str(), app.root.c_str(), SW_SHOWNORMAL) <= 32)
-        LogError(L"无法打开文件：" + path);
+        app.LogError(L"无法打开文件：" + path);
 }
 static bool HandleTrayCommand(HWND owner, UINT command) {
     DebugLog::Write(L"MENU command=" + Number(command));
@@ -88,7 +88,7 @@ static bool HandleTrayCommand(HWND owner, UINT command) {
         if (Wallpaper::Reapply(app.root, error)) {
             WallpaperPage::Refresh(app.sheet.pages[MonitorsPage]);
         } else {
-            LogError(error);
+            app.LogError(error);
             MessageBoxW(owner, error.c_str(), L"重新应用壁纸", MB_ICONWARNING);
         }
         return true;

@@ -8,7 +8,7 @@ int WINAPI wWinMain(HINSTANCE,HINSTANCE,LPWSTR command,int){
     DWORD_PTR result=0;bool responsive=owner&&SendMessageTimeoutW(owner,WM_NULL,0,0,SMTO_ABORTIFHUNG,1000,&result);
     report+=L"WM_NULL responsive="+Number(responsive)+L" win32="+Number(GetLastError())+L"\n";
     GUITHREADINFO info={};info.cbSize=sizeof(info);GetGUIThreadInfo(thread,&info);report+=L"guiFlags="+Number(info.flags)+L" menuOwner="+Number((ULONG_PTR)info.hwndMenuOwner)+L"\n";
-    auto all=ReadTrayLocations();for(const auto& item:all)if(item.owner==owner)
+    auto all=app.ReadTrayLocations();for(const auto& item:all)if(item.owner==owner)
         report+=L"tray id="+Number(item.id)+L" callback="+Number(item.callback)+L" version="+Number(item.version)+L" state="+Number(item.state)+L"\n";
     all.clear();
     if(args==L"--exercise"&&responsive){

@@ -2,11 +2,11 @@
 // 托盘回调、右键菜单的临时显示以及操作后的折叠检查。
 static bool Dispatch(const TrayItem& item, int action, POINT pos) {
     if (!IsWindow(item.owner)) {
-        LogError(L"程序图标已重建，请刷新后重试");
+        app.LogError(L"程序图标已重建，请刷新后重试");
         return false;
     }
     if (item.runtime.Valid() && !CurrentOwner(item)) {
-        LogError(L"图标已重建，请刷新后重试");
+        app.LogError(L"图标已重建，请刷新后重试");
         return false;
     }
     AllowSetForegroundWindow(item.runtime.Valid() ? item.runtime.pid : WindowPid(item.owner));
@@ -16,8 +16,8 @@ static bool Dispatch(const TrayItem& item, int action, POINT pos) {
             DWORD error = GetLastError();
             ok          = false;
             app.forwardingFailures++;
-            LogError(item.process + (error == ERROR_ACCESS_DENIED ? L" 转发被拒绝，请检查程序权限" : L" 图标消息投递失败") + L" Win32=" +
-                     Number(error) + L" event=" + Number(LOWORD(l)));
+            app.LogError(item.process + (error == ERROR_ACCESS_DENIED ? L" 转发被拒绝，请检查程序权限" : L" 图标消息投递失败") + L" Win32=" +
+                         Number(error) + L" event=" + Number(LOWORD(l)));
         }
     }
     return ok;
@@ -43,7 +43,7 @@ static void CloseMenuOverflow() {
 }
 static bool PrepareMenuAnchor(const TrayItem& item) {
     if (!app.window || !app.rules.config.foldIcons || !app.lifecycle.CanFold() || item.version != 0 || item.usesGuid || !item.addressKnown ||
-        !(item.state & TBSTATE_HIDDEN) || item.pending || item.group.empty() || !OwnsHidden(item))
+        !(item.state & TBSTATE_HIDDEN) || item.pending || item.group.empty() || !app.OwnsHidden(item))
         return false;
     HWND overflow = FindWindowW(L"NotifyIconOverflowWindow", nullptr);
     if (!overflow || !IsChild(overflow, item.toolbar))
@@ -60,26 +60,11 @@ static bool PrepareMenuAnchor(const TrayItem& item) {
     }
     return true;
 }
-// 命令号只用于定位。生命周期、路径、窗口类、GUID 和回调仍以现场读取结果核对。
-static std::vector<TrayItem> ReadClickTarget(const TrayItem& identity) {
-    TBBUTTON       button{};
-    RemoteTrayData data{};
-    if (identity.runtime.Valid() && ToolbarReader(identity.toolbar).Read(identity, button, data)) {
-        std::vector<TrayItem> current;
-        DWORD                 pid = TraySupport::WindowPid(identity.owner);
-        TrayScanContext       scan{current, false};
-        current.push_back(scan.DescribeButton(identity.toolbar, button, data, pid));
-        ResolveTrayGuids(current);
-        if (TrayPanel::ClickTarget(identity, current))
-            return current;
-    }
-    return TrayPanel::UniqueIcons(ReadTrayLocations(false, &identity));
-}
 static bool Forward(const TrayItem& identity, int action, POINT pos) {
     // 点击前重找同一生命周期的原图标，沿用它最新的回调和协议版本。
     // 旧协议右键临时显示之前仍要全量判定分组冲突，其他点击只读目标图标。
-    bool needsGroup = action == 2 && identity.version == 0 && !identity.usesGuid && OwnsHidden(identity);
-    auto current    = needsGroup ? ScanIcons(false) : ReadClickTarget(identity);
+    bool needsGroup = action == 2 && identity.version == 0 && !identity.usesGuid && app.OwnsHidden(identity);
+    auto current    = needsGroup ? app.ScanIcons(false) : ReadClickTarget(identity, app.recovery.records);
     if (needsGroup)
         app.rules.Preview(current);
     auto match    = TrayPanel::ClickTarget(identity, current);
@@ -88,14 +73,14 @@ static bool Forward(const TrayItem& identity, int action, POINT pos) {
     bool anchored = valid && action == 2 && PrepareMenuAnchor(*match);
     if (anchored) {
         // 显隐操作会让 Explorer 重排工具栏，旧命令编号不能继续使用。
-        current = ReadClickTarget(identity);
+        current = ReadClickTarget(identity, app.recovery.records);
         match   = TrayPanel::ClickTarget(identity, current);
         valid   = match && CommandMatches(*match);
     }
     if (valid)
         ok = Dispatch(*match, action, pos);
     else
-        LogError(L"原图标已退出或回调已变化，请刷新");
+        app.LogError(L"原图标已退出或回调已变化，请刷新");
     if (ok && app.rules.config.foldIcons && app.window) {
         app.refoldAttempts = ReFoldChecks;
         if (!SetTimer(app.window, ReFoldTimer, app.openedOverflow ? 80 : 250, nullptr)) {
@@ -120,7 +105,7 @@ static void CheckAfterClick(HWND h) {
         SetTimer(h, ReFoldTimer, 250, nullptr);
     }
     // 首次收回借给菜单的图标，最后一次核对重建、迁移或换了命令号的图标。
-    if (!app.panel.window && !app.sheet.window && (app.refoldAttempts == ReFoldChecks || app.refoldAttempts == 1 || NeedsReFoldScan()))
+    if (!app.panel.window && !app.sheet.window && (app.refoldAttempts == ReFoldChecks || app.refoldAttempts == 1 || app.NeedsReFoldScan()))
         Refresh();
     if (--app.refoldAttempts <= 0)
         KillTimer(h, ReFoldTimer);

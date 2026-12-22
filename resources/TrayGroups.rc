@@ -1,5 +1,5 @@
 #include <windows.h>
-#include "../src/app/AppVersion.h"
+#include "../src/common/AppVersion.h"
 #ifdef EMBED_UPDATER
 301 RCDATA "../test/build/TrayGroups.Update.exe"
 #endif

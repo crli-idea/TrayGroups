@@ -1,6 +1,6 @@
 #include "../common/Win32.h"
 
-#include "../app/AppVersion.h"
+#include "../common/AppVersion.h"
 #include "Install.h"
 #include <memory>
 

@@ -17,7 +17,7 @@ try {
     & (Join-Path $mingwBin 'windres.exe') -D EMBED_UPDATER -i TrayGroups.rc -o $resourceObject
     if ($LASTEXITCODE -ne 0) { throw 'Icon resource build failed.' }
 } finally { Pop-Location }
-$sources = @('app\TrayGroups.cpp','config\TrayConfig.cpp','tray\TrayIdentity.cpp','tray\TrayPanel.cpp','tray\TrayGuid.cpp','tray\TrayDiagnostics.cpp','ui\TrayInspector.cpp','ui\WallpaperPage.cpp','wallpaper\DesktopWallpaper.cpp','capture\ScreenCaptureTimer.cpp') | ForEach-Object { Join-Path $PSScriptRoot "src\$_" }
+$sources = @(& "$PSScriptRoot\src\Sources.ps1" -Production)
 & (Join-Path $mingwBin 'g++.exe') -std=c++17 -Os -s -static -fno-exceptions -fno-rtti -municode -mwindows '-Wl,--nxcompat,--dynamicbase' -o "$buildOutput\TrayGroups.exe" @sources $resourceObject -lcomctl32 -lshell32 -luser32 -lgdi32 -lpsapi -luxtheme -lz -lwtsapi32 -ladvapi32 -lole32 -luuid -lsetupapi -lcomdlg32
 if ($LASTEXITCODE -ne 0) { throw 'Production build failed.' }
 Write-Output "Production executable: $buildOutput\TrayGroups.exe"

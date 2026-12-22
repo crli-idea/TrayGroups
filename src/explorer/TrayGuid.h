@@ -1,5 +1,5 @@
 #pragma once
-#include "TrayTypes.h"
+#include "../tray/TrayTypes.h"
 #include <vector>
 // Explorer 通知快照只在一次扫描中有效。真实 GUID 来自注册信息，不按程序名称推测。
 namespace TrayGuid {
