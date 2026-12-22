@@ -7,9 +7,6 @@ namespace TrayDiagnostics {
 using namespace TraySupport;
 using namespace TrayIdentity;
 namespace {
-std::wstring RuleMode(const std::wstring& key) {
-    return key.substr(0, key.find(L'|'));
-}
 bool Matches(const Rule& rule, const TrayItem& item, const std::wstring& mode) {
     if (rule.scope == Scope::Path)
         return Lower(item.path) == rule.key;
@@ -64,7 +61,7 @@ std::vector<Rule> UnmatchedRules(const TrayConfig::Settings& settings, const std
                         pending = &icon;
                 }
             }
-            auto mode     = RuleMode(rule.key);
+            auto mode     = rule.key.substr(0, rule.key.find(L'|'));
             bool inactive = scope == Scope::Icon && mode != settings.iconMatch &&
                             !(settings.iconMatch == L"path-guid" && (mode == L"path-class-id" || mode == L"path" || mode == L"path-class"));
             if (inactive)

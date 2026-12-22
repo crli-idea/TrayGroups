@@ -20,8 +20,9 @@ Preferences GetPreferences();
 SIZE_T      PeakPrivateWorkingSet();
 bool        StagePreferences(const Preferences& value, std::wstring& text, std::wstring& error);
 void        ApplyPreferences(const Preferences& value);
-void        OnTimer();
-void        Reschedule();
+ULONGLONG   Now();
+void        OnTimer(ULONGLONG now = Now());
+void        Reschedule(ULONGLONG now = Now());
 void        ReloadPreferences(const std::wstring& text);
 // 锁屏跳过截图，解锁后按所选间隔重新对齐，不补拍错过的时间点。
 void OnSessionChange(WPARAM event);
@@ -31,6 +32,8 @@ void         PrepareStop();
 std::wstring StatusText(bool compact = false);
 // 菜单仅添加在宿主的 T 图标下，不注册额外截图托盘图标。
 void AddMenu(HMENU parent);
-bool HandleMenu(UINT command);
+void QueueCapture();
+void TogglePause();
+void OpenFolder();
 void Shutdown();
 } // namespace CaptureTimer

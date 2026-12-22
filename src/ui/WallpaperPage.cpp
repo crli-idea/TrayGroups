@@ -37,9 +37,6 @@ State* Get(HWND page) {
 void Status(HWND page, const std::wstring& text) {
     SetDlgItemTextW(page, IDC_WALL_STATUS, text.c_str());
 }
-void Dirty(HWND page) {
-    PropSheet_Changed(GetParent(page), page);
-}
 std::wstring DisplayName(const Wallpaper::Monitor& m, int number) {
     return std::to_wstring(number) + L" · " + Wallpaper::Label(m) + (m.connected ? L"" : L"（未连接）");
 }
@@ -207,7 +204,7 @@ void Refresh(HWND page) {
     state->filling = true;
     HWND combo     = GetDlgItem(page, IDC_WALL_MONITOR);
     SendMessageW(combo, CB_RESETCONTENT, 0, 0);
-    int index = 0;
+    int index = state->rows.empty() ? -1 : 0;
     for (size_t n = 0; n < state->rows.size(); ++n) {
         auto label = DisplayName(state->rows[n].monitor, (int)n + 1);
         SendMessageW(combo, CB_ADDSTRING, 0, (LPARAM)label.c_str());
@@ -218,8 +215,8 @@ void Refresh(HWND page) {
         state->position = snapshot.position;
         SendDlgItemMessageW(page, IDC_WALL_POSITION, CB_SETCURSEL, (WPARAM)snapshot.position, 0);
     }
-    SendMessageW(combo, CB_SETCURSEL, state->rows.empty() ? -1 : index, 0);
-    Select(page, *state, state->rows.empty() ? -1 : index);
+    SendMessageW(combo, CB_SETCURSEL, index, 0);
+    Select(page, *state, index);
     if (!drafts.empty())
         Status(page, L"部分显示器已断开，对应草稿已移除；请重新选择并确认。");
     else if (snapshot.slideshow)
@@ -251,66 +248,71 @@ bool Apply(HWND page, std::wstring& error, PortableIni::Transaction* update) {
     state->positionEdited = false;
     return true;
 }
-INT_PTR Handle(HWND page, UINT message, WPARAM w, LPARAM) {
+void Destroy(HWND page) {
     auto state = Get(page);
     if (!state)
+        return;
+    Preview(page, *state, L"");
+    SetWindowLongPtrW(page, DWLP_USER, 0);
+    delete state;
+}
+
+INT_PTR Command(HWND page, WPARAM command) {
+    auto state = Get(page);
+    if (!state || state->filling)
         return FALSE;
-    if (message == WM_DESTROY) {
-        Preview(page, *state, L"");
-        SetWindowLongPtrW(page, DWLP_USER, 0);
-        delete state;
-        return TRUE;
-    }
-    if (message != WM_COMMAND)
-        return FALSE;
-    int id = LOWORD(w), event = HIWORD(w);
-    if (id == IDC_WALL_IMAGE && event == EN_KILLFOCUS && !state->filling && state->selected >= 0) {
-        Preview(page, *state, state->rows[state->selected].draft);
-        return TRUE;
-    }
-    if (id == IDC_WALL_MONITOR && event == CBN_SELCHANGE) {
-        Select(page, *state, (int)SendDlgItemMessageW(page, id, CB_GETCURSEL, 0, 0));
-        return TRUE;
-    }
-    if (id == IDC_WALL_REFRESH) {
+    switch (command) {
+    case IDC_WALL_REFRESH:
         Refresh(page);
         return TRUE;
-    }
-    if (id == IDC_WALL_IDENTIFY) {
+    case IDC_WALL_IDENTIFY:
         Identify(page, *state);
         return TRUE;
-    }
-    if ((id == IDC_WALL_BROWSE || id == IDC_WALL_DEFAULT) && state->selected >= 0) {
-        auto& row  = state->rows[state->selected];
-        auto& rect = row.monitor.rect;
-        if (!row.monitor.connected)
-            return FALSE;
-        auto path = id == IDC_WALL_BROWSE ? Browse(page, row.draft)
-                                          : Wallpaper::DefaultImage(state->directory, rect.right - rect.left, rect.bottom - rect.top);
-        if (id == IDC_WALL_DEFAULT && (path.empty() || GetFileAttributesW(path.c_str()) == INVALID_FILE_ATTRIBUTES))
-            Status(page, L"该分辨率的默认图片未配置或不存在，请检查程序旁 groups.ini。");
-        else if (!path.empty()) {
-            SetDlgItemTextW(page, IDC_WALL_IMAGE, path.c_str());
-            Preview(page, *state, path);
-            if (id == IDC_WALL_DEFAULT)
-                Status(page, L"已按所选屏幕分辨率选中默认图片，点击应用后生效。");
-        }
+    case MAKEWPARAM(IDC_WALL_MONITOR, CBN_SELCHANGE):
+        Select(page, *state, (int)SendDlgItemMessageW(page, IDC_WALL_MONITOR, CB_GETCURSEL, 0, 0));
+        return TRUE;
+    case MAKEWPARAM(IDC_WALL_POSITION, CBN_SELCHANGE):
+        state->position       = (DESKTOP_WALLPAPER_POSITION)SendDlgItemMessageW(page, IDC_WALL_POSITION, CB_GETCURSEL, 0, 0);
+        state->positionEdited = true;
+        PropSheet_Changed(GetParent(page), page);
         return TRUE;
     }
-    if (id == IDC_WALL_IMAGE && event == EN_CHANGE && !state->filling && state->selected >= 0) {
-        auto& row  = state->rows[state->selected];
-        row.draft  = TraySupport::WindowText(GetDlgItem(page, id));
+
+    // 只有针对某台显示器的操作才需要有效的选中行。
+    if ((size_t)state->selected >= state->rows.size())
+        return FALSE;
+    auto& row = state->rows[state->selected];
+    if (!row.monitor.connected)
+        return FALSE;
+    switch (command) {
+    case MAKEWPARAM(IDC_WALL_IMAGE, EN_KILLFOCUS):
+        Preview(page, *state, row.draft);
+        return TRUE;
+    case MAKEWPARAM(IDC_WALL_IMAGE, EN_CHANGE):
+        row.draft  = TraySupport::WindowText(GetDlgItem(page, IDC_WALL_IMAGE));
         row.edited = true;
-        Dirty(page);
+        PropSheet_Changed(GetParent(page), page);
         Status(page, L"图片修改尚未应用；切换显示器会保留草稿，取消或 X 放弃。");
         return TRUE;
-    }
-    if (id == IDC_WALL_POSITION && event == CBN_SELCHANGE && !state->filling) {
-        state->position       = (DESKTOP_WALLPAPER_POSITION)SendDlgItemMessageW(page, id, CB_GETCURSEL, 0, 0);
-        state->positionEdited = true;
-        Dirty(page);
+    case IDC_WALL_BROWSE:
+    case IDC_WALL_DEFAULT: {
+        const auto& rect       = row.monitor.rect;
+        bool        useDefault = command == IDC_WALL_DEFAULT;
+        auto path = useDefault ? Wallpaper::DefaultImage(state->directory, rect.right - rect.left, rect.bottom - rect.top) : Browse(page, row.draft);
+        if (useDefault && (path.empty() || GetFileAttributesW(path.c_str()) == INVALID_FILE_ATTRIBUTES)) {
+            Status(page, L"该分辨率的默认图片未配置或不存在，请检查程序旁 groups.ini。");
+            return TRUE;
+        }
+        if (path.empty())
+            return TRUE;
+        SetDlgItemTextW(page, IDC_WALL_IMAGE, path.c_str());
+        Preview(page, *state, path);
+        if (useDefault)
+            Status(page, L"已按所选屏幕分辨率选中默认图片，点击应用后生效。");
         return TRUE;
     }
-    return FALSE;
+    default:
+        return FALSE;
+    }
 }
 } // namespace WallpaperPage

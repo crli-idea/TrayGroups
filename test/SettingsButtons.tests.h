@@ -306,6 +306,9 @@ static bool SettingsButtonsRegression(std::wstring &report) {
         return available;
     };
     auto requests = Update::testRequests;
+    SendMessageW(app.sheet.pages[5], WM_COMMAND, MAKEWPARAM(IDC_CHECK_UPDATE, BN_SETFOCUS), (LPARAM)GetDlgItem(app.sheet.pages[5], IDC_CHECK_UPDATE));
+    check(Update::testRequests == requests && !IsWindowEnabled(GetDlgItem(app.sheet.window, IDC_APPLY)),
+          L"Focus notifications neither start an update nor enable Apply");
     check(click(5, IDC_CHECK_UPDATE) && Update::testRequests == requests + 1,
           L"About starts the same update check as the tray menu");
     SelectSettingsPage(0);
@@ -352,6 +355,8 @@ static bool SettingsButtonsRegression(std::wstring &report) {
                 app.sheet.draft.config.assignments[buttonExpectedKey] == L"按钮测试组",
             L"Rule Manager rebind and OK stage the selected live icon without saving prematurely");
         selectFixture();
+        SendMessageW(app.sheet.pages[0], WM_COMMAND, MAKEWPARAM(IDC_UNGROUP, BN_KILLFOCUS), (LPARAM)GetDlgItem(app.sheet.pages[0], IDC_UNGROUP));
+        check(app.sheet.draft.config.assignments[buttonExpectedKey] == L"按钮测试组", L"Leaving the Ungroup button keeps the selected group");
         check(click(0, IDC_UNGROUP) && app.sheet.draft.config.assignments[buttonExpectedKey].empty() &&
                   VisibleAtRuntime(fixture.runtime),
               L"Ungroup button changes only the selected draft icon");

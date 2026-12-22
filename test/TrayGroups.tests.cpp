@@ -6,6 +6,11 @@
 
 #include "TestFiles.h"
 
+static std::wstring PreviewGroup(const TrayIdentity::Grouping& rules, const TrayItem& icon) {
+    std::vector<TrayItem> sample{icon};
+    rules.Preview(sample);
+    return sample.front().group;
+}
 static const UINT ActCallback = WM_APP + 2;
 // Isolated regression harness: two icons owned by this process, no clicks on user apps.
 static std::vector<std::pair<WPARAM, LPARAM>> testEvents;
@@ -359,7 +364,7 @@ static int SelfTest() {
         pass = false;
     app.rules.config.assignments.clear();
     LoadSettings();
-    if (app.rules.config.assignments.size() != 2 || app.rules.FindGroup(network).group != L"网络" || app.rules.config.foldIcons)
+    if (app.rules.config.assignments.size() != 2 || PreviewGroup(app.rules, network) != L"网络" || app.rules.config.foldIcons)
         pass = false;
     DeleteFileW(app.ini.c_str());
     app.rules.config.assignments = original;
@@ -434,8 +439,8 @@ static bool IdentityRegression(std::wstring& report) {
     c.path                                                               = L"D:\\Other\\explorer.exe";
     app.rules.config.assignments[IconKey(a, app.rules.config.iconMatch)] = L"连接";
     app.rules.config.assignments[IconKey(b, app.rules.config.iconMatch)] = L"音量";
-    check(IconKey(a, app.rules.config.iconMatch) != IconKey(b, app.rules.config.iconMatch) && app.rules.FindGroup(a).group == L"连接" &&
-              app.rules.FindGroup(b).group == L"音量" && app.rules.FindGroup(c).group.empty(),
+    check(IconKey(a, app.rules.config.iconMatch) != IconKey(b, app.rules.config.iconMatch) && PreviewGroup(app.rules, a) == L"连接" &&
+              PreviewGroup(app.rules, b) == L"音量" && PreviewGroup(app.rules, c).empty(),
           L"same executable and same icon ID distinguished by owner class; different full paths stay separate");
     wchar_t systemDir[MAX_PATH] = {};
     GetSystemDirectoryW(systemDir, MAX_PATH);
@@ -464,7 +469,8 @@ static bool IdentityRegression(std::wstring& report) {
     auto changing     = b;
     changing.tip      = L"耳机: 87%";
     changing.owner    = (HWND)0x1234;
-    check(app.rules.FindGroup(changing).group == L"音量", L"dynamic tooltip and window handle do not affect default identity");
+    changing.runtime  = {42, 1000, changing.owner, changing.id};
+    check(PreviewGroup(app.rules, changing) == L"音量", L"dynamic tooltip and window handle do not affect default identity");
     a.ownerClass = L"ATL:0000ABCD";
     b            = a;
     b.ownerClass = L"ATL:0000DEF0";
@@ -473,7 +479,7 @@ static bool IdentityRegression(std::wstring& report) {
     b                                                                    = a;
     app.rules.config.programAssignments[L"explorer.exe"]                 = L"整程序";
     app.rules.config.assignments[IconKey(a, app.rules.config.iconMatch)] = L"";
-    check(app.rules.FindGroup(a).group.empty(), L"explicit ungrouped icon overrides broad executable rule");
+    check(PreviewGroup(app.rules, a).empty(), L"explicit ungrouped icon overrides broad executable rule");
     std::vector<TrayItem> ambiguous = {a, b};
     app.rules.ResolveGroups(ambiguous);
     check(ambiguous[0].group.empty() && ambiguous[1].group.empty() && ambiguous[0].pending && ambiguous[1].pending,
@@ -486,13 +492,13 @@ static bool IdentityRegression(std::wstring& report) {
     app.rules.config.assignments.clear();
     app.rules.config.programAssignments.clear();
     app.rules.config.pathAssignments[Lower(c.path)] = L"独立路径";
-    check(app.rules.FindGroup(c).group == L"独立路径" && app.rules.FindGroup(a).group.empty(),
+    check(PreviewGroup(app.rules, c) == L"独立路径" && PreviewGroup(app.rules, a).empty(),
           L"full-path grouping does not affect same filename elsewhere");
     app.rules.config.iconMatch                                           = L"path-id";
     app.rules.config.assignments[IconKey(c, app.rules.config.iconMatch)] = L"按ID";
     app.rules.config.iconMatch                                           = L"path-class-tip";
     app.rules.config.assignments[IconKey(a, app.rules.config.iconMatch)] = L"按提示";
-    check(app.rules.FindGroup(c).group == L"独立路径" && app.rules.FindGroup(a).group == L"按提示", L"only the selected naming mode applies");
+    check(PreviewGroup(app.rules, c) == L"独立路径" && PreviewGroup(app.rules, a) == L"按提示", L"only the selected naming mode applies");
     a.path                                = L"C:\\test=folder\\explorer.exe";
     a.tip                                 = L"Name=first|second\nnext";
     auto escaped                          = IconKey(a, app.rules.config.iconMatch);
@@ -508,7 +514,7 @@ static bool IdentityRegression(std::wstring& report) {
     app.rules.config.assignments.clear();
     app.rules.config.pathAssignments.clear();
     LoadSettings();
-    check(saved && app.rules.config.assignments.count(escaped) && app.rules.FindGroup(c).group.empty() &&
+    check(saved && app.rules.config.assignments.count(escaped) && PreviewGroup(app.rules, c).empty() &&
               ReadText(app.ini).find(L"连接=9\n音量=24") != std::wstring::npos && app.rules.config.haveSettingsPosition &&
               app.rules.config.settingsX == -500 && app.rules.config.settingsY == 80 && app.rules.config.iconMatch == L"path-class-tip",
           L"INI round-trip: identities, explicit exclusions, paths, per-group sizes and negative window coordinates");
@@ -655,7 +661,7 @@ static bool HiddenPopupRegression(std::wstring& report) {
         Dispatch(identity, 0, POINT{120, 120});
         PumpUntil(3);
         SetWindowTextW(app.sheet.group, L"\u9690\u85cf");
-        SendMessageW(app.sheet.window, WM_COMMAND, MAKEWPARAM(IDC_GROUP, CBN_EDITCHANGE), (LPARAM)app.sheet.group);
+        SendMessageW(GetParent(app.sheet.group), WM_COMMAND, MAKEWPARAM(IDC_GROUP, CBN_EDITCHANGE), (LPARAM)app.sheet.group);
         SendMessageW(app.sheet.fold, BM_SETCHECK, BST_CHECKED, 0);
         SendMessageW(GetDlgItem(app.sheet.window, IDC_APPLY), BM_CLICK, 0, 0);
         check(!VisibleAtRuntime(identity.runtime) && app.recovery.records.size() == 1,
@@ -674,7 +680,7 @@ static bool HiddenPopupRegression(std::wstring& report) {
             ListView_SetItemState(app.sheet.list, -1, 0, LVIS_SELECTED);
             ListView_SetItemState(app.sheet.list, selected, LVIS_SELECTED | LVIS_FOCUSED, LVIS_SELECTED | LVIS_FOCUSED);
             SetWindowTextW(app.sheet.group, group);
-            SendMessageW(app.sheet.window, WM_COMMAND, MAKEWPARAM(IDC_GROUP, CBN_EDITCHANGE), (LPARAM)app.sheet.group);
+            SendMessageW(GetParent(app.sheet.group), WM_COMMAND, MAKEWPARAM(IDC_GROUP, CBN_EDITCHANGE), (LPARAM)app.sheet.group);
             SendMessageW(GetDlgItem(app.sheet.window, IDC_APPLY), BM_CLICK, 0, 0);
             recorded &= app.recovery.records.size() == 1 && !VisibleAtRuntime(identity.runtime) &&
                         std::any_of(app.icons.begin(), app.icons.end(),
@@ -931,7 +937,7 @@ static bool GuidRegression(std::wstring& report) {
               L"missing GUID falls back to existing path class and numeric ID instead of inventing one");
         app.rules.config.assignments[IconKey(identity, L"path-class-id")] = L"GUID group";
         app.rules.ResolveGroups(app.icons);
-        check(app.rules.FindGroup(identity).group.empty(), L"old class-id rules are not aliases for the default GUID key");
+        check(PreviewGroup(app.rules, identity).empty(), L"old class-id rules are not aliases for the default GUID key");
         app.rules.config.assignments.clear();
         app.rules.config.iconMatch        = L"path-guid";
         app.rules.config.assignments[key] = L"GUID group";
@@ -940,7 +946,7 @@ static bool GuidRegression(std::wstring& report) {
         bool saved                        = SaveSettings();
         app.rules.config.assignments.clear();
         LoadSettings();
-        check(saved && app.rules.config.iconMatch == L"path-guid" && app.rules.FindGroup(identity).group == L"GUID group",
+        check(saved && app.rules.config.iconMatch == L"path-guid" && PreviewGroup(app.rules, identity) == L"GUID group",
               L"path plus GUID matching mode and assignment persist through INI save and load");
         app.ini = oldConfig;
         app.rules.ResolveGroups(app.icons);
@@ -1020,6 +1026,7 @@ static int UiSelfTest(bool layoutOnly) {
     RegisterClassW(&c);
     CaptureTimer::MakeDirectories(app.root + L"\\native-ui-capture");
     CaptureTimer::Initialize(app.window, app.root + L"\\native-ui-capture", ReadText(app.root + L"\\native-ui-capture\\groups.ini"));
+    CaptureTimer::OnSessionChange(WTS_SESSION_UNLOCK); // 按钮样例只调用模拟编码器。
     KillTimer(app.window, CaptureTimer::IntegratedTimer);
     if (layoutOnly) {
         app.ini = app.root + L"\\layout-test.ini";
@@ -1153,7 +1160,7 @@ static int UiSelfTest(bool layoutOnly) {
         change.uChanged     = LVIF_STATE;
         change.uOldState    = LVIS_SELECTED;
         change.uNewState    = LVIS_SELECTED | LVIS_FOCUSED;
-        SendMessageW(app.sheet.window, WM_NOTIFY, 0, (LPARAM)&change);
+        SendMessageW(GetParent(app.sheet.list), WM_NOTIFY, IDC_ICON_LIST, (LPARAM)&change);
         GetWindowTextW(app.sheet.group, text, 128);
         check(std::wstring(text) == L"测试分组", L"list focus does not erase typed group name");
     }
@@ -1161,8 +1168,8 @@ static int UiSelfTest(bool layoutOnly) {
     SelectSettingsPage(2);
     SelectSettingsPage(0);
     check(ControlText(app.sheet.group) == L"测试分组" && app.sheet.editing, L"switching tabs preserves unsaved Chinese group input");
-    check(ApplyGroupEdit() && app.sheet.draft.FindGroup(a).group == L"测试分组" && app.sheet.draft.FindGroup(b).group.empty() &&
-              app.sheet.draft.FindGroup(d).group.empty() && app.sheet.draft.config.programAssignments.empty(),
+    check(ApplyGroupEdit() && PreviewGroup(app.sheet.draft, a) == L"测试分组" && PreviewGroup(app.sheet.draft, b).empty() &&
+              PreviewGroup(app.sheet.draft, d).empty() && app.sheet.draft.config.programAssignments.empty(),
           L"default edit changes only selected explorer icon");
     SetDlgItemInt(app.sheet.pages[1], IDC_PANEL_WIDTH, 480, FALSE);
     SetDlgItemInt(app.sheet.pages[1], IDC_PANEL_ICON_SIZE, 32, FALSE);
@@ -1181,7 +1188,7 @@ static int UiSelfTest(bool layoutOnly) {
     SendMessageW(app.sheet.window, WM_CLOSE, 0, 0);
     LoadSettings();
     check(app.rules.config.panel.width != 540, L"cancel discards unapplied panel appearance edits");
-    check(app.rules.FindGroup(a).group.empty() && ReadText(app.ini).find(L"不保存的分组") == std::wstring::npos,
+    check(PreviewGroup(app.rules, a).empty() && ReadText(app.ini).find(L"不保存的分组") == std::wstring::npos,
           L"closing remembers position without saving unapplied group edits");
     ShowSettings();
     RECT actual;
@@ -1208,7 +1215,7 @@ static int UiSelfTest(bool layoutOnly) {
     bool previousFold          = app.rules.config.foldIcons;
     app.rules.config.foldIcons = false;
     SendMessageW(app.sheet.fold, BM_SETCHECK, BST_UNCHECKED, 0);
-    SettingsChanged();
+    SendMessageW(GetParent(app.sheet.fold), WM_COMMAND, MAKEWPARAM(IDC_FOLD, BN_CLICKED), (LPARAM)app.sheet.fold);
     SendMessageW(app.sheet.window, WM_NEXTDLGCTL, (WPARAM)GetDlgItem(app.sheet.window, IDC_APPLY), TRUE);
     MSG applyKey     = {};
     applyKey.hwnd    = GetFocus();
@@ -1255,7 +1262,7 @@ static int UiSelfTest(bool layoutOnly) {
         report += L"RealCaptureDesktop=" + Number(number(16)) + L"x" + Number(number(20)) + L"\n";
         SetThreadDpiAwarenessContext(captureContext);
     }
-    SetFocus(GetDlgItem(app.sheet.window, IDC_CLOSE));
+    SetFocus(GetDlgItem(app.sheet.window, IDCANCEL));
     key.hwnd   = GetFocus();
     key.wParam = VK_ESCAPE;
     ProcessSettingsMessage(key);

@@ -56,15 +56,12 @@ std::wstring IconKey(const TrayItem& i, const std::wstring& mode) {
         return L"path|" + path;
     if (mode == L"path-class")
         return i.ownerClass.empty() ? L"" : L"path-class|" + path + L"|" + KeyPart(StableClass(i.ownerClass));
-    if (mode == L"path-guid") {
-        GUID empty = {};
-        if (i.usesGuid && memcmp(&i.guid, &empty, sizeof(empty)))
-            return mode + L"|" + path + L"|" + GuidKey(i.guid);
-        return IconKey(i, L"path-class-id");
-    }
+    if (mode == L"path-guid" && i.usesGuid && !IsEqualGUID(i.guid, GUID{}))
+        return mode + L"|" + path + L"|" + GuidKey(i.guid);
     if (mode == L"path-id")
         return mode + L"|" + path + L"|" + Number(i.id);
-    return mode + L"|" + path + L"|" + KeyPart(StableClass(i.ownerClass)) + L"|" + (mode == L"path-class-tip" ? KeyPart(i.tip) : Number(i.id));
+    auto prefix = mode == L"path-guid" ? L"path-class-id" : mode;
+    return prefix + L"|" + path + L"|" + KeyPart(StableClass(i.ownerClass)) + L"|" + (mode == L"path-class-tip" ? KeyPart(i.tip) : Number(i.id));
 }
 // 精确的旧规则优先。自动模式为单图标保留短键，与 [Paths] 的整路径规则分开。
 std::vector<std::wstring> CandidateKeys(const TrayItem& item, const std::wstring& mode) {
@@ -86,34 +83,36 @@ static KeyCounts CountKeys(const std::vector<TrayItem>& icons, const std::wstrin
             ++counts[key];
     return counts;
 }
-static std::wstring UniqueKey(const TrayItem& item, const std::wstring& mode, const KeyCounts& counts) {
-    auto keys = CandidateKeys(item, mode);
+static std::wstring UniqueKey(const std::vector<std::wstring>& keys, const KeyCounts& counts) {
     for (auto it = keys.rbegin(); it != keys.rend(); ++it)
         if (auto found = counts.find(*it); found != counts.end() && found->second == 1)
             return *it;
     return {};
 }
 std::wstring AssignmentKey(const TrayItem& item, const std::wstring& mode, const std::vector<TrayItem>& icons) {
-    return UniqueKey(item, mode, CountKeys(icons, mode));
+    return UniqueKey(CandidateKeys(item, mode), CountKeys(icons, mode));
 }
 
-MatchResult Grouping::FindGroup(const TrayItem& item, const std::map<std::wstring, unsigned>* counts) const {
+struct MatchResult {
+    std::wstring group, key, status;
+    bool         pending = false;
+};
+static MatchResult FindGroup(const Grouping& rules, const TrayItem& item, const std::vector<std::wstring>& keys) {
+    const auto& [config, bindings] = rules;
     // 单图标规则优先于整路径/程序规则。出现冲突或重复匹配时必须待确认，
     // 不能退回更宽泛的规则，否则容易把同一 Explorer 的其他图标一起隐藏。
-    for (const auto& key : CandidateKeys(item, config.iconMatch)) {
+    for (const auto& key : keys) {
         auto rule = config.assignments.find(key);
         if (rule == config.assignments.end())
             continue;
-        bool unique = counts && counts->count(key) && counts->at(key) == 1;
-        if (bindings.pendingRules.count(key) || (counts && !unique))
+        if (bindings.pendingRules.count(key))
             return {{}, key, L"待确认：多个图标符合规则", true};
         auto binding = bindings.ruleBindings.find(key);
         if (key.find(L"path-guid|") != 0 && item.runtime.Valid() && binding != bindings.ruleBindings.end() && !(binding->second == item.runtime)) {
             // 旧窗口失效后可重新匹配唯一的自动规则。点击和恢复仍核对原运行时身份。
             bool automatic = key.find(L"path|") == 0 || key.find(L"path-class|") == 0;
             bool exact     = key.find(L"path-class-id|") == 0 && !item.ownerClass.empty() && !item.usesGuid;
-            bool canRebind = unique && (automatic || exact) && item.addressKnown && !RuntimeAlive(binding->second);
-            if (!canRebind)
+            if ((!automatic && !exact) || !item.addressKnown || RuntimeAlive(binding->second))
                 return {{}, key, L"待确认：图标已重新创建", true};
         }
         return {rule->second, key, rule->second.empty() ? L"已单独取消分组" : L"单图标规则匹配"};
@@ -131,8 +130,9 @@ void Grouping::ResolveGroups(std::vector<TrayItem>& list) {
         if (count.second > 1 && config.assignments.count(count.first))
             bindings.pendingRules.insert(count.first);
     for (auto& item : list) {
-        auto match = FindGroup(item, &counts);
-        item.key   = match.key.empty() ? UniqueKey(item, config.iconMatch, counts) : match.key;
+        auto keys  = CandidateKeys(item, config.iconMatch);
+        auto match = FindGroup(*this, item, keys);
+        item.key   = match.key.empty() ? UniqueKey(keys, counts) : match.key;
         if (item.owner && !item.runtime.Valid() && !match.group.empty()) {
             match.pending = true;
             match.status  = L"待确认：无法核对程序身份";
@@ -168,8 +168,9 @@ EditResult Grouping::Assign(Scope scope, const std::wstring& group, const std::v
             return EditResult::MissingPath;
         if (scope != Scope::Icon)
             continue;
-        auto key = UniqueKey(icon, mode, before);
-        if (icon.owner && (key != UniqueKey(icon, mode, now) || std::none_of(live.begin(), live.end(), [&](const TrayItem& current) {
+        auto candidates = CandidateKeys(icon, mode);
+        auto key        = UniqueKey(candidates, before);
+        if (icon.owner && (key != UniqueKey(candidates, now) || std::none_of(live.begin(), live.end(), [&](const TrayItem& current) {
                                return SameRuntime(icon, current) && IconKey(current, mode) == IconKey(icon, mode);
                            })))
             return EditResult::Changed;

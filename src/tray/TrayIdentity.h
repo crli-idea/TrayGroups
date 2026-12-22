@@ -24,17 +24,12 @@ struct MatchState {
 };
 enum class Scope { Icon, Path, Program };
 enum class EditResult { Applied, Changed, Ambiguous, MissingPath };
-struct MatchResult {
-    std::wstring group, key, status;
-    bool         pending = false;
-};
 // 配置和运行时绑定拥有相同的生命周期。预览在独立副本上匹配。
 struct Grouping {
     TrayConfig::Settings config;
     MatchState           bindings;
     void                 ResolveGroups(std::vector<TrayItem>& icons);
     void                 Preview(std::vector<TrayItem>& icons) const { Grouping(*this).ResolveGroups(icons); }
-    MatchResult          FindGroup(const TrayItem& item, const std::map<std::wstring, unsigned>* counts = nullptr) const;
 
     EditResult Assign(Scope scope, const std::wstring& group, const std::vector<int>& selected, const std::vector<TrayItem>& shown,
                       const std::vector<TrayItem>& live);

@@ -118,8 +118,8 @@ static std::vector<TrayItem> ReadTrayLocations(bool includeImages = false, const
 static std::vector<TrayItem> ScanIcons(bool images, HWND exclude = nullptr) {
     return TrayPanel::UniqueIcons(ReadTrayLocations(images), exclude);
 }
-static std::vector<TrayItem> ReadTray(bool includeImages = true) {
-    auto result = ScanIcons(includeImages);
+static std::vector<TrayItem> ReadTray(bool includeImages = true, HWND exclude = nullptr) {
+    auto result = ScanIcons(includeImages, exclude);
     app.rules.ResolveGroups(result);
     return result;
 }

@@ -78,7 +78,7 @@ static SYSTEMTIME FromTicks(ULONGLONG n) {
     FileTimeToSystemTime(&f, &t);
     return t;
 }
-static ULONGLONG Now() {
+ULONGLONG Now() {
     SYSTEMTIME t;
     GetLocalTime(&t);
     return Ticks(t);
@@ -187,7 +187,20 @@ static void Load(const std::wstring& text) {
     }
     settings = std::move(next);
 }
+// 锁屏期间重启收不到之前的锁屏通知，输入桌面也可能仍名为 Default。
+static bool SessionLocked() {
+    LPWSTR data  = nullptr;
+    DWORD  bytes = 0;
+    if (!WTSQuerySessionInformationW(WTS_CURRENT_SERVER_HANDLE, WTS_CURRENT_SESSION, WTSSessionInfoEx, &data, &bytes))
+        return false;
+    auto* info   = reinterpret_cast<const WTSINFOEXW*>(data);
+    bool  result = bytes >= sizeof(*info) && info->Level == 1 && info->Data.WTSInfoExLevel1.SessionFlags == WTS_SESSIONSTATE_LOCK;
+    WTSFreeMemory(data);
+    return result;
+}
 static bool DesktopAvailable() {
+    if (SessionLocked())
+        return false;
     HDESK d = OpenInputDesktop(0, FALSE, DESKTOP_READOBJECTS);
     if (!d)
         return false;
@@ -414,7 +427,7 @@ static DWORD WINAPI Worker(void* p) {
     }
     return 0;
 }
-static void QueueCapture() {
+void QueueCapture() {
     // busy.exchange 防止手动和定时任务重叠；Preferences 副本由 Worker 负责释放。
     if (stopRequested || locked || busy.exchange(true)) {
         Log(L"SKIP stopping=" + Number(stopRequested) + L" locked=" + Number(locked) + L" busy=" + Number(busy.load()));
@@ -436,7 +449,7 @@ static void QueueCapture() {
 #ifdef NATIVE_TEST_BUILD
 static void (*testOpenFolder)(const std::wstring&) = nullptr;
 #endif
-static void OpenFolder() {
+void OpenFolder() {
     // 首次截图前默认目录可能尚未创建，先确保目标存在，避免 Explorer 打开其他位置。
     if (!MakeDirectories(settings.directory)) {
         Log(L"ERROR cannot open capture directory win32=" + Number(GetLastError()));
@@ -458,13 +471,14 @@ void        Initialize(HWND owner, const std::wstring& directory, std::wstring t
     initialized   = true;
     mainWindow    = owner;
     stopRequested = false;
+    locked        = WTSRegisterSessionNotification(owner, NOTIFY_FOR_THIS_SESSION) && SessionLocked();
     root          = directory;
     AppPaths::EnsureData(root);
     if (!PortableIni::Migrate(root, ConvertLegacy, text))
         Log(L"CONFIG migration incomplete; check legacy files and groups.ini");
     Load(text);
     Reschedule();
-    Log(L"START integrated capture; fileFormat=" + settings.format + L" output=" + settings.directory);
+    Log(L"START integrated capture; locked=" + Number(locked) + L" fileFormat=" + settings.format + L" output=" + settings.directory);
 }
 bool IsBusy() {
     return busy.load();
@@ -498,17 +512,13 @@ void ApplyPreferences(const Preferences& value) {
 static UINT DelayUntil(ULONGLONG now, ULONGLONG target) {
     return target > now ? (UINT)((target - now + 9999) / 10000) : USER_TIMER_MINIMUM;
 }
-static void ArmTimer(ULONGLONG now) {
+void Reschedule(ULONGLONG now) {
+    nextTime = Next(now);
     if (!mainWindow)
         return;
     KillTimer(mainWindow, IntegratedTimer);
     if (!stopRequested && !locked && !paused && !SetTimer(mainWindow, IntegratedTimer, DelayUntil(now, nextTime), nullptr))
         Log(L"ERROR SetTimer win32=" + Number(GetLastError()));
-}
-void Reschedule() {
-    auto now = Now();
-    nextTime = Next(now);
-    ArmTimer(now);
 }
 void ReloadPreferences(const std::wstring& text) {
     if (initialized) {
@@ -516,18 +526,14 @@ void ReloadPreferences(const std::wstring& text) {
         Reschedule();
     }
 }
-static void CheckDeadline(ULONGLONG now) {
+void OnTimer(ULONGLONG now) {
     // 已排队的旧 WM_TIMER 可能晚于暂停、改配置或锁屏消息抵达。
     if (stopRequested || paused || locked)
         return;
     bool due = now >= nextTime && now - nextTime <= 100000000ULL;
-    nextTime = Next(now);
-    ArmTimer(now);
+    Reschedule(now);
     if (due)
         QueueCapture();
-}
-void OnTimer() {
-    CheckDeadline(Now());
 }
 void OnSessionChange(WPARAM event) {
     if (event == WTS_SESSION_LOCK || event == WTS_SESSION_UNLOCK) {
@@ -573,21 +579,12 @@ void AddMenu(HMENU parent) {
     AppendMenuW(submenu, MF_STRING, FolderCommand, L"打开截图目录");
     AppendMenuW(parent, MF_POPUP, (UINT_PTR)submenu, L"定时截图");
 }
-bool HandleMenu(UINT command) {
-    if (command >= CaptureNowCommand && command <= FolderCommand)
-        Log(L"COMMAND id=" + Number(command));
-    if (command == CaptureNowCommand)
-        QueueCapture();
-    else if (command == PauseCommand) {
-        paused = !paused;
-        Reschedule();
-    } else if (command == FolderCommand)
-        OpenFolder();
-    else
-        return false;
-    return true;
+void TogglePause() {
+    paused = !paused;
+    Reschedule();
 }
 void Shutdown() {
+    WTSUnRegisterSessionNotification(mainWindow);
     KillTimer(mainWindow, IntegratedTimer);
     initialized = false;
 }

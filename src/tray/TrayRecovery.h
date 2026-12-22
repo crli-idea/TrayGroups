@@ -216,11 +216,6 @@ static bool RetryRestore() {
     }
     return false;
 }
-static void PrepareRuntimeFiles() {
-    auto directory    = AppPaths::Prepare(app.root);
-    app.recovery.path = directory + L"\\restore-icons.ini";
-    DebugLog::Initialize(directory);
-}
 static void MigrateLegacyRecovery() {
     // 分别合并两种旧记录，只有新记录完整落盘后才删除对应的旧文件。
     for (auto name : {L"\\restore-icons.ini", L"\\restore-icons.tsv"}) {

@@ -42,10 +42,8 @@ static void RootMenu() {
     UINT command = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_RIGHTBUTTON, point.x, point.y, 0, app.window, nullptr);
     DestroyMenu(menu);
     PostMessageW(app.window, WM_NULL, 0, 0);
-    if (command) {
-        DebugLog::Write(L"MENU command=" + Number(command));
+    if (command)
         PostMessageW(app.window, WM_COMMAND, command, 0);
-    }
 }
 #ifdef NATIVE_TEST_BUILD
 static void (*testOpenTrayText)(const std::wstring&) = nullptr;
@@ -61,6 +59,7 @@ static void OpenTrayText(HWND owner, const std::wstring& path) {
         LogError(L"无法打开文件：" + path);
 }
 static bool HandleTrayCommand(HWND owner, UINT command) {
+    DebugLog::Write(L"MENU command=" + Number(command));
     switch (command) {
     case SettingsCommand:
         ShowSettings();
@@ -74,6 +73,15 @@ static bool HandleTrayCommand(HWND owner, UINT command) {
         return true;
     case CaptureTimer::SettingsCommand:
         ShowSettings(2);
+        return true;
+    case CaptureTimer::CaptureNowCommand:
+        CaptureTimer::QueueCapture();
+        return true;
+    case CaptureTimer::PauseCommand:
+        CaptureTimer::TogglePause();
+        return true;
+    case CaptureTimer::FolderCommand:
+        CaptureTimer::OpenFolder();
         return true;
     case ReapplyWallpaperCommand: {
         std::wstring error;
@@ -118,6 +126,6 @@ static bool HandleTrayCommand(HWND owner, UINT command) {
         return true;
     }
     default:
-        return CaptureTimer::HandleMenu(command);
+        return false;
     }
 }

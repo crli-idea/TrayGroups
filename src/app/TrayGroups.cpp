@@ -197,7 +197,7 @@ static void ClosePopup() {
         DestroyWindow(app.panel.window);
 }
 static void ShowSettings(int page = 0);
-static void ShowResources();
+static bool HandleTrayCommand(HWND owner, UINT command);
 #include "../ui/NativeTrayPanel.h"
 static void CheckForUpdates() {
     HWND owner = app.sheet.window ? app.sheet.window : app.window;
@@ -244,7 +244,6 @@ static void RestoreAllOwnedIcons() {
     ContinueRestoring();
     if (app.sheet.window) {
         app.sheet.draft.config.foldIcons = false;
-        SendMessageW(app.sheet.fold, BM_SETCHECK, BST_UNCHECKED, 0);
         FillSettings();
     }
 }
@@ -305,7 +304,6 @@ static void ShutdownApp(HWND h) {
     if (app.resources.window)
         DestroyWindow(app.resources.window);
     CaptureTimer::Shutdown();
-    WTSUnRegisterSessionNotification(h);
     RestoreHidden();
     DeleteNotifications();
     app.icons.clear();
@@ -412,8 +410,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, LPWSTR cmd, int) {
             TrayCli::Output("Cannot read restore-icons.ini\r\n", STD_ERROR_HANDLE);
             return 2;
         }
-        auto snapshot = ScanIcons(false, TrayOwner((ULONG_PTR)existing));
-        app.rules.ResolveGroups(snapshot);
+        auto snapshot = ReadTray(false, TrayOwner((ULONG_PTR)existing));
         TrayPanel::ResolveHints(snapshot, app.rules.config, {}, ExplorerProbe());
         return TrayCli::Output(TrayCli::Report(snapshot, app.rules.config, args == L"--panel"));
     }
@@ -427,7 +424,9 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, LPWSTR cmd, int) {
     InstanceLock instanceLock(restore ? 10000 : 3000);
     if (!instanceLock.acquired)
         return restore ? 1 : 0;
-    PrepareRuntimeFiles();
+    auto directory    = AppPaths::Prepare(app.root);
+    app.recovery.path = directory + L"\\restore-icons.ini";
+    DebugLog::Initialize(directory);
     auto configText = LoadSettings();
     if (restore) {
         app.rules.config.foldIcons = false;
@@ -453,7 +452,6 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, LPWSTR cmd, int) {
         return 1;
     ShowWindow(app.window, SW_HIDE);
     CaptureTimer::Initialize(app.window, app.root, std::move(configText));
-    WTSRegisterSessionNotification(app.window, NOTIFY_FOR_THIS_SESSION);
     if (!app.recovery.records.empty()) {
         app.rules.config.foldIcons = false;
         EnsureRecoveryGuard();

@@ -297,6 +297,12 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, LPWSTR, int) {
     WriteText(app.root + L"\\wallpaper-selection.ini", L"[Settings]\nPosition=3\n[Monitors]\ntest=chosen.jpg\n");
     CaptureTimer::Initialize(app.window, app.root, ReadText(app.ini));
     CaptureTimer::testCapture = FakeCapture;
+    if (CaptureTimer::SessionLocked()) {
+        HandleTrayCommand(app.window, CaptureTimer::CaptureNowCommand);
+        check(CaptureTimer::locked && !CaptureTimer::IsBusy() && !CaptureTimer::DesktopAvailable() && !captures,
+              L"starting in a locked session blocks manual capture before the first session notification");
+    }
+    CaptureTimer::OnSessionChange(WTS_SESSION_UNLOCK);
     KillTimer(app.window, CaptureTimer::IntegratedTimer);
     auto merged = ReadText(app.ini);
     check(CaptureTimer::GetPreferences().intervalMinutes == 30 && CaptureTimer::GetPreferences().directory == L"C:\\测试" &&
@@ -326,17 +332,17 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, LPWSTR, int) {
     auto due = CaptureTimer::nextTime;
     check(CaptureTimer::DelayUntil(due - 6000000000ULL, due) == 600000 && CaptureTimer::DelayUntil(due - 10001, due) == 2,
           L"scheduler uses an aligned delay and rounds fractional milliseconds up");
-    CaptureTimer::CheckDeadline(due - 1);
-    CaptureTimer::CheckDeadline(due);
+    CaptureTimer::OnTimer(due - 1);
+    CaptureTimer::OnTimer(due);
     check(WaitForCompletion() && captures == 1, L"early timer waits and the boundary fires once");
-    CaptureTimer::CheckDeadline(due);
-    CaptureTimer::CheckDeadline(CaptureTimer::nextTime + 120000000ULL);
+    CaptureTimer::OnTimer(due);
+    CaptureTimer::OnTimer(CaptureTimer::nextTime + 120000000ULL);
     CaptureTimer::OnSessionChange(WTS_SESSION_LOCK);
-    CaptureTimer::CheckDeadline(CaptureTimer::nextTime);
+    CaptureTimer::OnTimer(CaptureTimer::nextTime);
     CaptureTimer::OnSessionChange(WTS_SESSION_UNLOCK);
-    CaptureTimer::HandleMenu(CaptureTimer::PauseCommand);
-    CaptureTimer::CheckDeadline(CaptureTimer::nextTime);
-    CaptureTimer::HandleMenu(CaptureTimer::PauseCommand);
+    HandleTrayCommand(app.window, CaptureTimer::PauseCommand);
+    CaptureTimer::OnTimer(CaptureTimer::nextTime);
+    HandleTrayCommand(app.window, CaptureTimer::PauseCommand);
     check(WaitForCompletion() && captures == 1 && CaptureTimer::nextTime > CaptureTimer::Now(),
           L"duplicate, late, locked and paused timers do not take a second screenshot");
     app.registered = true;
@@ -354,13 +360,13 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, LPWSTR, int) {
         check(found && click.wParam == (right ? 2u : 1u),
               right ? L"right click survives loss of tray registration cache" : L"left click survives loss of tray registration cache");
     }
-    CaptureTimer::HandleMenu(CaptureTimer::CaptureNowCommand);
+    HandleTrayCommand(app.window, CaptureTimer::CaptureNowCommand);
     check(WaitForCompletion() && CaptureTimer::StatusText().find(L"已保存") != std::wstring::npos,
           L"successful worker updates visible status through host message loop");
     check(workerPriority == THREAD_PRIORITY_BELOW_NORMAL && GetThreadPriority(GetCurrentThread()) == THREAD_PRIORITY_NORMAL,
           L"capture yields CPU priority while tray UI keeps normal priority");
     outcome = false;
-    CaptureTimer::HandleMenu(CaptureTimer::CaptureNowCommand);
+    HandleTrayCommand(app.window, CaptureTimer::CaptureNowCommand);
     check(WaitForCompletion() && CaptureTimer::StatusText().find(L"失败") != std::wstring::npos,
           L"failed worker clears busy state and shows failure");
     wc.lpfnWndProc   = PopupProc;
