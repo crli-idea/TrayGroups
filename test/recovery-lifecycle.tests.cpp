@@ -72,7 +72,7 @@ static void RecreatedIconTest(HINSTANCE instance) {
         RestoreHidden();
         Check(!PresentHidden(8103) && PresentHidden(8102) && app.recovery.records.empty(),
               L"restore uses the new registration and leaves the originally hidden icon alone");
-        app.rules.Match().ForgetRule(key);
+        app.rules.ForgetRule(key);
         DeleteNotifications();
         FreeItems(app.icons);
     }

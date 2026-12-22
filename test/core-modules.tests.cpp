@@ -18,6 +18,38 @@ int main() {
     folder+=L"\\core-modules";
     if(!CreateDirectoryW(folder.c_str(),nullptr)&&GetLastError()!=ERROR_ALREADY_EXISTS)return 2;
     std::wstring path=folder+L"\\settings.ini";
+    // 同一套临时文件用于配置、截图和更新。模拟写了一半才失败的编码器。
+    std::wstring partial;
+    Check(WriteText(path, L"original"), "create the original file for the failed-write fixture");
+    {
+        PendingFile pending;
+        bool wrote = false;
+        bool complete = pending.Create(path, [&](HANDLE file) {
+            wrote = WriteAll(file, "partial", 7);
+            return false;
+        });
+        partial = pending.Path();
+        Check(wrote && !complete && !pending.Commit(path) && ReadText(path) == L"original",
+              "an interrupted write cannot replace the original even if the caller tries to commit");
+    }
+    Check(!partial.empty() && GetFileAttributesW(partial.c_str()) == INVALID_FILE_ATTRIBUTES && ReadText(path) == L"original",
+          "abandoning a partial write removes only the temporary file");
+
+    TrayConfig::Settings parsed;
+    parsed.Parse(L"\ufeff[SETTINGS]\r\nIconMatch=path-id\r\nIconMatch=unknown\r\nDebugLogging=0\r\n"
+                 L"[GroupOrder]\n8=影音\n3=工具\n8=其他\n1=影音\n[Panel]\nWidth=480\n[panel]\nwidth=510\n"
+                 L"[Icons]\nX=工具\nx=\n[Window]\nLeft=-1920\nTop=-80\n");
+    Check(parsed.iconMatch == L"path-id" && !parsed.debugLogging && parsed.panel.width == 510,
+          "repeated scalar fields take the last valid value across case-insensitive sections");
+    Check(parsed.panel.groupOrder == std::vector<std::wstring>{L"影音", L"工具", L"其他"} &&
+              parsed.assignments.count(L"x") && parsed.assignments.at(L"x").empty(),
+          "group order follows file order even with repeated keys, and an empty rule stays explicit");
+    Check(parsed.haveSettingsPosition && parsed.settingsX == -1920 && parsed.settingsY == -80,
+          "saved positions support negative coordinates on both axes");
+    parsed.Parse(L"[GroupOrder]\n1=\n[Window]\nTop=10\n");
+    Check(!parsed.haveSettingsPosition && parsed.panel.groupOrder.empty() && parsed.assignments.empty() &&
+              parsed.panel.width == 420 && parsed.debugLogging && parsed.iconMatch == L"path-guid",
+          "reload resets unspecified values and requires both window coordinates");
 
     TrayItem icon;
     icon.path=L"C:\\Tools=Local\\Same.exe";
@@ -81,10 +113,9 @@ int main() {
               byClass == L"path-class|c:\\tools%3dlocal\\same.exe|firstclass" &&
               byNumber == key && TrayIdentity::AssignmentKey(icon, L"path-guid", {icon, icon}).empty(),
           "automatic keys add class and then ID only when needed and reject true duplicates");
-    TrayConfig::Settings automatic;
+    TrayIdentity::Grouping automaticMatcher;
+    auto &automatic = automaticMatcher.config;
     automatic.assignments[shortest] = L"工具";
-    TrayIdentity::MatchState automaticState;
-    TrayIdentity::Matcher automaticMatcher(automatic, automaticState);
     std::vector<TrayItem> fresh = {sibling};
     automaticMatcher.ResolveGroups(fresh);
     Check(fresh[0].group == L"工具" && fresh[0].key == shortest &&
@@ -104,9 +135,8 @@ int main() {
               ReadText(automaticPath) == beforeConflict,
           "a concurrently changed group cannot be overwritten by refinement");
 
-    TrayIdentity::MatchState state;
-    TrayIdentity::Matcher matcher(loaded,state);
     loaded.pathAssignments[Lower(icon.path)]=L"整路径";
+    TrayIdentity::Grouping matcher{loaded};
     std::vector<TrayItem> list={icon,icon};
     matcher.ResolveGroups(list);
     bool collision=list[0].pending&&list[1].pending&&list[0].group.empty();
@@ -115,11 +145,10 @@ int main() {
     Check(collision&&list[0].pending&&list[0].group.empty(),
           "ambiguous selectors remain pending instead of falling back to broad rules");
 
-    TrayIdentity::MatchState separateState;
-    TrayIdentity::Matcher separate(loaded,separateState);
+    TrayIdentity::Grouping separate{loaded};
     list={icon};
     separate.ResolveGroups(list);
-    Check(!list[0].pending&&list[0].group==L"工具"&&state.pendingRules.count(key),
+    Check(!list[0].pending&&list[0].group==L"工具"&&matcher.bindings.pendingRules.count(key),
           "separate matchers cannot overwrite each other's runtime confirmations");
     another=icon;
     another.runtime.started++;
@@ -128,7 +157,7 @@ int main() {
     Check(list[0].pending&&list[0].group.empty()&&!TrayIdentity::SameRuntime(icon,another),
           "a restarted process cannot inherit an earlier runtime confirmation");
     separate.ForgetRule(key);
-    loaded.assignments[key]=L"重新确认";
+    separate.config.assignments[key]=L"重新确认";
     separate.ResolveGroups(list);
     Check(!list[0].pending&&list[0].group==L"重新确认",
           "explicit reselection confirms a recreated icon through the module API");
@@ -137,8 +166,7 @@ int main() {
     guidIcon.guid={0x12345678,0x1234,0x5678,{1,2,3,4,5,6,7,8}};
     loaded.iconMatch=L"path-guid";loaded.assignments.clear();
     loaded.assignments[TrayIdentity::IconKey(guidIcon,loaded.iconMatch)]=L"GUID";
-    TrayIdentity::MatchState guidState;
-    TrayIdentity::Matcher guidMatcher(loaded,guidState);
+    TrayIdentity::Grouping guidMatcher{loaded};
     list={guidIcon};guidMatcher.ResolveGroups(list);
     guidIcon.owner=(HWND)202;guidIcon.runtime.owner=guidIcon.owner;guidIcon.runtime.started++;
     list={guidIcon};guidMatcher.ResolveGroups(list);

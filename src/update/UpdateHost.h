@@ -24,12 +24,8 @@ inline bool Start(const std::wstring &root) {
     DWORD size = resource ? SizeofResource(nullptr, resource) : 0;
     if (!bytes || !size || !AppPaths::EnsureData(root)) return false;
     auto path = AppPaths::Data(root) + L"\\TrayGroups.Update.exe";
-    auto tmp = path + L"." + TraySupport::Number(GetTickCount64()) + L".tmp";
-    NativeHandles::Handle out(CreateFileW(tmp.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, nullptr));
-    if (!out) return false;
-    bool ok = TraySupport::WriteAll(out, bytes, size);
-    out.Reset();
-    if (!ok || !TraySupport::ReplaceFileAtomically(tmp, path)) { DeleteFileW(tmp.c_str()); return false; }
+    TraySupport::PendingFile updater;
+    if (!updater.Write(path, bytes, size) || !updater.Commit(path)) return false;
     child = TraySupport::LaunchProcess(path, TraySupport::Number(GetCurrentProcessId()), root); childId = child ? GetProcessId(child) : 0;
     return childId != 0;
 #endif

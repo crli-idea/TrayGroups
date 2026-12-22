@@ -30,18 +30,26 @@ static std::wstring PanelCaption(const TrayItem &item, int cellWidth, bool uniqu
     if (lo && IS_HIGH_SURROGATE(label[lo - 1])) --lo;
     return Trim(label.substr(0, lo)) + L"…";
 }
-static void ResolveDisplayImage(TrayItem &item) {
-    if (item.fallbackImage && !item.path.empty()) {
+// 图像列表复制像素后，扫描快照无需继续持有 HICON。系统默认图标仅借用。
+static int AddDisplayIcon(UiStyle::IconPainter &painter, HIMAGELIST list, TrayItem &item) {
+    auto image = std::move(item.image);
+    if (!image && !item.path.empty()) {
         HICON extracted = nullptr;
-        if (ExtractIconExW(item.path.c_str(), 0, nullptr, &extracted, 1) && extracted) {
-            item.image = extracted; item.fallbackImage = false;
-        }
+        if (ExtractIconExW(item.path.c_str(), 0, nullptr, &extracted, 1)) image = extracted;
     }
+    return painter.Add(list, image ? (HICON)image : LoadIconW(nullptr, IDI_APPLICATION), GetSysColor(COLOR_WINDOW));
 }
 static POINT PanelAnchor() { POINT point = {}; GetCursorPos(&point); return point; }
 static RECT PanelWorkArea(POINT point) {
     MONITORINFO monitor{sizeof(monitor)}; GetMonitorInfoW(MonitorFromPoint(point, MONITOR_DEFAULTTONEAREST), &monitor);
     return monitor.rcWork;
+}
+static void SetIconTip(LPARAM data, const std::vector<TrayItem> &icons, bool includeProcess) {
+    auto &tip = *(NMLVGETINFOTIPW *)data;
+    if ((size_t)tip.iItem >= icons.size()) return;
+    auto &icon = icons[tip.iItem];
+    auto text = icon.tip.empty() ? icon.process : includeProcess ? icon.process + L"\r\n" + icon.tip : icon.tip;
+    wcsncpy_s(tip.pszText, tip.cchTextMax, text.c_str(), _TRUNCATE);
 }
 static RECT TileRect(int index) {
     RECT rect = {};
@@ -101,13 +109,7 @@ static LRESULT CALLBACK PopupProc(HWND window, UINT message, WPARAM w, LPARAM l)
             wcscpy_s(empty->szMarkup, app.rules.config.foldIcons ? L"暂无已隐藏的分组图标。右键 T 打开设置。" : L"折叠已暂停，图标由 Windows 显示。");
             return TRUE;
         }
-        if (header->code == LVN_GETINFOTIPW) {
-            auto *tip = (NMLVGETINFOTIPW *)l;
-            if (tip->iItem >= 0 && tip->iItem < (int)app.panel.icons.size())
-                wcsncpy_s(tip->pszText, tip->cchTextMax,
-                          (app.panel.icons[tip->iItem].tip.empty() ? app.panel.icons[tip->iItem].process : app.panel.icons[tip->iItem].tip).c_str(), _TRUNCATE);
-            return 0;
-        }
+        if (header->code == LVN_GETINFOTIPW) { SetIconTip(l, app.panel.icons, false); return 0; }
         if (header->code == NM_CLICK || header->code == NM_DBLCLK || header->code == NM_RCLICK) {
             auto *click = (NMITEMACTIVATE *)l;
             CancelPendingClick(window);
@@ -136,26 +138,17 @@ static LRESULT CALLBACK PopupProc(HWND window, UINT message, WPARAM w, LPARAM l)
     if (message == WM_ACTIVATE && LOWORD(w) == WA_INACTIVE) { PostMessageW(window, WM_CLOSE, 0, 0); return 0; }
     if (message == WM_DESTROY) {
         KillTimer(window, SingleTimer); KillTimer(window, PopupStatusTimer);
-        if (app.panel.images) {
-            ListView_SetImageList(app.panel.list, nullptr, LVSIL_NORMAL);
-            ImageList_Destroy(app.panel.images);
-            app.panel.images = nullptr;
-        }
+        ListView_SetImageList(app.panel.list, nullptr, LVSIL_NORMAL);
         app.panel.pending = -1;
         return 0;
     }
-    if (message == WM_NCDESTROY && window == app.panel.window) {
-        if (app.panel.font) DeleteObject(app.panel.font);
-        app.panel = {};
-    }
+    if (message == WM_NCDESTROY && window == app.panel.window) app.panel = {};
     return DefWindowProcW(window, message, w, l);
 }
 static void OpenTrayPanel(POINT position = PanelAnchor()) {
     ClosePopup();
     const auto &popupOptions = app.rules.config.panel;
-    app.panel.groups.clear();
     auto model = TrayPanel::Build(app.icons, app.rules.config); std::map<HWND, ToolbarReader> readers;
-    for (const auto &group : model.groups) app.panel.groups.push_back(group.name);
     std::map<std::wstring, int> perPath; std::wstring trace;
     for (size_t n = 0; n < app.icons.size(); ++n) {
         auto &item = app.icons[n];
@@ -172,7 +165,7 @@ static void OpenTrayPanel(POINT position = PanelAnchor()) {
     if (!app.panel.window) { LogError(L"无法打开分组面板"); return; }
     // T 面板可能在与主窗口不同的屏幕上弹出，按所在屏幕获取系统字体。
     app.panel.font = UiStyle::MessageFont(GetDpiForWindow(app.panel.window));
-    auto font = app.panel.font ? app.panel.font : app.font;
+    auto font = app.panel.font ? (HFONT)app.panel.font : app.font;
     int width = std::min(PanelPx(popupOptions.width), (int)(work.right - work.left - PanelPx(12)));
     int gap = PanelPx(8), footer = popupOptions.showCapture ? PanelPx(48) : gap;
     int maxHeight = work.bottom - work.top - PanelPx(12);
@@ -197,23 +190,16 @@ static void OpenTrayPanel(POINT position = PanelAnchor()) {
     ListView_SetIconSpacing(app.panel.list, cellWidth, rowHeight);
     ListView_EnableGroupView(app.panel.list, TRUE);
     app.panel.icons.reserve(model.count);
-    for (size_t n = 0; n < app.panel.groups.size(); ++n) {
+    for (size_t n = 0; n < model.groups.size(); ++n) {
         LVGROUP group{sizeof(group)};
         group.mask = LVGF_HEADER | LVGF_GROUPID; group.iGroupId = (int)n;
-        auto title = app.panel.groups[n] + L" (" + Number(model.groups[n].indices.size()) + L")";
+        auto title = model.groups[n].name + L" (" + Number(model.groups[n].indices.size()) + L")";
         group.pszHeader = title.data();
         ListView_InsertGroup(app.panel.list, -1, &group);
         for (size_t source : model.groups[n].indices) {
             auto &icon = app.icons[source]; auto label = popupOptions.showNames ? PanelCaption(icon, cellWidth, perPath[icon.path] == 1) : L"";
-            if (!icon.image) {
-                auto &reader = readers.try_emplace(icon.toolbar, icon.toolbar).first->second;
-                icon.fallbackImage = !reader.LoadImage(icon);
-            }
-            ResolveDisplayImage(icon);
-            if (!icon.image) icon.image = CopyIcon(LoadIconW(nullptr, IDI_APPLICATION));
-            int index = painter.Add(app.panel.images, icon.image, GetSysColor(COLOR_WINDOW));
-            // 图像列表已复制像素，立即释放扫描得到的 HICON。
-            icon.image.Reset();
+            if (!icon.image) readers.try_emplace(icon.toolbar, icon.toolbar).first->second.LoadImage(icon);
+            int index = AddDisplayIcon(painter, app.panel.images, icon);
             if (UiStyle::Insert(app.panel.list, (int)app.panel.icons.size(), std::move(label), index >= 0 ? index : I_IMAGENONE, group.iGroupId) >= 0) {
                 app.panel.icons.push_back(icon);
                 if (model.rows[source].status == TrayPanel::Status::Candidate) TrayPanel::ApplyHint(app.panel.icons.back(), app.rules.config);
@@ -226,7 +212,7 @@ static void OpenTrayPanel(POINT position = PanelAnchor()) {
         RECT tile = {};
         if (ListView_GetItemRect(app.panel.list, n, &tile, LVIR_BOUNDS)) content = std::max(content, (int)tile.bottom);
     }
-    for (int n = 0; n < (int)app.panel.groups.size(); ++n) {
+    for (int n = 0; n < (int)model.groups.size(); ++n) {
         RECT header = {};
         if (ListView_GetGroupRect(app.panel.list, n, LVGGR_GROUP, &header)) content = std::max(content, (int)header.bottom);
     }
@@ -257,6 +243,6 @@ static void OpenTrayPanel(POINT position = PanelAnchor()) {
     ShowWindow(app.panel.window, SW_SHOWNORMAL);
     SetForegroundWindow(app.panel.window);
     SetFocus(app.panel.list);
-    DebugLog::Write(L"POPUP native list groups=" + Number(app.panel.groups.size()) + L" icons=" + Number(app.panel.icons.size()) + trace);
+    DebugLog::Write(L"POPUP native list groups=" + Number(model.groups.size()) + L" icons=" + Number(app.panel.icons.size()) + trace);
 }
 static void ShowGroups() { ClosePopup(); Refresh(); OpenTrayPanel(); }

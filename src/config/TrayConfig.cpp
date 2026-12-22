@@ -12,41 +12,51 @@ std::set<std::wstring> Settings::GroupNames() const {
             if (!rule.second.empty()) groups.insert(rule.second);
     return groups;
 }
-bool ValidMatch(const std::wstring &value) {
-    return value == L"path-guid" || value == L"path-class-id" || value == L"path-id" || value == L"path-class-tip";
+static bool ValidMatch(const std::wstring& value) {
+    return std::find(std::begin(MatchModes), std::end(MatchModes), value) != std::end(MatchModes);
 }
-void Settings::Load(const std::wstring &configPath) { Parse(ReadText(configPath)); }
-void Settings::Parse(const std::wstring &text) {
+
+static void ReadPanel(Panel& panel, const PortableIni::SectionRows& fields) {
+    auto number = [&](const wchar_t* key, int fallback, Range range) {
+        auto value = fields.Get(key, Number(fallback));
+        return std::clamp(_wtoi(value.c_str()), range.min, range.max);
+    };
+    panel.width = number(L"width", panel.width, Panel::Width);
+    panel.iconSize = number(L"iconsize", panel.iconSize, Panel::IconSize);
+    panel.columns = number(L"columns", panel.columns, Panel::Columns);
+    panel.showNames = fields.Get(L"shownames", L"1") != L"0";
+    panel.showCapture = fields.Get(L"showcapture", L"1") != L"0";
+}
+
+// 顺序以行在文件中的位置为准，编号可以重复。同名分组只保留第一次。
+static void ReadOrder(Panel& panel, const PortableIni::SectionRows& order) {
+    if (order.rows.empty()) return;
+    panel.groupOrder.clear();
+    std::set<std::wstring> seen;
+    for (const auto& [index, name] : order.rows)
+        if (!name.empty() && seen.insert(name).second) panel.groupOrder.push_back(name);
+}
+
+void Settings::Load(const std::wstring& configPath) { Parse(ReadText(configPath)); }
+
+void Settings::Parse(const std::wstring& text) {
     *this = Settings{};
-    bool ordered = false, hasX = false, hasY = false;
-    PortableIni::Fields(text, [&](const auto &section, const auto &low, const auto &val, size_t) {
-        if (section == L"[settings]") {
-            if (low == L"foldoriginalicons") foldIcons = val == L"1";
-            else if (low == L"debuglogging") debugLogging = val == L"1";
-            else if (low == L"iconmatch" && ValidMatch(val)) iconMatch = val;
-        } else if (section == L"[panel]") {
-            int number = _wtoi(val.c_str());
-            if (low == L"width") panel.width = std::clamp(number, 340, 600);
-            else if (low == L"iconsize") panel.iconSize = std::clamp(number, 20, 44);
-            else if (low == L"columns") panel.columns = std::clamp(number, 3, 6);
-            else if (low == L"shownames") panel.showNames = val != L"0";
-            else if (low == L"showcapture") panel.showCapture = val != L"0";
-        } else if (section == L"[grouporder]") {
-            if (!ordered) { panel.groupOrder.clear(); ordered = true; }
-            if (!val.empty() && std::find(panel.groupOrder.begin(), panel.groupOrder.end(), val) == panel.groupOrder.end())
-                panel.groupOrder.push_back(val);
-        } else if (section == L"[programs]") programAssignments[low] = val;
-        else if (section == L"[paths]") pathAssignments[low] = val;
-        else if (section == L"[icons]") assignments[low] = val; // Empty means explicitly ungrouped.
-        else if (section == L"[window]") {
-            if (low == L"left") {
-                settingsX = _wtoi(val.c_str()); hasX = true;
-            } else if (low == L"top") {
-                settingsY = _wtoi(val.c_str()); hasY = true;
-            }
-        }
-    });
-    haveSettingsPosition = hasX && hasY;
+    auto ini = PortableIni::Sections(text);
+    const auto& general = ini[L"[settings]"];
+    foldIcons = general.Get(L"foldoriginalicons", L"1") == L"1";
+    debugLogging = general.Get(L"debuglogging", L"1") == L"1";
+    iconMatch = general.Get(L"iconmatch", iconMatch, ValidMatch);
+
+    ReadPanel(panel, ini[L"[panel]"]);
+    ReadOrder(panel, ini[L"[grouporder]"]);
+    programAssignments = ini[L"[programs]"].AsMap();
+    pathAssignments = ini[L"[paths]"].AsMap();
+    assignments = ini[L"[icons]"].AsMap(); // 空值表示主动取消分组。
+
+    auto window = ini[L"[window]"].AsMap();
+    haveSettingsPosition = window.count(L"left") && window.count(L"top");
+    settingsX = _wtoi(window[L"left"].c_str());
+    settingsY = _wtoi(window[L"top"].c_str());
 }
 static std::wstring WindowSection(int settingsX, int settingsY) {
     return L"[Window]\nLeft=" + Number(settingsX) + L"\nTop=" + Number(settingsY) + L"\n";

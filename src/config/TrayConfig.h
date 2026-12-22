@@ -5,9 +5,11 @@
 #include <vector>
 // 只管理 groups.ini 的可持久化设置；运行时绑定和恢复日志不属于配置。
 namespace TrayConfig {
-bool ValidMatch(const std::wstring &value);
+inline constexpr const wchar_t* MatchModes[] = {L"path-class-id", L"path-id", L"path-class-tip", L"path-guid"};
+struct Range { int min, max; };
 // 系统图标视图尺寸采用 96 DPI 逻辑像素；字体和组标题遵循系统主题。
 struct Panel {
+    static constexpr Range Width{340, 600}, IconSize{20, 44}, Columns{3, 6};
     int width = 420, iconSize = 28, columns = 4; bool showNames = true, showCapture = true;
     std::vector<std::wstring> groupOrder = {L"效率工具", L"影音娱乐", L"连接服务"};
 };

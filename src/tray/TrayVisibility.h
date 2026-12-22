@@ -1,36 +1,8 @@
 #pragma once
 // Explorer 命令核验和单个图标的显隐请求。批量调用者提供操作前的同一份快照。
-// 在一次面板构建内复用同一工具栏的句柄和缓冲，跨次点击不缓存 Explorer 数据。
-class ToolbarReader {
-    HWND toolbar;
-    NativeHandles::Handle process;
-    NativeHandles::RemoteBuffer buffer;
-    static HANDLE Open(HWND toolbar) {
-        DWORD pid = TraySupport::WindowPid(toolbar); return pid ? OpenProcess(PROCESS_VM_OPERATION | PROCESS_VM_READ, FALSE, pid) : nullptr;
-    }
-
-  public:
-    explicit ToolbarReader(HWND bar) : toolbar(bar), process(Open(bar)), buffer(process, sizeof(TBBUTTON)) {}
-    bool Read(const TrayItem &item, TBBUTTON &button, RemoteTrayData &data) const {
-        auto memory = buffer.Get(); DWORD_PTR index = 0, read = 0;
-        return memory && toolbar == item.toolbar && Send(toolbar, TB_COMMANDTOINDEX, item.command, 0, index) && index != (DWORD_PTR)-1 &&
-               Send(toolbar, TB_GETBUTTON, index, (LPARAM)memory, read) && read && ReadMemory(process, (ULONG_PTR)memory, button) &&
-               button.idCommand == item.command && button.dwData && ReadMemory(process, button.dwData, data) && data.Owner() == item.owner &&
-               data.id == item.id && data.callback == item.callback;
-    }
-    bool LoadImage(TrayItem &item) const {
-        TBBUTTON button{}; RemoteTrayData data{};
-        DWORD pid = 0;
-        if (!Read(item, button, data) || !data.icon || !GetWindowThreadProcessId(item.owner, &pid) || pid != item.runtime.pid) return false;
-        item.image = CopyIcon((HICON)data.icon);
-        return item.image != nullptr;
-    }
-};
 static bool CommandMatches(const TrayItem &item) {
     TBBUTTON button{}; RemoteTrayData data{};
-    if (!item.runtime.Valid() || !ToolbarReader(item.toolbar).Read(item, button, data)) return false;
-    DWORD pid = TraySupport::WindowPid(item.owner); auto process = TraySupport::QueryProcess(pid);
-    return process && RuntimeIdentity{pid, ProcessStart(process), item.owner, item.id} == item.runtime;
+    return item.runtime.Valid() && ToolbarReader(item.toolbar).Read(item, button, data) && CurrentOwner(item);
 }
 
 static TrayPanel::Probe ExplorerProbe() {

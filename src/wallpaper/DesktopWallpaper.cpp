@@ -306,9 +306,9 @@ bool Apply(const std::vector<Change> &changes, DESKTOP_WALLPAPER_POSITION positi
 }
 
 bool Reapply(const std::wstring &directory, std::wstring &error) {
-    auto profile = TraySupport::ReadText(PortableIni::Path(directory));
-    auto images = PortableIni::Section(profile, L"[monitors]");
-    auto defaults = PortableIni::Section(profile, L"[byresolution]"); Service service;
+    auto profile = PortableIni::Sections(TraySupport::ReadText(PortableIni::Path(directory)));
+    auto images = profile[L"[monitors]"].AsMap();
+    auto defaults = profile[L"[byresolution]"].AsMap(); Service service;
     Snapshot current; if (!ReadSnapshot(service, current, error)) return false;
     std::vector<Change> changes;
     for (const auto &monitor : current.monitors) {
@@ -319,7 +319,7 @@ bool Reapply(const std::wstring &directory, std::wstring &error) {
         if (!image.empty()) changes.push_back({monitor, std::move(image)});
     }
     if (changes.empty()) return TraySupport::Fail(error, L"当前连接的显示器没有壁纸配置。请在「显示器壁纸」里选择图片并应用。");
-    auto position = current.position; auto savedPosition = PortableIni::Section(profile, L"[wallpaper]")[L"position"];
+    auto position = current.position; auto savedPosition = profile[L"[wallpaper]"].Get(L"position");
     if (savedPosition.size() == 1 && savedPosition[0] >= L'0' && savedPosition[0] <= L'5')
         position = static_cast<DESKTOP_WALLPAPER_POSITION>(savedPosition[0] - L'0');
     if (position == DWPOS_SPAN) position = DWPOS_FILL;

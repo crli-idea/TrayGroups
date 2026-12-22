@@ -1,16 +1,7 @@
 #pragma once
 enum TrayMenuCommand : UINT {
-    SettingsCommand = 1,
-    ResourcesCommand,
-    ReloadCommand = 4,
-    RestoreCommand,
-    ExitCommand,
-    EditConfigCommand,
-    OpenLogCommand,
-    ToggleLogCommand,
-    WallpaperCommand,
-    ReapplyWallpaperCommand,
-    CheckUpdateCommand
+    SettingsCommand = 1, ResourcesCommand, ReloadCommand = 4, RestoreCommand, ExitCommand,
+    EditConfigCommand, OpenLogCommand, ToggleLogCommand, WallpaperCommand, ReapplyWallpaperCommand, CheckUpdateCommand
 };
 static HMENU CreateRootMenu() {
     HMENU menu = CreatePopupMenu(); if (!menu) return nullptr;

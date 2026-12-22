@@ -20,44 +20,59 @@ struct TrayScanContext {
         return item;
     }
 };
+// 全量扫描与单次点击共用相同的读取和校验。一个工具栏复用一页缓冲。
+class ToolbarReader {
+    HWND toolbar;
+    NativeHandles::Handle process;
+    NativeHandles::RemoteBuffer buffer;
+  public:
+    explicit ToolbarReader(HWND bar)
+        : toolbar(bar), process(OpenProcess(PROCESS_VM_OPERATION | PROCESS_VM_READ, FALSE, WindowPid(bar))),
+          buffer(process, 4096) {}
+    bool ReadAt(DWORD_PTR index, TBBUTTON &button, RemoteTrayData &data) const {
+        DWORD_PTR ok = 0; auto memory = (ULONG_PTR)buffer.Get();
+        return memory && Send(toolbar, TB_GETBUTTON, index, memory, ok) && ok && ReadMemory(process, memory, button) &&
+               button.dwData && ReadMemory(process, button.dwData, data);
+    }
+    bool Read(const TrayItem &item, TBBUTTON &button, RemoteTrayData &data) const {
+        DWORD_PTR index = 0;
+        return toolbar == item.toolbar && Send(toolbar, TB_COMMANDTOINDEX, item.command, 0, index) && index != (DWORD_PTR)-1 &&
+               ReadAt(index, button, data) && button.idCommand == item.command && data.Owner() == item.owner &&
+               data.id == item.id && data.callback == item.callback;
+    }
+    bool LoadImage(TrayItem &item) const {
+        TBBUTTON button{}; RemoteTrayData data{};
+        if (!Read(item, button, data) || !data.icon || !item.runtime.pid || WindowPid(item.owner) != item.runtime.pid) return false;
+        item.image = CopyIcon((HICON)data.icon);
+        return item.image != nullptr;
+    }
+    std::wstring Tip(int command) const {
+        DWORD_PTR chars = 0; SIZE_T bytes = 0;
+        if (!buffer.Get() || !Send(toolbar, TB_GETBUTTONTEXTW, command, (LPARAM)buffer.Get(), chars) || !chars || chars >= 1500) return {};
+        std::wstring text(chars, 0);
+        return ReadProcessMemory(process, buffer.Get(), text.data(), chars * sizeof(wchar_t), &bytes) ? text : L"";
+    }
+};
 static void ReadToolbar(HWND toolbar, TrayScanContext &scan) {
-    // 只在目标 Explorer 中临时申请读取缓冲；所有出口都必须释放缓冲并关闭进程句柄。
-    auto &out = scan.items; DWORD pid = TraySupport::WindowPid(toolbar);
-    NativeHandles::Handle process(OpenProcess(PROCESS_VM_OPERATION | PROCESS_VM_READ, FALSE, pid));
-    if (!process) return;
-    NativeHandles::RemoteBuffer buffer(process, 4096);
-    void *memory = buffer.Get();
-    if (!memory) return;
     DWORD_PTR count = 0;
-    if (Send(toolbar, TB_BUTTONCOUNT, 0, 0, count) && count < 512)
-        for (size_t j = 0; j < count; j++) {
-            DWORD_PTR ok = 0; TBBUTTON button = {};
-            RemoteTrayData data = {};
-            if (!Send(toolbar, TB_GETBUTTON, j, (LPARAM)memory, ok) || !ok || !ReadMemory(process, (ULONG_PTR)memory, button) || !button.dwData ||
-                !ReadMemory(process, button.dwData, data) || !IsWindow(data.Owner()))
-                continue;
-            // 仅点击核验时跳过其他程序的路径、窗口类及提示读取。保留所有同地址位置。
-            if (scan.target && (scan.target->owner != data.Owner() || scan.target->id != data.id)) continue;
-            DWORD ownerPid = TraySupport::WindowPid(data.Owner());
-            if (ownerPid == GetCurrentProcessId()
-#ifdef NATIVE_TEST_BUILD
-                && !testingOwnIcons
-#endif
-            )
-                continue;
-            auto item = scan.DescribeButton(toolbar, button, data, ownerPid); DWORD_PTR chars = 0;
-            if (!scan.target && Send(toolbar, TB_GETBUTTONTEXTW, item.command, (LPARAM)memory, chars) && chars > 0 && chars < 1500) {
-                std::vector<wchar_t> text(chars + 1, 0); SIZE_T got = 0;
-                if (ReadProcessMemory(process, memory, text.data(), chars * sizeof(wchar_t), &got)) item.tip = text.data();
-            }
-            if (scan.includeImages && data.icon) item.image = CopyIcon((HICON)data.icon);
-            // Avoid initializing shell icon handlers (COM/thread pools) on each scan.
-            // File icons are extracted only for a group that the user actually opens.
-            if (scan.includeImages && !item.image) {
-                item.image = CopyIcon(LoadIconW(nullptr, IDI_APPLICATION)); item.fallbackImage = true;
-            }
-            out.push_back(std::move(item));
-        }
+    if (!Send(toolbar, TB_BUTTONCOUNT, 0, 0, count) || !count || count >= 512) return;
+    ToolbarReader reader(toolbar);
+    for (DWORD_PTR index = 0; index < count; ++index) {
+        TBBUTTON button{}; RemoteTrayData data{};
+        if (!reader.ReadAt(index, button, data) || !IsWindow(data.Owner())) continue;
+        if (scan.target && (scan.target->owner != data.Owner() || scan.target->id != data.id)) continue;
+        auto pid = WindowPid(data.Owner());
+        if (!testingOwnIcons && pid == GetCurrentProcessId()) continue;
+        auto item = scan.DescribeButton(toolbar, button, data, pid);
+        if (!scan.target) item.tip = reader.Tip(item.command);
+        if (scan.includeImages && data.icon) item.image = CopyIcon((HICON)data.icon);
+        scan.items.push_back(std::move(item));
+    }
+}
+static bool CurrentOwner(const TrayItem &item) {
+    auto pid = WindowPid(item.owner);
+    return pid && pid == item.runtime.pid && item.owner == item.runtime.owner && item.id == item.runtime.id &&
+           ProcessStart(QueryProcess(pid)) == item.runtime.started;
 }
 static BOOL CALLBACK ReadChild(HWND h, LPARAM p) {
     if (ClassOf(h) == L"ToolbarWindow32") ReadToolbar(h, *(TrayScanContext *)p);
@@ -80,6 +95,6 @@ static std::vector<TrayItem> ScanIcons(bool images, HWND exclude = nullptr) {
 }
 static std::vector<TrayItem> ReadTray(bool includeImages = true) {
     auto result = ScanIcons(includeImages);
-    app.rules.Match().ResolveGroups(result);
+    app.rules.ResolveGroups(result);
     return result;
 }

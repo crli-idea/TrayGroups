@@ -1,22 +1,9 @@
 #pragma once
 #include "../tray/TrayPanel.h"
+#include "../common/TraySupport.h"
 // Windows PowerShell 5 的管道可能使用本地代码页。JSON 用转义保留中文和控制字符。
 namespace TrayCli {
-inline std::string Quote(const std::wstring &value) {
-    std::string out = "\"";
-    constexpr char hex[] = "0123456789abcdef";
-    for (wchar_t c : value) {
-        if (c < 32 || c >= 127) {
-            out += "\\u";
-            for (int shift = 12; shift >= 0; shift -= 4) out += hex[(c >> shift) & 15];
-        } else {
-            if (c == '"' || c == '\\') out += '\\';
-            out += (char)c;
-        }
-    }
-    return out + '"';
-}
-
+inline std::string Quote(const std::wstring &value) { return TraySupport::Utf8(TraySupport::Json(value, true)); }
 inline std::string Report(const std::vector<TrayItem> &icons, const TrayConfig::Settings &config, bool panelOnly) {
     auto model = TrayPanel::Build(icons, config);
     std::string result = "{\"total\":" + std::to_string(icons.size()) + ",\"panelCount\":" + std::to_string(model.count) + ",\"icons\":[";
@@ -39,6 +26,6 @@ inline int Output(const std::string &text, DWORD stream = STD_OUTPUT_HANDLE) {
         if (!AttachConsole(ATTACH_PARENT_PROCESS)) return 1;
         output = GetStdHandle(stream);
     }
-    DWORD written = 0; return WriteFile(output, text.data(), (DWORD)text.size(), &written, nullptr) && written == text.size() ? 0 : 1;
+    return TraySupport::WriteAll(output, text.data(), (DWORD)text.size()) ? 0 : 1;
 }
 } // namespace TrayCli

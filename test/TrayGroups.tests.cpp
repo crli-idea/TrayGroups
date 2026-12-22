@@ -135,7 +135,7 @@ static int SelfTest() {
     auto savedAssignments=app.rules.config.assignments;auto savedPrograms=app.rules.config.programAssignments;auto savedPaths=app.rules.config.pathAssignments;
     app.rules.config.assignments.clear();app.rules.config.programAssignments.clear();app.rules.config.pathAssignments.clear();app.rules.bindings.pendingRules.clear();app.rules.bindings.ruleBindings.clear();
     if(app.icons.size()==2){
-        auto key=IconKey(app.icons[0],L"path-class-id");app.rules.config.assignments[key]=L"CollisionTest";app.rules.Match().ResolveGroups(app.icons);FoldAssigned();
+        auto key=IconKey(app.icons[0],L"path-class-id");app.rules.config.assignments[key]=L"CollisionTest";app.rules.ResolveGroups(app.icons);FoldAssigned();
         HWND duplicate=CreateWindowW(c.lpszClassName,L"",0,0,0,0,0,nullptr,nullptr,c.hInstance,nullptr);
         NOTIFYICONDATAW duplicateIcon=a;duplicateIcon.hWnd=duplicate;duplicateIcon.uID=app.icons[0].id;wcscpy_s(duplicateIcon.szTip,L"Isolated duplicate identity");
         bool added=Shell_NotifyIconW(NIM_ADD,&duplicateIcon)!=FALSE;
@@ -170,7 +170,7 @@ static int SelfTest() {
     TrayItem network;network.path=L"c:\\tools\\network.exe";network.process=L"network.exe";network.id=2;
     TrayItem notes=network;notes.path=L"c:\\tools\\notes.exe";notes.id=0;
     app.rules.config.assignments={{IconKey(network,app.rules.config.iconMatch),L"网络"},{IconKey(notes,app.rules.config.iconMatch),L"工具"}};
-    bool folded=app.rules.config.foldIcons;app.rules.config.foldIcons=false;if(!SaveSettings())pass=false;app.rules.config.assignments.clear();LoadSettings();if(app.rules.config.assignments.size()!=2||app.rules.Match().GroupFor(network)!=L"网络"||app.rules.config.foldIcons)pass=false;
+    bool folded=app.rules.config.foldIcons;app.rules.config.foldIcons=false;if(!SaveSettings())pass=false;app.rules.config.assignments.clear();LoadSettings();if(app.rules.config.assignments.size()!=2||app.rules.GroupFor(network)!=L"网络"||app.rules.config.foldIcons)pass=false;
     DeleteFileW(app.ini.c_str());app.rules.config.assignments=original;app.ini=oldConfig;app.rules.config.foldIcons=folded;checks++;
 
     auto systemAfter=ReadTrayLocations();bool systemStates=true;unsigned compared=0;
@@ -199,7 +199,7 @@ static bool IdentityRegression(std::wstring& report) {
     TrayItem b=a;b.ownerClass=L"VolumeWindow";b.tip=L"耳机: 12%";
     TrayItem c=b;c.path=L"D:\\Other\\explorer.exe";
     app.rules.config.assignments[IconKey(a,app.rules.config.iconMatch)]=L"连接";app.rules.config.assignments[IconKey(b,app.rules.config.iconMatch)]=L"音量";
-    check(IconKey(a,app.rules.config.iconMatch)!=IconKey(b,app.rules.config.iconMatch)&&app.rules.Match().GroupFor(a)==L"连接"&&app.rules.Match().GroupFor(b)==L"音量"&&app.rules.Match().GroupFor(c).empty(),L"same executable and same icon ID distinguished by owner class; different full paths stay separate");
+    check(IconKey(a,app.rules.config.iconMatch)!=IconKey(b,app.rules.config.iconMatch)&&app.rules.GroupFor(a)==L"连接"&&app.rules.GroupFor(b)==L"音量"&&app.rules.GroupFor(c).empty(),L"same executable and same icon ID distinguished by owner class; different full paths stay separate");
     wchar_t systemDir[MAX_PATH]={};GetSystemDirectoryW(systemDir,MAX_PATH);
     std::wstring explorerPath=std::wstring(systemDir).substr(0,std::wstring(systemDir).find_last_of(L'\\'))+L"\\explorer.exe";
     TrayItem volume;volume.path=explorerPath;volume.ownerClass=L"ATL@sndvolsso.dll";volume.id=100;
@@ -211,43 +211,43 @@ static bool IdentityRegression(std::wstring& report) {
     systemAudio.tip=L"原程序音量提示";systemBluetooth.tip=L"原程序蓝牙提示";
     check(FriendlyIconName(systemAudio)==systemAudio.tip&&FriendlyIconName(systemBluetooth)==systemBluetooth.tip,L"labels use application tips without name tables");
     systemAudio.group=L"音量";
-    auto changing=b;changing.tip=L"耳机: 87%";changing.owner=(HWND)0x1234;check(app.rules.Match().GroupFor(changing)==L"音量",L"dynamic tooltip and window handle do not affect default identity");
+    auto changing=b;changing.tip=L"耳机: 87%";changing.owner=(HWND)0x1234;check(app.rules.GroupFor(changing)==L"音量",L"dynamic tooltip and window handle do not affect default identity");
     a.ownerClass=L"ATL:0000ABCD";b=a;b.ownerClass=L"ATL:0000DEF0";check(IconKey(a,app.rules.config.iconMatch)==IconKey(b,app.rules.config.iconMatch),L"process-specific ATL addresses normalized");
     a.ownerClass=L"Bluetooth";b=a;app.rules.config.programAssignments[L"explorer.exe"]=L"整程序";app.rules.config.assignments[IconKey(a,app.rules.config.iconMatch)]=L"";
-    check(app.rules.Match().GroupFor(a).empty(),L"explicit ungrouped icon overrides broad executable rule");
-    std::vector<TrayItem> ambiguous={a,b};app.rules.Match().ResolveGroups(ambiguous);
+    check(app.rules.GroupFor(a).empty(),L"explicit ungrouped icon overrides broad executable rule");
+    std::vector<TrayItem> ambiguous={a,b};app.rules.ResolveGroups(ambiguous);
     check(ambiguous[0].group.empty()&&ambiguous[1].group.empty()&&ambiguous[0].pending&&ambiguous[1].pending,L"ambiguous per-icon rule blocks executable fallback and leaves both icons pending");
-    std::vector<TrayItem> remaining={a};app.rules.Match().ResolveGroups(remaining);
+    std::vector<TrayItem> remaining={a};app.rules.ResolveGroups(remaining);
     check(remaining[0].pending&&remaining[0].group.empty(),L"ambiguity stays pending after a duplicate exits");
     app.rules.bindings.pendingRules.clear();app.rules.bindings.ruleBindings.clear();
     app.rules.config.assignments.clear();app.rules.config.programAssignments.clear();app.rules.config.pathAssignments[Lower(c.path)]=L"独立路径";
-    check(app.rules.Match().GroupFor(c)==L"独立路径"&&app.rules.Match().GroupFor(a).empty(),L"full-path grouping does not affect same filename elsewhere");
+    check(app.rules.GroupFor(c)==L"独立路径"&&app.rules.GroupFor(a).empty(),L"full-path grouping does not affect same filename elsewhere");
     app.rules.config.iconMatch=L"path-id";app.rules.config.assignments[IconKey(c,app.rules.config.iconMatch)]=L"按ID";
     app.rules.config.iconMatch=L"path-class-tip";app.rules.config.assignments[IconKey(a,app.rules.config.iconMatch)]=L"按提示";
-    check(app.rules.Match().GroupFor(c)==L"独立路径"&&app.rules.Match().GroupFor(a)==L"按提示",L"only the selected naming mode applies");
+    check(app.rules.GroupFor(c)==L"独立路径"&&app.rules.GroupFor(a)==L"按提示",L"only the selected naming mode applies");
     a.path=L"C:\\test=folder\\explorer.exe";a.tip=L"Name=first|second\nnext";auto escaped=IconKey(a,app.rules.config.iconMatch);app.rules.config.assignments[escaped]=L"转义";
     check(escaped.find(L'=')==std::wstring::npos&&RulePath(escaped)==Lower(a.path),L"INI delimiters and multiline tooltip escaped without changing the saved path");
     WriteText(app.ini,L"[GroupLabelSizes]\n连接=9\n音量=24\n");
     app.rules.config.settingsX=-500;app.rules.config.settingsY=80;app.rules.config.haveSettingsPosition=true;
     app.rules.config.assignments[IconKey(c,app.rules.config.iconMatch)]=L"";
     bool saved=SaveSettings();app.rules.config.assignments.clear();app.rules.config.pathAssignments.clear();LoadSettings();
-    check(saved&&app.rules.config.assignments.count(escaped)&&app.rules.Match().GroupFor(c).empty()&&ReadText(app.ini).find(L"连接=9\n音量=24")!=std::wstring::npos&&app.rules.config.haveSettingsPosition&&app.rules.config.settingsX==-500&&app.rules.config.settingsY==80&&app.rules.config.iconMatch==L"path-class-tip",L"INI round-trip: identities, explicit exclusions, paths, per-group sizes and negative window coordinates");
+    check(saved&&app.rules.config.assignments.count(escaped)&&app.rules.GroupFor(c).empty()&&ReadText(app.ini).find(L"连接=9\n音量=24")!=std::wstring::npos&&app.rules.config.haveSettingsPosition&&app.rules.config.settingsX==-500&&app.rules.config.settingsY==80&&app.rules.config.iconMatch==L"path-class-tip",L"INI round-trip: identities, explicit exclusions, paths, per-group sizes and negative window coordinates");
     WriteText(app.ini,ReadText(app.ini)+L"\n[Unknown]\nValue=keep\n");
     app.rules.config.assignments.clear();app.rules.config.programAssignments.clear();app.rules.config.pathAssignments.clear();app.rules.bindings.pendingRules.clear();app.rules.bindings.ruleBindings.clear();app.rules.config.iconMatch=L"path-class-id";
     TrayItem first;first.path=L"C:\\test\\same.exe";first.process=L"same.exe";first.ownerClass=L"SameClass";first.id=7;first.owner=(HWND)101;first.callback=WM_APP+30;first.runtime={1234,1000,first.owner,7};
     TrayItem second=first;second.owner=(HWND)102;second.runtime.owner=second.owner;
     auto key=IconKey(first,app.rules.config.iconMatch);app.rules.config.assignments[key]=L"\u5355\u4e2a";app.rules.config.programAssignments[L"same.exe"]=L"\u5168\u90e8";app.rules.config.pathAssignments[Lower(first.path)]=L"\u8def\u5f84";
-    std::vector<TrayItem> live={first};app.rules.Match().ResolveGroups(live);
+    std::vector<TrayItem> live={first};app.rules.ResolveGroups(live);
     check(!live[0].pending&&live[0].group==L"\u5355\u4e2a"&&app.rules.bindings.ruleBindings.count(key),L"single selector binds to the current process lifetime and owning window");
-    live={second};app.rules.Match().ResolveGroups(live);
+    live={second};app.rules.ResolveGroups(live);
     check(live[0].pending&&live[0].group.empty(),L"same saved selector cannot transfer to a different owning window during this run");
     auto restarted=first;restarted.runtime.started++;
     check(!SameRuntime(first,restarted),L"PID and window reuse across process restarts is rejected");
     auto otherId=first;otherId.id++;otherId.runtime.id=otherId.id;check(!SameRuntime(first,otherId),L"different tray icon IDs remain distinct at runtime");
     check(!SameRuntime(first,second),L"same path, class and icon ID still represent distinct runtime windows");
-    app.rules.Match().ForgetRule(key);app.rules.config.assignments[key]=L"\u5df2\u786e\u8ba4";live={second};app.rules.Match().ResolveGroups(live);
+    app.rules.ForgetRule(key);app.rules.config.assignments[key]=L"\u5df2\u786e\u8ba4";live={second};app.rules.ResolveGroups(live);
     check(!live[0].pending&&live[0].group==L"\u5df2\u786e\u8ba4",L"explicit reselection confirms a recreated icon");
-    app.rules.config.assignments[IconKey(second,L"path-id")]=L"\u53e6\u4e00\u7ec4";live={second};app.rules.Match().ResolveGroups(live);
+    app.rules.config.assignments[IconKey(second,L"path-id")]=L"\u53e6\u4e00\u7ec4";live={second};app.rules.ResolveGroups(live);
     check(!live[0].pending&&live[0].group==L"\u5df2\u786e\u8ba4",L"inactive naming modes do not compete with the current selector");
     app.rules.bindings.pendingRules.clear();app.rules.bindings.ruleBindings.clear();app.rules.config.assignments.clear();app.rules.config.programAssignments.clear();app.rules.config.pathAssignments.clear();
 
@@ -326,7 +326,7 @@ static bool HiddenPopupRegression(std::wstring& report) {
         // Exercise the actual T handler, not just the popup construction function.
         MainProc(app.window,WM_APP+8,1,1);
         bool onlyHidden=app.panel.icons.size()==1&&app.panel.icons[0].owner==app.window&&app.panel.icons[0].id==701;
-        check(onlyHidden&&app.panel.groups==std::vector<std::wstring>{L"\u9690\u85cf"},L"T immediately shows only hidden grouped icon and no ungrouped entry");
+        check(onlyHidden&&ListView_GetGroupCount(app.panel.list)==1&&app.panel.icons.front().group==L"\u9690\u85cf",L"T immediately shows only hidden grouped icon and no ungrouped entry");
         if(app.panel.window&&onlyHidden){
             RedrawWindow(app.panel.window,nullptr,nullptr,RDW_INVALIDATE|RDW_UPDATENOW|RDW_ALLCHILDREN);
             if(action==0)SaveTestWindow(app.panel.window,app.root+L"\\hidden-popup-visible.bmp");
@@ -429,7 +429,7 @@ static bool HiddenPopupRegression(std::wstring& report) {
     check(overflowBefore || !ExplorerProbe().overflowOpen, L"Explorer closes our temporary overflow");
     RestoreHidden();app.rules.config.foldIcons=false;Refresh();
     ShowGroups();check(app.panel.icons.empty(),L"paused folding does not duplicate visible Windows icons in T");
-    ClosePopup();ShowGroups();check(app.panel.icons.empty()&&std::find(app.panel.groups.begin(),app.panel.groups.end(),L"")==app.panel.groups.end(),L"empty-group requests never expose Windows-owned ungrouped icons");
+    ClosePopup();ShowGroups();check(app.panel.icons.empty()&&ListView_GetGroupCount(app.panel.list)==0,L"empty-group requests never expose Windows-owned ungrouped icons");
     ClosePopup();RestoreHidden();
     check(VisibleAtRuntime(identity.runtime)&&app.recovery.records.empty()&&GetFileAttributesW(app.recovery.path.c_str())==INVALID_FILE_ATTRIBUTES,L"all hidden test icons restored and recovery journal removed");
     KillTimer(app.window,ReFoldTimer);app.refoldAttempts=0;
@@ -473,13 +473,13 @@ static bool GuidRegression(std::wstring& report) {
         changed=identity;changed.usesGuid=false;
         check(IconKey(changed,L"path-guid")==IconKey(changed,L"path-class-id"),L"missing GUID falls back to existing path class and numeric ID instead of inventing one");
         app.rules.config.assignments[IconKey(identity,L"path-class-id")]=L"GUID group";
-        app.rules.Match().ResolveGroups(app.icons);check(app.rules.Match().GroupFor(identity).empty(),L"old class-id rules are not aliases for the default GUID key");
+        app.rules.ResolveGroups(app.icons);check(app.rules.GroupFor(identity).empty(),L"old class-id rules are not aliases for the default GUID key");
         app.rules.config.assignments.clear();app.rules.config.iconMatch=L"path-guid";app.rules.config.assignments[key]=L"GUID group";
         auto oldConfig=app.ini;app.ini=app.root+L"\\guid-identity.ini";
         bool saved=SaveSettings();app.rules.config.assignments.clear();LoadSettings();
-        check(saved&&app.rules.config.iconMatch==L"path-guid"&&app.rules.Match().GroupFor(identity)==L"GUID group",L"path plus GUID matching mode and assignment persist through INI save and load");
+        check(saved&&app.rules.config.iconMatch==L"path-guid"&&app.rules.GroupFor(identity)==L"GUID group",L"path plus GUID matching mode and assignment persist through INI save and load");
         app.ini=oldConfig;
-        app.rules.Match().ResolveGroups(app.icons);FoldAssigned();
+        app.rules.ResolveGroups(app.icons);FoldAssigned();
         check(app.recovery.records.size()==1&&!VisibleAtRuntime(identity.runtime),L"GUID-addressed tray icon really hides through Shell notification state API");
         ClosePopup();ShowGroups();bool present=false;
         for(const auto& icon:app.panel.icons)if(icon.owner==app.window&&icon.id==703)present=true;
@@ -578,7 +578,7 @@ static int UiSelfTest(bool layoutOnly) {
     }
     SelectSettingsPage(1);SelectSettingsPage(2);SelectSettingsPage(0);
     check(ControlText(app.sheet.group)==L"测试分组"&&app.sheet.editing,L"switching tabs preserves unsaved Chinese group input");
-    check(ApplyGroupEdit()&&app.sheet.draft.Match().GroupFor(a)==L"测试分组"&&app.sheet.draft.Match().GroupFor(b).empty()&&app.sheet.draft.Match().GroupFor(d).empty()&&app.sheet.draft.config.programAssignments.empty(),L"default edit changes only selected explorer icon");
+    check(ApplyGroupEdit()&&app.sheet.draft.GroupFor(a)==L"测试分组"&&app.sheet.draft.GroupFor(b).empty()&&app.sheet.draft.GroupFor(d).empty()&&app.sheet.draft.config.programAssignments.empty(),L"default edit changes only selected explorer icon");
     SetDlgItemInt(app.sheet.pages[1],IDC_PANEL_WIDTH,480,FALSE);
     SetDlgItemInt(app.sheet.pages[1],IDC_PANEL_ICON_SIZE,32,FALSE);
     SetDlgItemInt(app.sheet.pages[1],IDC_PANEL_COLUMNS,5,FALSE);
@@ -588,7 +588,7 @@ static int UiSelfTest(bool layoutOnly) {
     auto beforeClose=ReadText(app.ini);SetWindowTextW(app.sheet.group,L"不保存的分组");ApplyGroupEdit();
     SetDlgItemInt(app.sheet.pages[1],IDC_PANEL_WIDTH,540,FALSE);
     SendMessageW(app.sheet.window,WM_CLOSE,0,0);LoadSettings();check(app.rules.config.panel.width!=540,L"cancel discards unapplied panel appearance edits");
-    check(app.rules.Match().GroupFor(a).empty()&&ReadText(app.ini).find(L"不保存的分组")==std::wstring::npos,L"closing remembers position without saving unapplied group edits");
+    check(app.rules.GroupFor(a).empty()&&ReadText(app.ini).find(L"不保存的分组")==std::wstring::npos,L"closing remembers position without saving unapplied group edits");
     ShowSettings();RECT actual;GetWindowRect(app.sheet.window,&actual);
     check(actual.left==expected.left&&actual.top==expected.top,L"settings restores exact previous screen position after reopening");
     check(ImageList_GetImageCount(app.sheet.images)==ListView_GetItemCount(app.sheet.list),L"one icon image per actual detected row");

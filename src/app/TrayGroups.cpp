@@ -34,6 +34,8 @@ static constexpr auto AppClass = Update::HostClass, PopupClass = L"Crli.TrayGrou
 static constexpr int ReFoldChecks = 6;
 #ifdef NATIVE_TEST_BUILD
 static bool testingOwnIcons = false;
+#else
+static constexpr bool testingOwnIcons = false;
 #endif
 static void LogError(const std::wstring &s) {
     app.lastError = s;
@@ -138,11 +140,11 @@ static void RefineConflicts(const std::vector<TrayItem> &previous, std::vector<T
             LogError(L"图标规则发生冲突，无法保存细分规则，请检查配置");
             continue;
         }
-        app.rules.Match().ForgetRule(icon.key);
+        app.rules.ForgetRule(icon.key);
         app.rules.config.assignments[key] = group;
         changed = true;
     }
-    if (changed) app.rules.Match().ResolveGroups(current);
+    if (changed) app.rules.ResolveGroups(current);
 }
 static void Refresh(bool restore = false) {
     // 常驻刷新只扫描元数据。用户打开界面时再取图标副本，减少句柄和内存开销。
@@ -319,7 +321,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, LPWSTR cmd, int) {
             TrayCli::Output("Cannot read restore-icons.ini\r\n", STD_ERROR_HANDLE);
             return 2;
         }
-        auto snapshot = ScanIcons(false, TrayOwner((ULONG_PTR)existing)); app.rules.Match().ResolveGroups(snapshot);
+        auto snapshot = ScanIcons(false, TrayOwner((ULONG_PTR)existing)); app.rules.ResolveGroups(snapshot);
         TrayPanel::ResolveHints(snapshot, app.rules.config, {}, ExplorerProbe());
         return TrayCli::Output(TrayCli::Report(snapshot, app.rules.config, args == L"--panel"));
     }

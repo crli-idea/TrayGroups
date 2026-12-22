@@ -2,13 +2,8 @@
 // 托盘回调、右键菜单的临时显示以及操作后的折叠检查。
 static bool Dispatch(const TrayItem &item, int action, POINT pos) {
     if (!IsWindow(item.owner)) { LogError(L"程序图标已重建，请刷新后重试"); return false; }
-    DWORD pid = TraySupport::WindowPid(item.owner);
-    if (item.runtime.Valid()) {
-        auto process = TraySupport::QueryProcess(pid);
-        RuntimeIdentity live = {pid, process ? ProcessStart(process) : 0, item.owner, item.id};
-        if (!(live == item.runtime)) { LogError(L"图标已重建，请刷新后重试"); return false; }
-    }
-    AllowSetForegroundWindow(pid);
+    if (item.runtime.Valid() && !CurrentOwner(item)) { LogError(L"图标已重建，请刷新后重试"); return false; }
+    AllowSetForegroundWindow(item.runtime.Valid() ? item.runtime.pid : WindowPid(item.owner));
     bool ok = true;
     for (auto [w, l] : CallbackSequence(item.id, item.version, action, pos)) {
         if (!PostMessageW(item.owner, item.callback, w, l) && ok) {

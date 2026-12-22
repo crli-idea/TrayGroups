@@ -22,7 +22,7 @@ struct TrayItem {
     int command = 0; BYTE state = 0;
     std::wstring process, path, tip, key, group, ownerClass;
     NativeHandles::Icon image;
-    bool fallbackImage = false; RuntimeIdentity runtime;
+    RuntimeIdentity runtime;
     GUID guid = {}; bool usesGuid = false;
     bool addressKnown = false; // COM、Shell 直接查询或已落盘的隐藏记录确认了寻址方式。
     bool pending = false; std::wstring matchStatus;

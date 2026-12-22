@@ -180,7 +180,7 @@ static bool NativePanelRegression(std::wstring &report) {
     GetClassNameW(app.panel.list, cls, 64);
     check(!wcscmp(cls, WC_LISTVIEWW) && ListView_IsGroupViewEnabled(app.panel.list) &&
               ListView_GetItemCount(app.panel.list) == 12 &&
-              app.panel.groups == app.rules.config.panel.groupOrder,
+              ListView_GetGroupCount(app.panel.list) == (int)app.rules.config.panel.groupOrder.size(),
           L"one system ListView expands all groups in configured order with real icon snapshots");
     auto groupTitle = [](int index) {
         wchar_t text[128] = {};

@@ -63,13 +63,11 @@ bool Valid(const TrayItem &) {
     return true;
 }
 const Probe closed{false, Closed, Valid}, opened{true, Missing, Valid};
-struct Scenario {
-    TrayConfig::Settings config;
-    TrayIdentity::MatchState state;
+struct Scenario : TrayIdentity::Grouping {
     Icons previous;
     Icons Scan(Icons icons, Probe probe) {
         auto current = UniqueIcons(std::move(icons));
-        TrayIdentity::Matcher(config, state).ResolveGroups(current);
+        ResolveGroups(current);
         ResolveHints(current, config, previous, probe);
         previous = current;
         return current;
@@ -200,14 +198,14 @@ void EditCases() {
     Grouping running;
     const auto key = IconKey(shown.front(), L"path");
     running.config.assignments[key] = L"原分组";
-    running.Match().ResolveGroups(shown);
+    running.ResolveGroups(shown);
     SettingsDraft session{running};
     auto &draft = session.draft;
     auto conflict = shown;
     conflict.push_back(Icon(3, L"one"));
     draft.Preview(conflict);
     Check(conflict[0].pending && !draft.BindingsDiffer(running), "preview detects a conflict without recording it");
-    draft.Match().ResolveGroups(conflict);
+    draft.ResolveGroups(conflict);
     Check(draft.bindings.pendingRules.count(key) && running.bindings.pendingRules.empty(),
           "edits to the copied session cannot change the resident bindings");
     auto changes = session.Prepare(running, true);
@@ -215,21 +213,21 @@ void EditCases() {
     draft = running;
     auto moved = shown;
     ++moved[1].runtime.started;
-    auto result = draft.Match().Assign(Scope::Icon, L"新分组", {0,1}, shown, moved);
+    auto result = draft.Assign(Scope::Icon, L"新分组", {0,1}, shown, moved);
     Check(result == EditResult::Changed && !draft.RulesDiffer(running) && !draft.BindingsDiffer(running),
           "a stale second selection rejects the entire batch including the first valid row");
     auto missing = shown;
     missing[1].path.clear();
-    Check(draft.Match().Assign(Scope::Path, L"新分组", {0,1}, missing, {}) == EditResult::MissingPath &&
+    Check(draft.Assign(Scope::Path, L"新分组", {0,1}, missing, {}) == EditResult::MissingPath &&
               !draft.RulesDiffer(running), "missing paths reject the batch before removing narrower rules");
-    draft.Match().Assign(Scope::Path, L"路径", {0}, shown, {});
+    draft.Assign(Scope::Path, L"路径", {0}, shown, {});
     Check(draft.config.assignments.empty() && draft.bindings.ruleBindings.empty() &&
-              draft.Match().GroupFor(shown[0]) == L"路径", "path scope replaces narrower rules and their bindings");
-    draft.Match().Assign(Scope::Program, L"程序", {0}, shown, {});
-    Check(draft.config.pathAssignments.empty() && draft.Match().GroupFor(shown[0]) == L"程序",
+              draft.GroupFor(shown[0]) == L"路径", "path scope replaces narrower rules and their bindings");
+    draft.Assign(Scope::Program, L"程序", {0}, shown, {});
+    Check(draft.config.pathAssignments.empty() && draft.GroupFor(shown[0]) == L"程序",
           "program scope replaces prior path rules");
-    draft.Match().Assign(Scope::Icon, L"", {0}, shown, shown);
-    Check(draft.config.assignments.count(key) && draft.Match().GroupFor(shown[0]).empty(),
+    draft.Assign(Scope::Icon, L"", {0}, shown, shown);
+    Check(draft.config.assignments.count(key) && draft.GroupFor(shown[0]).empty(),
           "explicit ungroup overrides a program assignment");
     changes = session.Prepare(running, true);
     Check(changes.refreshTray && changes.saveConfig, "group edits require both saving and refreshing");

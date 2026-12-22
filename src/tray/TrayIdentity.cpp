@@ -79,16 +79,16 @@ std::wstring AssignmentKey(const TrayItem &item, const std::wstring &mode, const
     return UniqueKey(item, mode, CountKeys(icons, mode));
 }
 
-MatchResult Matcher::FindGroup(const TrayItem &item, const std::map<std::wstring, unsigned> *counts) const {
+MatchResult Grouping::FindGroup(const TrayItem &item, const std::map<std::wstring, unsigned> *counts) const {
     // 单图标规则优先于整路径/程序规则。出现冲突或重复匹配时必须待确认，
     // 不能退回更宽泛的规则，否则容易把同一 Explorer 的其他图标一起隐藏。
-    for (const auto &key : CandidateKeys(item, settings.iconMatch)) {
-        auto rule = settings.assignments.find(key);
-        if (rule == settings.assignments.end()) continue;
+    for (const auto &key : CandidateKeys(item, config.iconMatch)) {
+        auto rule = config.assignments.find(key);
+        if (rule == config.assignments.end()) continue;
         bool unique = counts && counts->count(key) && counts->at(key) == 1;
-        if (state.pendingRules.count(key) || (counts && !unique)) return {{}, key, L"待确认：多个图标符合规则", true};
-        auto binding = state.ruleBindings.find(key);
-        if (key.find(L"path-guid|") != 0 && item.runtime.Valid() && binding != state.ruleBindings.end() && !(binding->second == item.runtime)) {
+        if (bindings.pendingRules.count(key) || (counts && !unique)) return {{}, key, L"待确认：多个图标符合规则", true};
+        auto binding = bindings.ruleBindings.find(key);
+        if (key.find(L"path-guid|") != 0 && item.runtime.Valid() && binding != bindings.ruleBindings.end() && !(binding->second == item.runtime)) {
             // 旧窗口失效后可重新匹配唯一的自动规则。点击和恢复仍核对原运行时身份。
             bool automatic = key.find(L"path|") == 0 || key.find(L"path-class|") == 0;
             bool exact = key.find(L"path-class-id|") == 0 && !item.ownerClass.empty() && !item.usesGuid;
@@ -97,31 +97,26 @@ MatchResult Matcher::FindGroup(const TrayItem &item, const std::map<std::wstring
         }
         return {rule->second, key, rule->second.empty() ? L"已单独取消分组" : L"单图标规则匹配"};
     }
-    if (auto it = settings.pathAssignments.find(Lower(item.path)); it != settings.pathAssignments.end()) return {it->second, {}, L"按完整路径分组"};
-    if (auto it = settings.programAssignments.find(Lower(item.process)); it != settings.programAssignments.end())
+    if (auto it = config.pathAssignments.find(Lower(item.path)); it != config.pathAssignments.end()) return {it->second, {}, L"按完整路径分组"};
+    if (auto it = config.programAssignments.find(Lower(item.process)); it != config.programAssignments.end())
         return {it->second, {}, L"按程序名分组"};
     return {{}, {}, L"未分组"};
 }
-std::wstring Matcher::GroupFor(const TrayItem &item, const KeyCounts *counts) const { return FindGroup(item, counts).group; }
-void Matcher::ResolveGroups(std::vector<TrayItem> &list) {
+void Grouping::ResolveGroups(std::vector<TrayItem> &list) {
     // 歧义在本次运行中保持待确认，即使重复图标消失，也不自动认领剩下的那个。
-    auto counts = CountKeys(list, settings.iconMatch);
+    auto counts = CountKeys(list, config.iconMatch);
     for (const auto &count : counts)
-        if (count.second > 1 && settings.assignments.count(count.first)) state.pendingRules.insert(count.first);
+        if (count.second > 1 && config.assignments.count(count.first)) bindings.pendingRules.insert(count.first);
     for (auto &item : list) {
         auto match = FindGroup(item, &counts);
-        item.key = match.key.empty() ? UniqueKey(item, settings.iconMatch, counts) : match.key;
+        item.key = match.key.empty() ? UniqueKey(item, config.iconMatch, counts) : match.key;
         if (item.owner && !item.runtime.Valid() && !match.group.empty()) {
             match.pending = true; match.status = L"待确认：无法核对程序身份";
         }
         item.pending = match.pending; item.matchStatus = match.status;
         item.group = match.pending ? L"" : match.group;
-        if (!match.pending && item.runtime.Valid() && !match.key.empty()) state.ruleBindings[match.key] = item.runtime;
+        if (!match.pending && item.runtime.Valid() && !match.key.empty()) bindings.ruleBindings[match.key] = item.runtime;
     }
-}
-void Matcher::ForgetRule(const std::wstring &key) {
-    settings.assignments.erase(key);
-    state.Forget(key);
 }
 bool Grouping::RulesDiffer(const Grouping &other) const {
     const auto &b = other.config;
@@ -130,9 +125,9 @@ bool Grouping::RulesDiffer(const Grouping &other) const {
 }
 
 // 整批校验后再改规则。两份快照分别统计一次，避免多选时为每一行重算所有候选键。
-EditResult Matcher::Assign(Scope scope, const std::wstring &group, const std::vector<int> &selected,
+EditResult Grouping::Assign(Scope scope, const std::wstring &group, const std::vector<int> &selected,
                            const std::vector<TrayItem> &shown, const std::vector<TrayItem> &live) {
-    const auto &mode = settings.iconMatch;
+    const auto &mode = config.iconMatch;
     KeyCounts before, now;
     if (scope == Scope::Icon && !selected.empty()) {
         before = CountKeys(shown, mode);
@@ -155,23 +150,23 @@ EditResult Matcher::Assign(Scope scope, const std::wstring &group, const std::ve
         const auto &icon = shown[selected[i]];
         if (scope == Scope::Icon) {
             for (const auto &old : CandidateKeys(icon, mode)) ForgetRule(old);
-            settings.assignments[keys[i]] = group;
-            if (icon.runtime.Valid()) state.ruleBindings[keys[i]] = icon.runtime;
+            config.assignments[keys[i]] = group;
+            if (icon.runtime.Valid()) bindings.ruleBindings[keys[i]] = icon.runtime;
             continue;
         }
         auto path = Lower(icon.path), program = Lower(icon.process);
         // 作用范围扩大时，同时清掉覆盖该范围的旧规则及其运行时绑定。
-        for (auto it = settings.assignments.begin(); it != settings.assignments.end();) {
+        for (auto it = config.assignments.begin(); it != config.assignments.end();) {
             auto key = (it++)->first;
             auto saved = RulePath(key);
             if (scope == Scope::Path ? saved == path : FileName(saved) == program) ForgetRule(key);
         }
-        if (scope == Scope::Path) settings.pathAssignments[path] = group;
+        if (scope == Scope::Path) config.pathAssignments[path] = group;
         else {
-            for (auto it = settings.pathAssignments.begin(); it != settings.pathAssignments.end();)
-                if (FileName(it->first) == program) it = settings.pathAssignments.erase(it);
+            for (auto it = config.pathAssignments.begin(); it != config.pathAssignments.end();)
+                if (FileName(it->first) == program) it = config.pathAssignments.erase(it);
                 else ++it;
-            settings.programAssignments[program] = group;
+            config.programAssignments[program] = group;
         }
     }
     return EditResult::Applied;

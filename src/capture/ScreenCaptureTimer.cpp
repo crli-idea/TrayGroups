@@ -23,21 +23,10 @@ static ULONGLONG nextTime = 0;
 static std::wstring completionStatus = L"尚未截图";
 using TraySupport::Number;
 using TraySupport::WriteAll;
-static std::wstring Json(const std::wstring &s) {
-    std::wstring out = L"\"";
-    for (auto c : s) {
-        constexpr std::wstring_view escaped = L"\\\"\r\n\t"; auto i = escaped.find(c);
-        if (i == escaped.npos) out += c;
-        else { out += L'\\'; out += L"\\\"rnt"[i]; }
-    }
-    return out + L'"';
-}
+using TraySupport::Json;
 static std::wstring JsonValue(const std::wstring &s, const wchar_t *key) {
-    size_t p = s.find(L"\"" + std::wstring(key) + L"\""); if (p == std::wstring::npos) return L"";
-    p = s.find(L':', p);
-    if (p == std::wstring::npos) return L"";
-    p = s.find(L'"', p);
-    if (p == std::wstring::npos) return L"";
+    auto p = s.find(L"\"" + std::wstring(key) + L"\"");
+    if (p == s.npos || (p = s.find(L':', p)) == s.npos || (p = s.find(L'"', p)) == s.npos) return {};
     std::wstring r;
     for (++p; p < s.size(); p++) {
         wchar_t c = s[p];
@@ -68,47 +57,37 @@ static bool MakeDirectories(const std::wstring &p) {
 }
 static ULONGLONG Ticks(const SYSTEMTIME &t) {
     FILETIME f; if (!SystemTimeToFileTime(&t, &f)) return 0;
-    ULARGE_INTEGER u;
-    u.LowPart = f.dwLowDateTime; u.HighPart = f.dwHighDateTime;
-    return u.QuadPart;
+    return TraySupport::FileTicks(f);
 }
 static SYSTEMTIME FromTicks(ULONGLONG n) {
-    ULARGE_INTEGER u;
-    u.QuadPart = n;
-    FILETIME f = {u.LowPart, u.HighPart}; SYSTEMTIME t = {};
+    FILETIME f{(DWORD)n, (DWORD)(n >> 32)}; SYSTEMTIME t{};
     FileTimeToSystemTime(&f, &t);
     return t;
 }
 static ULONGLONG Now() { SYSTEMTIME t; GetLocalTime(&t); return Ticks(t); }
 static bool ValidInterval(unsigned minutes) { return minutes >= 1 && minutes <= 1440; }
 static ULONGLONG Next(ULONGLONG ticks) {
-    SYSTEMTIME t = FromTicks(ticks); unsigned minutes = t.wHour * 60 + t.wMinute;
-    unsigned interval = ValidInterval(settings.intervalMinutes) ? settings.intervalMinutes : 10;
-    unsigned next = (minutes / interval + 1) * interval;
-    // 每天从当地零点重新对齐；间隔不整除一天时，最后一段止于次日零点。
-    t.wMilliseconds = 0; t.wSecond = 0;
-    t.wMinute = t.wHour = 0;
-    return Ticks(t) + std::min(next, 1440u) * 60ULL * 10000000ULL;
+    // Ticks 使用本地墙上时间，每天从零点重新对齐，最后一个间隔截止次日零点。
+    constexpr ULONGLONG minute = 600000000, day = 1440 * minute;
+    const auto step = (ValidInterval(settings.intervalMinutes) ? settings.intervalMinutes : 10) * minute;
+    auto elapsed = ticks % day;
+    return ticks - elapsed + std::min(day, (elapsed / step + 1) * step);
 }
 static std::wstring FormatName(const std::wstring &format, const SYSTEMTIME &t) {
-    const std::wstring f = format.empty() ? L"HH-mm" : format; std::wstring r;
+    std::wstring_view f = format.empty() ? std::wstring_view(L"HH-mm") : format;
+    std::wstring r;
+    constexpr std::wstring_view tokens = L"yMdHhmsf";
+    const int values[] = {t.wYear, t.wMonth, t.wDay, t.wHour, (t.wHour + 11) % 12 + 1, t.wMinute, t.wSecond, t.wMilliseconds};
     for (size_t i = 0; i < f.size();) {
         wchar_t c = f[i];
         size_t end = i + 1;
         while (end < f.size() && f[end] == c) end++;
-        int n = (int)(end - i); constexpr std::wstring_view tokens = L"yMdHhmsf";
-        const int values[] = {t.wYear, t.wMonth, t.wDay, t.wHour, (t.wHour + 11) % 12 + 1, t.wMinute, t.wSecond, t.wMilliseconds};
-        auto token = tokens.find(c); int value = token == tokens.npos ? -1 : values[token];
-        if (value >= 0) {
-            wchar_t b[32];
-            int width = std::min(6, n);
+        int n = (int)(end - i);
+        if (auto token = tokens.find(c); token != tokens.npos) {
+            int width = std::min(c == L'f' ? 3 : 6, n), value = values[token];
             if (c == L'y' && n == 2) value %= 100;
-            if (c == L'f') {
-                width = std::min(3, n);
-                if (n == 1) value /= 100;
-                else if (n == 2) value /= 10;
-            }
-            swprintf_s(b, L"%0*d", width, value);
+            if (c == L'f') value /= width == 1 ? 100 : width == 2 ? 10 : 1;
+            wchar_t b[32]; swprintf_s(b, L"%0*d", width, value);
             r += b;
         } else if (c == L'\'' || c == L'"') {
             size_t close = f.find(c, i + 1); if (close == std::wstring::npos) return L"";
@@ -188,20 +167,14 @@ class PngWriter {
     HANDLE file;
     z_stream stream = {};
     bool ready = false; std::vector<unsigned char> output, filtered;
-    static void Big(unsigned char *b, unsigned n) {
-        b[0] = n >> 24;
-        b[1] = n >> 16;
-        b[2] = n >> 8;
-        b[3] = n;
-    }
     bool Chunk(const char *type, const unsigned char *data, unsigned size) {
-        unsigned char header[8], tail[4];
-        Big(header, size);
-        memcpy(header + 4, type, 4);
-        uLong crc = crc32(0, (const Bytef *)type, 4);
+        uint32_t length = _byteswap_ulong(size);
+        auto crc = crc32(0, (const Bytef *)type, 4);
         if (size) crc = crc32(crc, data, size);
-        Big(tail, crc);
-        return WriteAll(file, header, 8) && (!size || WriteAll(file, data, size)) && WriteAll(file, tail, 4);
+        uint32_t tail = _byteswap_ulong(crc);
+        unsigned char header[8];
+        memcpy(header, &length, 4); memcpy(header + 4, type, 4);
+        return WriteAll(file, header, 8) && (!size || WriteAll(file, data, size)) && WriteAll(file, &tail, 4);
     }
     bool Compress(int flush) {
         // 多行共用同一输出块，填满或结束时才写 IDAT。
@@ -222,10 +195,10 @@ class PngWriter {
     bool Begin(int width, int height) {
         const unsigned char magic[] = {137, 80, 78, 71, 13, 10, 26, 10};
         unsigned char header[13] = {};
-        Big(header, width); Big(header + 4, height);
-        header[8] = 8;
-        header[9] = 2;
-        if (!WriteAll(file, magic, 8) || !Chunk("IHDR", header, 13)) return false;
+        uint32_t dimensions[] = {_byteswap_ulong(width), _byteswap_ulong(height)};
+        memcpy(header, dimensions, sizeof(dimensions));
+        header[8] = 8; header[9] = 2; // 8 位 RGB
+        if (!WriteAll(file, magic, 8) || !Chunk("IHDR", header, sizeof(header))) return false;
         filtered.resize((size_t)width * 3 + 1);
         if (deflateInit2(&stream, 3, Z_DEFLATED, 15, 7, Z_DEFAULT_STRATEGY) != Z_OK) return false;
         stream.next_out = output.data(); stream.avail_out = output.size();
@@ -285,32 +258,24 @@ static bool EncodeDesktop(HANDLE file, const std::vector<Monitor> &monitors, REC
 }
 // 文件完整关闭后才发布 .png，重名时只重试改名，不重复截图。
 static bool SavePng(const std::wstring &stem, const std::vector<Monitor> &monitors, RECT bounds, std::wstring &path) {
-    auto temp = stem + L"." + Number(GetCurrentProcessId()) + L"." + Number(GetTickCount64()) + L".tmp";
-    NativeHandles::Handle file(CreateFileW(temp.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, nullptr));
-    if (!file) return false;
-    bool ok = EncodeDesktop(file, monitors, bounds);
-    file.Reset();
-    for (unsigned n = 1; ok && n <= 10000; ++n) {
+    TraySupport::PendingFile image;
+    if (!image.Create(stem, [&](HANDLE file) { return EncodeDesktop(file, monitors, bounds); })) return false;
+    for (unsigned n = 1; n <= 10000; ++n) {
         path = stem + (n == 1 ? L"" : L"_" + Number(n)) + L".png";
-        if (MoveFileW(temp.c_str(), path.c_str())) return true;
+        if (image.Commit(path, false)) return true;
         if (GetLastError() != ERROR_FILE_EXISTS && GetLastError() != ERROR_ALREADY_EXISTS) break;
     }
-    auto error = GetLastError();
-    DeleteFileW(temp.c_str());
-    SetLastError(error); return false;
+    return false;
 }
 static bool Capture(const Preferences &s) {
-    ULONGLONG started = GetTickCount64();
-    capturePeak = 0;
+    auto started = GetTickCount64(); capturePeak = 0;
     if (!DesktopAvailable()) { Log(L"SKIP desktop locked or unavailable"); return false; }
     std::vector<Monitor> monitors; EnumDisplayMonitors(nullptr, nullptr, MonitorProc, (LPARAM)&monitors);
     if (monitors.empty()) return false;
     RECT bounds = monitors[0].rect;
     for (auto &m : monitors) UnionRect(&bounds, &bounds, &m.rect);
     SYSTEMTIME t; GetLocalTime(&t);
-    wchar_t day[32];
-    swprintf_s(day, L"%04u-%02u-%02u", t.wYear, t.wMonth, t.wDay);
-    std::wstring dir = s.directory + L"\\" + day, name = FormatName(s.format, t);
+    auto dir = s.directory + L"\\" + FormatName(L"yyyy-MM-dd", t), name = FormatName(s.format, t);
     if (name.empty() || !MakeDirectories(dir)) { Log(L"CAPTURE ERROR 目录或文件名格式无效"); return false; }
     std::wstring path;
     if (!SavePng(dir + L"\\" + name, monitors, bounds, path)) {
@@ -395,17 +360,13 @@ void Initialize(HWND owner, const std::wstring &directory, std::wstring text) {
 bool IsBusy() { return busy.load(); }
 Preferences GetPreferences() { return settings; }
 SIZE_T PeakPrivateWorkingSet() { return capturePeak.load(); }
-static bool ValidatePreferences(const Preferences &value, std::wstring &error) {
+bool StagePreferences(const Preferences &value, std::wstring &text, std::wstring &error) {
     error.clear();
     SYSTEMTIME now; GetLocalTime(&now);
-    if (!ValidInterval(value.intervalMinutes)) error = L"截图间隔请输入 1 到 1440 分钟。";
-    else if (value.directory.size() < 3 || !(value.directory[1] == L':' || (value.directory[0] == L'\\' && value.directory[1] == L'\\')) ||
-             FormatName(value.format, now).empty())
-        error = L"请输入完整保存路径，以及 HH-mm、HH-mm-ss 等文件名格式。";
-    return error.empty();
-}
-bool StagePreferences(const Preferences &value, std::wstring &text, std::wstring &error) {
-    if (!ValidatePreferences(value, error)) return false;
+    if (!ValidInterval(value.intervalMinutes)) return TraySupport::Fail(error, L"截图间隔请输入 1 到 1440 分钟。");
+    if (value.directory.size() < 3 || (value.directory[1] != L':' && value.directory.compare(0, 2, L"\\\\") != 0) ||
+        FormatName(value.format, now).empty())
+        return TraySupport::Fail(error, L"请输入完整保存路径，以及 HH-mm、HH-mm-ss 等文件名格式。");
     if (value.directory.find_first_of(L"\r\n") != std::wstring::npos || value.format.find_first_of(L"\r\n") != std::wstring::npos ||
         !MakeDirectories(value.directory))
         return TraySupport::Fail(error, L"截图目录或设置无效。");

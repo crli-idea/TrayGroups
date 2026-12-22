@@ -165,20 +165,20 @@ template<class Check> static void CheckRuleRefinement(Check check) {
     auto shortKey = TrayIdentity::AssignmentKey(first, L"path-guid", previous);
     app.rules.config.assignments[shortKey] = L"Tools";
     app.rules.config.Save(app.ini);
-    app.rules.Match().ResolveGroups(previous);
+    app.rules.ResolveGroups(previous);
     std::vector<TrayItem> current{second, first};
-    app.rules.Match().ResolveGroups(current);
+    app.rules.ResolveGroups(current);
     RefineConflicts(previous, current);
     check(current[0].group.empty() && current[1].group == L"Tools" &&
               current[1].key == IconKey(first, L"path-class"),
           L"adding a second icon refines the original path without grouping the newcomer");
     previous = current;
     current.push_back(third);
-    app.rules.Match().ResolveGroups(current);
+    app.rules.ResolveGroups(current);
     RefineConflicts(previous, current);
     app.rules.bindings = {};
     LoadSettings();
-    app.rules.Match().ResolveGroups(current);
+    app.rules.ResolveGroups(current);
     check(app.rules.config.assignments.size() == 1 && current[0].group.empty() &&
               current[1].group == L"Tools" && current[1].key == IconKey(first, L"path-class-id") &&
               current[2].group.empty(),

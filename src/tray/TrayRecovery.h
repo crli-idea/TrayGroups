@@ -70,53 +70,41 @@ static bool ReadRecoveryFile(const std::wstring &path, std::vector<Hidden> &reco
     });
     return valid && (!ini || (version && finish()));
 }
-static void MergeRecovery(const std::vector<Hidden> &records) {
-    for (const auto &record : records) {
-        auto found = std::find_if(app.recovery.records.begin(), app.recovery.records.end(), [&](const Hidden &other) { return other.runtime == record.runtime; });
-        if (found == app.recovery.records.end()) app.recovery.records.push_back(record);
-    }
+static bool RecoveryResult(bool ok, const wchar_t *error) {
+    app.recovery.healthy = ok;
+    if (!ok) LogError(error);
+    return ok;
 }
 static bool ImportRecovery(std::wstring *original = nullptr) {
-    // 磁盘记录是恢复依据，刷新前也要合并；内存为空不能视为已经恢复成功。
+    // 两份文件都通过校验后才合并，避免将不完整的恢复记录写回磁盘。
+    auto &journal = app.recovery;
     std::vector<Hidden> records;
-    app.recovery.healthy = ReadRecoveryFile(app.recovery.path, records, original);
-    if (app.recovery.healthy && !app.recovery.legacyPath.empty() && app.recovery.legacyPath != app.recovery.path)
-        app.recovery.healthy = ReadRecoveryFile(app.recovery.legacyPath, records);
-    if (!app.recovery.healthy) { LogError(L"恢复记录无法完整读取，已保留文件并暂停新的隐藏操作"); return false; }
-    MergeRecovery(records); return true;
+    if (!ReadRecoveryFile(journal.path, records, original) || (journal.HasLegacy() && !ReadRecoveryFile(journal.legacyPath, records)))
+        return RecoveryResult(false, L"恢复记录无法完整读取，已保留文件并暂停新的隐藏操作");
+    for (auto &entry : records)
+        if (std::none_of(journal.records.begin(), journal.records.end(), [&](auto &r) { return r.runtime == entry.runtime; }))
+            journal.records.push_back(std::move(entry));
+    journal.healthy = true;
+    return true;
 }
 static bool WriteRecovery(bool reuseUnchanged = false, const std::wstring *original = nullptr) {
-    // 先落盘再隐藏；临时文件 + FlushFileBuffers + 原子替换避免留下半份正式记录。
-    if (app.recovery.records.empty()) {
-        bool ok = DeleteFileW(app.recovery.path.c_str()) || GetLastError() == ERROR_FILE_NOT_FOUND;
-        if (ok && !app.recovery.legacyPath.empty() && app.recovery.legacyPath != app.recovery.path)
-            ok = DeleteFileW(app.recovery.legacyPath.c_str()) || GetLastError() == ERROR_FILE_NOT_FOUND;
-        app.recovery.healthy = ok;
-        if (!ok) LogError(L"恢复记录无法清理，文件已保留");
-        return ok;
-    }
+    auto &journal = app.recovery;
+    auto remove = [](const std::wstring &path) { return DeleteFileW(path.c_str()) || GetLastError() == ERROR_FILE_NOT_FOUND; };
+    if (journal.records.empty())
+        return RecoveryResult(remove(journal.path) && (!journal.HasLegacy() || remove(journal.legacyPath)), L"恢复记录无法清理，文件已保留");
     std::wstring text = L"; TrayGroups recovery ownership journal. Do not delete while icons are "
                         L"hidden.\r\n[Recovery]\r\nVersion=3\r\n";
-    for (size_t n = 0; n < app.recovery.records.size(); n++) {
-        const auto &h = app.recovery.records[n];
+    for (size_t n = 0; n < journal.records.size(); n++) {
+        const auto &h = journal.records[n];
         text += L"\r\n[Icon" + Number(n + 1) + L"]\r\nPath=" + Escape(h.path) + L"\r\nClass=" + Escape(h.ownerClass) + L"\r\nProcessId=" +
                 Number(h.runtime.pid) + L"\r\nProcessStarted=" + Number(h.runtime.started) + L"\r\nOwnerWindow=" + Number((ULONG_PTR)h.owner) +
                 L"\r\nIconId=" + Number(h.id) + L"\r\nCallback=" + Number(h.callback) + L"\r\nToolbar=" + Number((ULONG_PTR)h.toolbar) +
                 L"\r\nWasHidden=" + Number(h.originalHidden) + L"\r\nGuid=" + (h.usesGuid ? GuidKey(h.guid) : L"") + L"\r\n";
     }
     // 例行刷新可复用已落盘的同一份记录。首次隐藏仍走完整的持久化流程。
-    if (reuseUnchanged &&
-        (app.recovery.legacyPath.empty() || app.recovery.legacyPath == app.recovery.path ||
-         GetFileAttributesW(app.recovery.legacyPath.c_str()) == INVALID_FILE_ATTRIBUTES) &&
-        (original ? *original == text : ReadText(app.recovery.path) == text))
-        return true;
-    bool ok = PortableIni::Save(app.recovery.path, text);
-    if (ok && !app.recovery.legacyPath.empty() && app.recovery.legacyPath != app.recovery.path &&
-        GetFileAttributesW(app.recovery.legacyPath.c_str()) != INVALID_FILE_ATTRIBUTES)
-        ok = DeleteFileW(app.recovery.legacyPath.c_str()) != FALSE;
-    app.recovery.healthy = ok;
-    if (!ok) LogError(L"恢复记录落盘失败，已暂停新的隐藏操作");
-    return ok;
+    bool legacy = journal.HasLegacy() && GetFileAttributesW(journal.legacyPath.c_str()) != INVALID_FILE_ATTRIBUTES;
+    if (reuseUnchanged && !legacy && (original ? *original == text : ReadText(journal.path) == text)) return true;
+    return RecoveryResult(PortableIni::Save(journal.path, text) && (!legacy || remove(journal.legacyPath)), L"恢复记录落盘失败，已暂停新的隐藏操作");
 }
 static bool RecoveryMatches(const Hidden &record, const TrayItem &item) {
     return record.runtime == item.runtime && (record.path.empty() || Lower(record.path) == Lower(item.path)) &&
@@ -148,15 +136,12 @@ static std::vector<Hidden> RestoreBatch(const std::vector<Hidden> &records) {
                 break;
             }
     }
-    FreeItems(current);
     current = ReadTrayLocations();
     std::vector<Hidden> pending;
     for (const auto &record : records) {
-        if (!record.originalHidden && RecoveryStillHidden(record, current)) pending.push_back(record);
-        else {
-            for (auto &item : app.icons)
-                if (RecoveryMatches(record, item) && !record.originalHidden) item.state &= ~TBSTATE_HIDDEN;
-        }
+        if (record.originalHidden) continue;
+        if (RecoveryStillHidden(record, current)) pending.push_back(record);
+        else for (auto &item : app.icons) if (RecoveryMatches(record, item)) item.state &= ~TBSTATE_HIDDEN;
     }
     return pending;
 }

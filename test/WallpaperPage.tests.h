@@ -138,7 +138,7 @@ static bool WallpaperPageButtons(std::wstring &report) {
         select(1);
         SetDlgItemTextW(page, IDC_WALL_IMAGE, second.c_str());
         auto reads = WallpaperTest::reads;
-        auto images = app.sheet.images;
+        HIMAGELIST images = app.sheet.images;
         SendMessageW(GetDlgItem(app.sheet.window, IDC_APPLY), BM_CLICK, 0, 0);
         check(WallpaperTest::writes.size() == 2 &&
                   WallpaperTest::writes.back().first ==

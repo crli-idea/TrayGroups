@@ -25,7 +25,7 @@ static bool CheckLayoutSample(std::wstring &report) {
     bool ok = ListView_GetItemCount(app.sheet.list) == 24 &&
               ControlText(GetDlgItem(app.sheet.pages[0], IDC_UI_SUBTITLE)).find(L"T 面板 14") !=
                   std::wstring::npos;
-    app.sheet.draft.Match().ResolveGroups(sample);
+    app.sheet.draft.ResolveGroups(sample);
     app.icons = std::move(sample);
     OpenTrayPanel();
     ok &= app.panel.list && ListView_GetItemCount(app.panel.list) == 14 && app.panel.icons.size() == 14;

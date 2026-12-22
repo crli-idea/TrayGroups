@@ -1,5 +1,5 @@
 #pragma once
-#include <windows.h>
+#include "TraySupport.h"
 #include <psapi.h>
 #include <tlhelp32.h>
 #include <vector>
@@ -42,12 +42,7 @@ inline Sample Read() {
         data.resize(data.size() * 2);
     }
     FILETIME a, b, k, u;
-    if (GetProcessTimes(GetCurrentProcess(), &a, &b, &k, &u)) {
-        ULARGE_INTEGER kt, ut;
-        kt.LowPart = k.dwLowDateTime; kt.HighPart = k.dwHighDateTime;
-        ut.LowPart = u.dwLowDateTime; ut.HighPart = u.dwHighDateTime;
-        s.cpuSeconds = (kt.QuadPart + ut.QuadPart) / 10000000.0;
-    }
+    if (GetProcessTimes(GetCurrentProcess(), &a, &b, &k, &u)) s.cpuSeconds = (TraySupport::FileTicks(k) + TraySupport::FileTicks(u)) / 10000000.0;
     return s;
 }
 } // namespace NativeResources

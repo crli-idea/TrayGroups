@@ -7,20 +7,17 @@
 #include "WallpaperPage.h"
 #include <uxtheme.h>
 static std::wstring ControlText(HWND control) { return Trim(WindowText(control)); }
-static void FillGroupChoices() {
-    auto text = ControlText(app.sheet.group);
-    SendMessageW(app.sheet.group, CB_RESETCONTENT, 0, 0);
-    for (const auto &group : app.sheet.draft.config.GroupNames()) SendMessageW(app.sheet.group, CB_ADDSTRING, 0, (LPARAM)group.c_str());
-    SetWindowTextW(app.sheet.group, text.c_str());
-}
-static constexpr const wchar_t *MatchModes[] = {L"path-class-id", L"path-id", L"path-class-tip", L"path-guid"};
+using TrayConfig::MatchModes;
 static const wchar_t *SelectedMatchMode() {
     auto index = SendMessageW(app.sheet.match, CB_GETCURSEL, 0, 0);
     return MatchModes[index >= 0 && (size_t)index < std::size(MatchModes) ? index : 0];
 }
 static void SelectComboText(HWND combo) {
     int row = (int)SendMessageW(combo, CB_GETCURSEL, 0, 0);
-    if (row >= 0) { wchar_t text[128]; SendMessageW(combo, CB_GETLBTEXT, row, (LPARAM)text); SetWindowTextW(combo, text); }
+    auto length = SendMessageW(combo, CB_GETLBTEXTLEN, row, 0);
+    if (length == CB_ERR) return;
+    std::wstring text(length + 1, 0);
+    if (SendMessageW(combo, CB_GETLBTEXT, row, (LPARAM)text.data()) != CB_ERR) SetWindowTextW(combo, text.c_str());
 }
 static const wchar_t *VisibilityLabel(const TrayItem &item, TrayPanel::Status status) {
     using TrayPanel::Status;
@@ -56,24 +53,24 @@ static void FillSettings(std::vector<TrayItem> scan = ScanIcons(true)) {
     SendMessageW(app.sheet.list, WM_SETREDRAW, FALSE, 0);
     ListView_DeleteAllItems(app.sheet.list);
     FreeItems(app.sheet.icons);
-    app.sheet.draft.Match().ResolveGroups(scan);
+    app.sheet.draft.ResolveGroups(scan);
     TrayPanel::ResolveHints(scan, app.sheet.draft.config, app.icons, ExplorerProbe());
     for (size_t index : TrayPanel::DisplayOrder(TrayPanel::Build(scan, app.sheet.draft.config))) app.sheet.icons.push_back(std::move(scan[index]));
-    if (app.sheet.images) { ListView_SetImageList(app.sheet.list, nullptr, LVSIL_SMALL); ImageList_Destroy(app.sheet.images); }
+    if (app.sheet.images) ListView_SetImageList(app.sheet.list, nullptr, LVSIL_SMALL);
     // 系统列表按图像高度排版。将图标居中画入带留白的行，避免相邻图标贴在一起。
     int cell = UiStyle::Scale(app.sheet.list, 20), size = UiStyle::Scale(app.sheet.list, 16);
     UiStyle::IconPainter painter(cell, size);
     app.sheet.images = ImageList_Create(cell, cell, ILC_COLOR24, (int)app.sheet.icons.size() + 1, 4);
     ListView_SetImageList(app.sheet.list, app.sheet.images, LVSIL_SMALL);
     for (size_t n = 0; n < app.sheet.icons.size(); n++) {
-        auto &i = app.sheet.icons[n]; ResolveDisplayImage(i);
-        int image = painter.Add(app.sheet.images, i.image, GetSysColor(COLOR_WINDOW)); i.image.Reset();
-        UiStyle::Insert(app.sheet.list, (int)n, FriendlyIconName(i), image);
+        auto &icon = app.sheet.icons[n];
+        UiStyle::Insert(app.sheet.list, (int)n, FriendlyIconName(icon), AddDisplayIcon(painter, app.sheet.images, icon));
     }
     ShowAssignments();
     SendMessageW(app.sheet.list, WM_SETREDRAW, TRUE, 0);
     InvalidateRect(app.sheet.list, nullptr, TRUE);
-    FillGroupChoices();
+    SendMessageW(app.sheet.group, CB_RESETCONTENT, 0, 0);
+    for (const auto &name : app.sheet.draft.config.GroupNames()) SendMessageW(app.sheet.group, CB_ADDSTRING, 0, (LPARAM)name.c_str());
     for (size_t i = 0; i < std::size(MatchModes); ++i)
         if (app.sheet.draft.config.iconMatch == MatchModes[i]) SendMessageW(app.sheet.match, CB_SETCURSEL, i, 0);
     SendMessageW(app.sheet.fold, BM_SETCHECK, app.sheet.draft.config.foldIcons ? BST_CHECKED : BST_UNCHECKED, 0);
@@ -88,7 +85,7 @@ static bool ApplyGroupEdit() {
     while ((row = ListView_GetNextItem(app.sheet.list, row, LVNI_SELECTED)) != -1) selected.push_back(row);
     auto kind = scope == 1 ? Scope::Path : scope == 2 ? Scope::Program : Scope::Icon;
     auto live = kind == Scope::Icon && !selected.empty() ? ScanIcons(false) : std::vector<TrayItem>{};
-    const auto result = app.sheet.draft.Match().Assign(kind, group, selected, app.sheet.icons, live);
+    const auto result = app.sheet.draft.Assign(kind, group, selected, app.sheet.icons, live);
     if (result != EditResult::Applied) {
         const wchar_t *message = result == EditResult::MissingPath ? L"无法读取该图标的程序路径。" :
                                  result == EditResult::Changed ? L"图标已变化，请重新打开设置后再选择。" :
@@ -96,7 +93,7 @@ static bool ApplyGroupEdit() {
         MessageBoxW(app.sheet.window, message, L"请重新选择", MB_ICONWARNING);
         return false;
     }
-    app.sheet.draft.Match().ResolveGroups(app.sheet.icons);
+    app.sheet.draft.ResolveGroups(app.sheet.icons);
     TrayPanel::ResolveHints(app.sheet.icons, app.sheet.draft.config, app.icons, ExplorerProbe());
     ShowAssignments();
     app.sheet.editing = false;
@@ -108,38 +105,43 @@ static void SelectSettingsPage(int page) {
 static void SettingsChanged() {
     if (!app.sheet.filling && app.sheet.window && app.sheet.pages[0]) PropSheet_Changed(app.sheet.window, app.sheet.pages[0]);
 }
-static bool ReadNumber(HWND page, int id, unsigned minimum, unsigned maximum, int &value) {
-    BOOL valid = FALSE; UINT number = GetDlgItemInt(page, id, &valid, FALSE);
-    if (!valid || number < minimum || number > maximum) {
-        SelectSettingsPage(page == app.sheet.pages[1] ? 1 : 2);
-        SetFocus(GetDlgItem(page, id));
-        MessageBoxW(app.sheet.window, L"请输入说明范围内的整数。", L"数值无效", MB_ICONWARNING); return false;
-    }
-    value = (int)number;
-    return true;
-}
-static bool ReadCaptureDraft(CaptureTimer::Preferences &value) {
-    value.directory = ControlText(GetDlgItem(app.sheet.pages[2], IDC_CAPTURE_DIRECTORY));
-    value.format = ControlText(GetDlgItem(app.sheet.pages[2], IDC_CAPTURE_FORMAT));
-    int interval = 10; if (!ReadNumber(app.sheet.pages[2], IDC_CAPTURE_INTERVAL, 1, 1440, interval)) return false;
-    value.intervalMinutes = (unsigned)interval;
-    return true;
+// 双向绑定非分组字段。打开、重载和应用只维护一份控件、范围与配置字段的映射。
+static bool SyncOptions(CaptureTimer::Preferences &capture, bool reading) {
+    auto &sheet = app.sheet;
+    auto &panel = sheet.draft.config.panel;
+    auto number = [&](int page, int id, auto &field, TrayConfig::Range range) {
+        HWND parent = sheet.pages[page];
+        if (!reading) return SetDlgItemInt(parent, id, field, FALSE) != FALSE;
+        BOOL valid = FALSE; UINT n = GetDlgItemInt(parent, id, &valid, FALSE);
+        if (valid && n >= (UINT)range.min && n <= (UINT)range.max) { field = n; return true; }
+        SelectSettingsPage(page);
+        SetFocus(GetDlgItem(parent, id));
+        MessageBoxW(sheet.window, L"请输入说明范围内的整数。", L"数值无效", MB_ICONWARNING);
+        return false;
+    };
+    auto check = [&](int id, bool &field) {
+        if (reading) field = IsDlgButtonChecked(sheet.pages[1], id) == BST_CHECKED;
+        else CheckDlgButton(sheet.pages[1], id, field ? BST_CHECKED : BST_UNCHECKED);
+    };
+    auto text = [&](int id, std::wstring &field) {
+        if (reading) field = ControlText(GetDlgItem(sheet.pages[2], id));
+        else SetDlgItemTextW(sheet.pages[2], id, field.c_str());
+    };
+    check(IDC_PANEL_NAMES, panel.showNames);
+    check(IDC_PANEL_CAPTURE, panel.showCapture);
+    text(IDC_CAPTURE_DIRECTORY, capture.directory);
+    text(IDC_CAPTURE_FORMAT, capture.format);
+    using TrayConfig::Panel;
+    return number(1, IDC_PANEL_WIDTH, panel.width, Panel::Width) && number(1, IDC_PANEL_ICON_SIZE, panel.iconSize, Panel::IconSize) &&
+           number(1, IDC_PANEL_COLUMNS, panel.columns, Panel::Columns) && number(2, IDC_CAPTURE_INTERVAL, capture.intervalMinutes, {1, 1440});
 }
 static bool ApplySettings(HWND h, bool closing) {
     if (app.sheet.editing && !ApplyGroupEdit()) return false;
     auto &draft = app.sheet.draft;
-    auto &panel = draft.config.panel;
-    HWND appearance = app.sheet.pages[1];
     draft.config.iconMatch = SelectedMatchMode();
     draft.config.foldIcons = SendMessageW(app.sheet.fold, BM_GETCHECK, 0, 0) == BST_CHECKED;
-    if (!ReadNumber(appearance, IDC_PANEL_WIDTH, 340, 600, panel.width) ||
-        !ReadNumber(appearance, IDC_PANEL_ICON_SIZE, 20, 44, panel.iconSize) ||
-        !ReadNumber(appearance, IDC_PANEL_COLUMNS, 3, 6, panel.columns))
-        return false;
-    panel.showNames = IsDlgButtonChecked(appearance, IDC_PANEL_NAMES) == BST_CHECKED;
-    panel.showCapture = IsDlgButtonChecked(appearance, IDC_PANEL_CAPTURE) == BST_CHECKED;
     CaptureTimer::Preferences capture;
-    if (!ReadCaptureDraft(capture)) return false;
+    if (!SyncOptions(capture, true)) return false;
     bool captureChanged = app.sheet.CaptureChanged(capture);
     std::wstring error;
     PortableIni::Transaction update(app.ini);
@@ -167,36 +169,37 @@ static bool ApplySettings(HWND h, bool closing) {
     return true;
 }
 static INT_PTR SettingsCommands(HWND h, UINT msg, WPARAM w, LPARAM l) {
+    auto &sheet = app.sheet;
+    auto &rules = sheet.draft;
     if (msg == WM_COMMAND) {
-        int id = LOWORD(w), event = HIWORD(w);
-        if (id == IDC_ICON_DETAILS) {
-            int row = ListView_GetNextItem(app.sheet.list, -1, LVNI_SELECTED);
-            if (row >= 0 && row < (int)app.sheet.icons.size()) {
-                auto live = ScanIcons(false);
-                app.sheet.draft.Preview(live);
-                TrayPanel::ResolveHints(live, app.sheet.draft.config, app.icons, ExplorerProbe());
-                auto current = std::find_if(live.begin(), live.end(), [&](const TrayItem &i) { return SameRuntime(i, app.sheet.icons[row]); });
-                if (current != live.end()) {
-                    TrayPanel::ApplyHint(*current, app.sheet.draft.config);
-                    TrayInspector::ShowIcon(h, *current, app.sheet.draft.config.iconMatch, app.sheet.draft.config.foldIcons);
-                } else MessageBoxW(h, L"图标已退出或重建，请重新打开设置刷新列表。", L"图标详情", MB_ICONINFORMATION);
-            } else MessageBoxW(h, L"请先选择一个图标。", L"图标详情", MB_ICONINFORMATION);
-            return TRUE;
-        }
-        if (id == IDC_MANAGE_RULES) {
-            if (app.sheet.editing && !ApplyGroupEdit()) return TRUE;
-            if (TrayInspector::ManageRules(h, app.sheet.draft, [] { return ScanIcons(false); })) { FillSettings(); SettingsChanged(); }
-            return TRUE;
-        }
-        if (id == IDC_GROUP && (event == CBN_EDITCHANGE || event == CBN_SELCHANGE)) {
-            if (!app.sheet.filling) {
-                if (event == CBN_SELCHANGE) SelectComboText(app.sheet.group);
-                app.sheet.editing = true;
+        switch (LOWORD(w)) {
+        case IDC_ICON_DETAILS: {
+            int row = ListView_GetNextItem(sheet.list, -1, LVNI_SELECTED);
+            if (row < 0 || row >= (int)sheet.icons.size()) {
+                MessageBoxW(h, L"请先选择一个图标。", L"图标详情", MB_ICONINFORMATION);
+                break;
             }
-            return TRUE;
+            auto live = ScanIcons(false);
+            rules.Preview(live);
+            TrayPanel::ResolveHints(live, rules.config, app.icons, ExplorerProbe());
+            for (auto &icon : live) if (SameRuntime(icon, sheet.icons[row])) {
+                TrayPanel::ApplyHint(icon, rules.config);
+                TrayInspector::ShowIcon(h, icon, rules.config.iconMatch, rules.config.foldIcons);
+                return TRUE;
+            }
+            MessageBoxW(h, L"图标已退出或重建，请重新打开设置刷新列表。", L"图标详情", MB_ICONINFORMATION);
+            break;
         }
-        if (id == IDC_UNGROUP) { SetWindowTextW(app.sheet.group, L""); ApplyGroupEdit(); return TRUE; }
-        switch (id) {
+        case IDC_MANAGE_RULES:
+            if (sheet.editing && !ApplyGroupEdit()) break;
+            if (TrayInspector::ManageRules(h, rules, [] { return ScanIcons(false); })) { FillSettings(); SettingsChanged(); }
+            break;
+        case IDC_GROUP:
+            if (sheet.filling || (HIWORD(w) != CBN_EDITCHANGE && HIWORD(w) != CBN_SELCHANGE)) return FALSE;
+            if (HIWORD(w) == CBN_SELCHANGE) SelectComboText(sheet.group);
+            sheet.editing = true;
+            break;
+        case IDC_UNGROUP: SetWindowTextW(sheet.group, L""); ApplyGroupEdit(); break;
         case IDC_CHECK_UPDATE: CheckForUpdates(); break;
         case IDC_RESOURCES: ShowResources(); break;
         case IDC_RESTORE_ALL: PostMessageW(app.window, RestoreAllApp, 0, 0); break;
@@ -206,29 +209,15 @@ static INT_PTR SettingsCommands(HWND h, UINT msg, WPARAM w, LPARAM l) {
         }
         return TRUE;
     }
-    if (msg == WM_NOTIFY) {
-        NMHDR *n = (NMHDR *)l;
-        if (n->hwndFrom == app.sheet.list && n->code == LVN_GETINFOTIPW) {
-            auto *tip = (NMLVGETINFOTIPW *)l;
-            if (tip->iItem >= 0 && tip->iItem < (int)app.sheet.icons.size()) {
-                const auto &icon = app.sheet.icons[tip->iItem];
-                auto text = icon.tip.empty() ? icon.process : icon.process + L"\r\n" + icon.tip;
-                wcsncpy_s(tip->pszText, tip->cchTextMax, text.c_str(), _TRUNCATE);
-            }
-            return TRUE;
-        }
-        if (n->hwndFrom == app.sheet.list && n->code == LVN_ITEMCHANGED && !app.sheet.filling && !app.sheet.editing) {
-            auto change = (NMLISTVIEW *)l;
-            if ((change->uChanged & LVIF_STATE) && ((change->uNewState ^ change->uOldState) & LVIS_SELECTED) &&
-                (change->uNewState & LVIS_SELECTED)) {
-                int row = change->iItem;
-                if (row >= 0 && row < (int)app.sheet.icons.size())
-                    SetWindowTextW(app.sheet.group, TrayPanel::Decide(app.sheet.icons[row], app.sheet.draft.config).group.c_str());
-            }
-        }
-        return n->hwndFrom == app.sheet.list;
+    if (msg != WM_NOTIFY || ((NMHDR *)l)->hwndFrom != sheet.list) return FALSE;
+    if (((NMHDR *)l)->code == LVN_GETINFOTIPW) SetIconTip(l, sheet.icons, true);
+    if (((NMHDR *)l)->code == LVN_ITEMCHANGED && !sheet.filling && !sheet.editing) {
+        auto &change = *(NMLISTVIEW *)l;
+        if ((change.uChanged & LVIF_STATE) && !(change.uOldState & LVIS_SELECTED) && (change.uNewState & LVIS_SELECTED) &&
+            (size_t)change.iItem < sheet.icons.size())
+            SetWindowTextW(sheet.group, TrayPanel::Decide(sheet.icons[change.iItem], rules.config).group.c_str());
     }
-    return FALSE;
+    return TRUE;
 }
 // 系统属性页先创建全部页面，以便应用时集中验证并提交编辑副本。
 static INT_PTR CALLBACK SettingsPageProc(HWND page, UINT message, WPARAM w, LPARAM l) {
@@ -273,7 +262,6 @@ static LRESULT CALLBACK SettingsSheetProc(HWND window, UINT message, WPARAM w, L
         RememberSettingsPosition(window);
         RemoveWindowSubclass(window, SettingsSheetProc, id);
         auto result = DefSubclassProc(window, message, w, l);
-        if (app.sheet.images) ImageList_Destroy(app.sheet.images);
         app.sheet = {};
         return result;
     }
@@ -308,24 +296,13 @@ static RECT SettingsRect() {
     x = std::max((int)work.left, std::min(x, (int)work.right - width)); y = std::max((int)work.top, std::min(y, (int)work.bottom - height));
     return {x, y, x + width, y + height};
 }
-static void FillPanelSettings() {
-    SetDlgItemInt(app.sheet.pages[1], IDC_PANEL_WIDTH, app.sheet.draft.config.panel.width, FALSE);
-    SetDlgItemInt(app.sheet.pages[1], IDC_PANEL_ICON_SIZE, app.sheet.draft.config.panel.iconSize, FALSE);
-    SetDlgItemInt(app.sheet.pages[1], IDC_PANEL_COLUMNS, app.sheet.draft.config.panel.columns, FALSE);
-    CheckDlgButton(app.sheet.pages[1], IDC_PANEL_NAMES, app.sheet.draft.config.panel.showNames ? BST_CHECKED : BST_UNCHECKED);
-    CheckDlgButton(app.sheet.pages[1], IDC_PANEL_CAPTURE, app.sheet.draft.config.panel.showCapture ? BST_CHECKED : BST_UNCHECKED);
-}
-
 static void ReloadSettingsPage() {
     if (!app.sheet.window) return;
     app.sheet.draft = app.rules;
     FillSettings();
     app.sheet.filling = true;
-    FillPanelSettings();
     app.sheet.capture = CaptureTimer::GetPreferences();
-    SetDlgItemTextW(app.sheet.pages[2], IDC_CAPTURE_DIRECTORY, app.sheet.capture.directory.c_str());
-    SetDlgItemTextW(app.sheet.pages[2], IDC_CAPTURE_FORMAT, app.sheet.capture.format.c_str());
-    SetDlgItemInt(app.sheet.pages[2], IDC_CAPTURE_INTERVAL, app.sheet.capture.intervalMinutes, FALSE);
+    SyncOptions(app.sheet.capture, false);
     app.sheet.filling = false;
 }
 

@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <initializer_list>
 #include <map>
+#include <vector>
 // 各模块只替换自己负责的节，避免应用设置、移动窗口或保存壁纸时覆盖其他选项。
 namespace PortableIni {
 using TraySupport::Lower;
@@ -17,40 +18,24 @@ inline bool Read(const std::wstring &file, std::wstring &text) {
         return !(info.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) && !info.nFileSizeHigh && !info.nFileSizeLow;
     return GetLastError() == ERROR_FILE_NOT_FOUND;
 }
-// 同目录临时文件在提交后才替换正式文件。壁纸设置失败时析构自动清理草稿。
-class PendingFile {
-    std::wstring file, temp;
-  public:
-    explicit PendingFile(const std::wstring &path) : file(path) {}
-    PendingFile(const PendingFile &) = delete;
-    PendingFile &operator=(const PendingFile &) = delete;
-    ~PendingFile() { if (!temp.empty()) DeleteFileW(temp.c_str()); }
-    bool Prepare(const std::wstring &text) {
-        auto bytes = TraySupport::Utf8(text); if (!temp.empty() || bytes.size() > 1024 * 1024) return false;
-        auto name = file + L"." + std::to_wstring(GetCurrentProcessId()) + L"." + std::to_wstring(GetTickCount64()) + L".tmp";
-        NativeHandles::Handle handle(CreateFileW(name.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, nullptr));
-        if (!handle) return false;
-        temp = name;
-        return TraySupport::WriteAll(handle, bytes.data(), (DWORD)bytes.size()) && FlushFileBuffers(handle);
-    }
-    bool Commit() {
-        if (!TraySupport::ReplaceFileAtomically(temp, file)) return false;
-        temp.clear();
-        return true;
-    }
-};
+using TraySupport::PendingFile;
+inline bool PrepareText(PendingFile &pending, const std::wstring &path, const std::wstring &text) {
+    auto bytes = TraySupport::Utf8(text);
+    return bytes.size() <= 1024 * 1024 && pending.Write(path, bytes.data(), (DWORD)bytes.size());
+}
 inline bool Save(const std::wstring &file, const std::wstring &text) {
-    PendingFile pending(file); return pending.Prepare(text) && pending.Commit();
+    PendingFile pending;
+    return PrepareText(pending, file, text) && pending.Commit(file);
 }
 class Transaction {
     std::wstring path, original; PendingFile pending;
     bool valid;
   public:
     std::wstring text;
-    explicit Transaction(const std::wstring &file) : path(file), pending(file), valid(Read(path, original)), text(original) {}
+    explicit Transaction(const std::wstring &file) : path(file), valid(Read(path, original)), text(original) {}
     bool Prepare(std::wstring &error) {
         if (!valid) error = L"无法读取 groups.ini，未保存设置。";
-        else if (text == original || pending.Prepare(text)) return true;
+        else if (text == original || PrepareText(pending, path, text)) return true;
         else error = L"无法写入配置草稿，请检查目录权限和文件大小。";
         return false;
     }
@@ -58,7 +43,7 @@ class Transaction {
         if (text == original) return true;
         std::wstring current;
         if (!Read(path, current) || current != original) error = L"groups.ini 已被修改，请重新加载后再试。";
-        else if (pending.Commit()) return true;
+        else if (pending.Commit(path)) return true;
         else error = L"无法替换 groups.ini，请检查文件权限。";
         return false;
     }
@@ -83,6 +68,27 @@ template <class Visit> inline void Fields(const std::wstring &text, Visit visit)
         auto eq = line.find(L'='); if (eq == line.npos) return;
         auto key = Trim(line.substr(0, eq)); visit(section, Lower(key), Trim(line.substr(eq + 1)), text.find(line, start));
     });
+}
+// 单次读取多个节。顺序和重复键留给调用方处理，只有明确要求映射时才覆盖旧值。
+struct SectionRows {
+    std::vector<std::pair<std::wstring, std::wstring>> rows;
+    std::wstring Get(const wchar_t* key, const std::wstring& fallback = {}, bool (*accept)(const std::wstring&) = nullptr) const {
+        for (auto it = rows.rbegin(); it != rows.rend(); ++it)
+            if (it->first == key && (!accept || accept(it->second))) return it->second;
+        return fallback;
+    }
+    Entries AsMap() const {
+        Entries result;
+        for (const auto& [key, value] : rows) result[key] = value;
+        return result;
+    }
+};
+inline auto Sections(const std::wstring& text) {
+    std::map<std::wstring, SectionRows> sections;
+    Fields(text, [&](const auto& section, const auto& key, const auto& value, size_t) {
+        sections[section].rows.emplace_back(key, value);
+    });
+    return sections;
 }
 inline Entries Section(const std::wstring &text, const std::wstring &name) {
     Entries result;

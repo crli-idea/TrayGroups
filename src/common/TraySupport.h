@@ -24,6 +24,20 @@ inline std::wstring Trim(const std::wstring &s) {
     size_t a = s.find_first_not_of(L" \t\r\n"); if (a == std::wstring::npos) return L"";
     return s.substr(a, s.find_last_not_of(L" \t\r\n") - a + 1);
 }
+// CLI 通过本地代码页时只输出 ASCII，截图元数据保留可读的 Unicode 路径。
+inline std::wstring Json(const std::wstring &value, bool ascii = false) {
+    std::wstring out = L"\"";
+    for (wchar_t c : value) {
+        if (c < 32 || (ascii && c >= 127)) {
+            wchar_t code[7]; swprintf_s(code, L"\\u%04x", (unsigned)c);
+            out += code;
+        } else {
+            if (c == L'"' || c == L'\\') out += L'\\';
+            out += c;
+        }
+    }
+    return out + L'"';
+}
 inline std::string Utf8(const std::wstring &s) {
     int n = WideCharToMultiByte(CP_UTF8, 0, s.data(), (int)s.size(), nullptr, 0, nullptr, nullptr);
     std::string r(n, 0);
@@ -45,6 +59,40 @@ inline bool WriteText(const std::wstring &path, const std::wstring &text) {
 inline bool ReplaceFileAtomically(const std::wstring &from, const std::wstring &to) {
     return MoveFileExW(from.c_str(), to.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH);
 }
+// 只清理由自己成功创建的临时文件。提交前始终关闭句柄，失败时保留原始错误码。
+class PendingFile {
+    std::wstring temp;
+    bool ready = false;
+  public:
+    PendingFile() = default;
+    PendingFile(const PendingFile &) = delete;
+    PendingFile &operator=(const PendingFile &) = delete;
+    const std::wstring &Path() const { return temp; }
+    ~PendingFile() {
+        if (temp.empty()) return;
+        auto error = GetLastError();
+        DeleteFileW(temp.c_str());
+        SetLastError(error);
+    }
+    template<class Writer> bool Create(const std::wstring &target, Writer write) {
+        if (!temp.empty()) return false;
+        auto name = target + L"." + Number(GetCurrentProcessId()) + L"." + Number(GetTickCount64()) + L".tmp";
+        NativeHandles::Handle file(CreateFileW(name.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, nullptr));
+        if (!file) return false;
+        temp = std::move(name);
+        ready = write((HANDLE)file);
+        return ready;
+    }
+    bool Write(const std::wstring &target, const void *bytes, DWORD size) {
+        return Create(target, [&](HANDLE file) { return WriteAll(file, bytes, size) && FlushFileBuffers(file); });
+    }
+    bool Commit(const std::wstring &target, bool replace = true) {
+        if (!ready || !(replace ? ReplaceFileAtomically(temp, target) : MoveFileW(temp.c_str(), target.c_str()))) return false;
+        temp.clear();
+        ready = false;
+        return true;
+    }
+};
 // 统一进程创建和线程句柄释放，调用者只保留需要等待的进程。
 inline NativeHandles::Handle LaunchProcess(const std::wstring &file, const std::wstring &args, const std::wstring &directory, bool hidden = false) {
     auto command = L"\"" + file + L"\" " + args;
@@ -59,10 +107,11 @@ inline NativeHandles::Handle LaunchProcess(const std::wstring &file, const std::
 }
 inline DWORD WindowPid(HWND window) { DWORD pid = 0; GetWindowThreadProcessId(window, &pid); return pid; }
 inline NativeHandles::Handle QueryProcess(DWORD pid) { return NativeHandles::Handle(OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid)); }
+inline uint64_t FileTicks(FILETIME t) { return (uint64_t(t.dwHighDateTime) << 32) | t.dwLowDateTime; }
 inline uint64_t ProcessStart(HANDLE process) {
     FILETIME created, exit, kernel, user;
     if (!process || !GetProcessTimes(process, &created, &exit, &kernel, &user)) return 0;
-    return ((uint64_t)created.dwHighDateTime << 32) | created.dwLowDateTime;
+    return FileTicks(created);
 }
 inline std::wstring ProcessPath(HANDLE process) {
     wchar_t path[32768];

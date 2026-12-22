@@ -28,20 +28,17 @@ static void FoldAssigned(bool recoveryLoaded = false) {
         if (TrayPanel::CanFold(app.icons[n]) && CommandMatches(app.icons[n])) todo.push_back(n);
     if (todo.empty()) return;
     // 仅在需要折叠时复制一份恢复记录，便于落盘失败时回滚。
-    const auto previous = app.recovery.records;
+    auto &records = app.recovery.records;
+    auto previous = records;
     for (size_t n : todo) {
         const auto &item = app.icons[n];
-        // Applications can reveal their icon again after a click or state update.
-        // Reapply the fold even when this runtime already has a recovery record.
-        if (!OwnsHidden(item)) {
-            // 同一窗口/编号可以重新注册另一个 GUID；当前已确认可见时，不能沿用旧地址。
-            app.recovery.records.erase(std::remove_if(app.recovery.records.begin(), app.recovery.records.end(), [&](const Hidden &record) { return record.runtime == item.runtime; }),
-                         app.recovery.records.end());
-            app.recovery.records.push_back({item.toolbar, item.owner, item.id, item.command, item.runtime, false, item.path, item.ownerClass, item.callback,
-                              item.guid, item.usesGuid});
-        }
+        if (OwnsHidden(item)) continue;
+        // 同一窗口/编号可能重新注册另一个 GUID，此时只保留已核验的新地址。
+        auto old = std::find_if(records.begin(), records.end(), [&](const Hidden &h) { return h.runtime == item.runtime; });
+        auto &entry = old == records.end() ? records.emplace_back() : *old;
+        entry = {item.toolbar, item.owner, item.id, item.command, item.runtime, false, item.path, item.ownerClass, item.callback, item.guid, item.usesGuid};
     }
-    if (!WriteRecovery()) { app.recovery.records = previous; return; }
+    if (!WriteRecovery()) { records = std::move(previous); return; }
     if (!EnsureRecoveryGuard()) return;
     std::vector<RuntimeIdentity> rejected;
     // 落盘和看护握手期间图标可能被重建，重新取得一次整批地址。
@@ -54,34 +51,24 @@ static void FoldAssigned(bool recoveryLoaded = false) {
         if (DebugLog::enabled) DebugLog::Write(L"FOLD process=" + item.process + L" id=" + Number(item.id) + L" accepted=" + Number(accepted));
         if (!accepted) { rejected.push_back(item.runtime); LogError(L"此图标不支持折叠，已保留原图标"); }
     }
-    FreeItems(before);
-    // 以 Explorer 再次枚举的实际状态为准。
-    {
-        auto live = ReadTrayLocations();
-        for (auto &item : app.icons) {
-            bool found = false, visible = false;
-            for (const auto &current : live)
-                if (current.runtime == item.runtime) {
-                    found = true;
-                    if (!(current.state & TBSTATE_HIDDEN)) visible = true;
-                }
-            if (DebugLog::enabled && TrayPanel::CanFold(item))
-                DebugLog::Write(L"FOLD verified process=" + item.process + L" id=" + Number(item.id) + L" found=" + Number(found) + L" hidden=" +
-                                Number(found && !visible));
-            if (found) {
-                if (visible) item.state &= ~TBSTATE_HIDDEN;
-                else item.state |= TBSTATE_HIDDEN;
-            }
+    // 同一图标有多个位置时，以任意一处可见为准；恢复日志仍需核对所有位置。
+    auto live = ReadTrayLocations();
+    for (auto &item : app.icons) {
+        bool found = false, visible = false;
+        for (const auto &current : live) if (current.runtime == item.runtime) {
+            found = true;
+            visible |= !(current.state & TBSTATE_HIDDEN);
         }
-        app.recovery.records.erase(std::remove_if(app.recovery.records.begin(), app.recovery.records.end(),
-                                    [&](const Hidden &record) {
-                                        return std::find(rejected.begin(), rejected.end(), record.runtime) != rejected.end() &&
-                                               !RecoveryStillHidden(record, live);
-                                    }),
-                     app.recovery.records.end());
+        if (DebugLog::enabled && TrayPanel::CanFold(item))
+            DebugLog::Write(L"FOLD verified process=" + item.process + L" id=" + Number(item.id) + L" found=" + Number(found) +
+                            L" hidden=" + Number(found && !visible));
+        if (found) item.state = visible ? item.state & ~TBSTATE_HIDDEN : item.state | TBSTATE_HIDDEN;
     }
-    // 成功的隐藏请求在执行前已落盘，仅在拒绝导致记录变化时重写。
-    if (!rejected.empty()) WriteRecovery(true);
+    if (rejected.empty()) return;
+    records.erase(std::remove_if(records.begin(), records.end(), [&](const Hidden &record) {
+        return std::find(rejected.begin(), rejected.end(), record.runtime) != rejected.end() && !RecoveryStillHidden(record, live);
+    }), records.end());
+    WriteRecovery(true);
 }
 // 点击后有些程序会延迟重新显示图标。中间几次仅查看工具栏状态，
 // 旧命令号只用于提示需要重扫，绝不据此直接隐藏或恢复图标。

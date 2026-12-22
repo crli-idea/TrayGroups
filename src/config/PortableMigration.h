@@ -9,7 +9,8 @@ inline bool Migrate(const std::wstring &directory, std::wstring (*captureSection
     std::vector<std::wstring> archive;
     auto append = [&](const std::wstring &part) { if (!merged.empty()) merged += L"\n\n"; merged += part; };
     auto capture = directory + L"\\config.json";
-    if (Section(original, L"[capture]").empty()) {
+    const auto sections = Sections(original);
+    if (!sections.count(L"[capture]")) {
         bool nested = GetFileAttributesW(capture.c_str()) == INVALID_FILE_ATTRIBUTES;
         if (nested) capture = directory + L"\\ScreenCaptureTimer\\config.json";
         std::wstring json;
@@ -20,13 +21,13 @@ inline bool Migrate(const std::wstring &directory, std::wstring (*captureSection
     }
     auto defaults = directory + L"\\wallpapers.ini"; auto profile = directory + L"\\wallpaper-selection.ini";
     std::wstring text;
-    if (Section(original, L"[byresolution]").empty() && GetFileAttributesW(defaults.c_str()) != INVALID_FILE_ATTRIBUTES) {
+    if (!sections.count(L"[byresolution]") && GetFileAttributesW(defaults.c_str()) != INVALID_FILE_ATTRIBUTES) {
         if (!Read(defaults, text)) return false;
         auto images = Section(text, L"[byresolution]"); if (images.empty()) return false;
         append(Serialize(L"[ByResolution]", images));
         archive.push_back(L"wallpapers.ini");
     }
-    if (Section(original, L"[wallpaper]").empty() && Section(original, L"[monitors]").empty() &&
+    if (!sections.count(L"[wallpaper]") && !sections.count(L"[monitors]") &&
         GetFileAttributesW(profile.c_str()) != INVALID_FILE_ATTRIBUTES) {
         if (!Read(profile, text)) return false;
         auto position = Section(text, L"[settings]")[L"position"];
