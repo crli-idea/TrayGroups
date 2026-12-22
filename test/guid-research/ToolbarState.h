@@ -3,6 +3,7 @@
 #include <commctrl.h>
 #include <cstdint>
 #include <map>
+#include "../../src/tray/TrayTypes.h"
 
 namespace GuidResearch {
 // 只读核对真实工具栏状态。GetRect 在本机隐藏后仍可能返回缓存矩形，不能作为隐藏依据。
@@ -43,9 +44,9 @@ inline BOOL CALLBACK ReadChild(HWND window, LPARAM context) {
             RemoteData data = {};
             if (!Send(window, TB_GETBUTTON, index, (LPARAM)buffer, ok) || !ok ||
                 !Read(process, buffer, button) || !button.dwData ||
-                !Read(process, (void *)button.dwData, data) || !IsWindow((HWND)data.owner))
+                !Read(process, (void *)button.dwData, data) || !IsWindow(TrayOwner(data.owner)))
                 continue;
-            auto key = std::make_pair((ULONG_PTR)data.owner, data.id);
+            auto key = std::make_pair((ULONG_PTR)TrayOwner(data.owner), data.id);
             bool hidden = (button.fsState & TBSTATE_HIDDEN) != 0;
             auto previous = states.find(key);
             if (previous == states.end())
@@ -75,7 +76,7 @@ inline ToolbarStates ReadToolbarStates() {
 }
 inline bool HasToolbarState(HWND owner, UINT id, bool hidden) {
     auto states = ReadToolbarStates();
-    auto item = states.find({(ULONG_PTR)owner, id});
+    auto item = states.find({(ULONG_PTR)TrayOwner((ULONG_PTR)owner), id});
     return item != states.end() && item->second == hidden;
 }
 } // namespace GuidResearch

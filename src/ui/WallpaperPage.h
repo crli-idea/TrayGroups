@@ -1,9 +1,6 @@
 #pragma once
-namespace PortableIni {
-class Transaction;
-}
+namespace PortableIni { class Transaction; }
 #include "../wallpaper/DesktopWallpaper.h"
-
 namespace WallpaperPage {
 void Initialize(HWND page, const std::wstring &directory);
 bool Apply(HWND page, std::wstring &error, PortableIni::Transaction *update = nullptr);

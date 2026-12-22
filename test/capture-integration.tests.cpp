@@ -6,7 +6,7 @@ static std::atomic<unsigned> captures{0};
 static std::atomic<int> workerPriority{THREAD_PRIORITY_ERROR_RETURN};
 static bool FakeCapture(const CaptureTimer::Preferences&){++captures;workerPriority=GetThreadPriority(GetCurrentThread());return outcome;}
 static LRESULT CALLBACK Receiver(HWND h,UINT msg,WPARAM w,LPARAM l){
-    if(msg==CaptureTimer::CompletionMessage()||msg==WM_COMMAND)return MainProc(h,msg,w,l);
+    if(msg==CaptureTimer::IntegratedDone||msg==WM_COMMAND)return MainProc(h,msg,w,l);
     return DefWindowProcW(h,msg,w,l);
 }
 static bool WaitForCompletion(){
@@ -221,7 +221,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,LPWSTR,int){
     WriteText(baseDir+L"\\wallpapers.ini",L"[ByResolution]\n640x480=resources\\default.jpg\n");
     WriteText(baseDir+L"\\wallpaper-selection.ini",L"[Settings]\nPosition=3\n[Monitors]\ntest=chosen.jpg\n");
     CaptureTimer::Initialize(mainWindow,baseDir,ReadText(configPath));CaptureTimer::testCapture=FakeCapture;
-    KillTimer(mainWindow,CaptureTimer::TimerId());
+    KillTimer(mainWindow,CaptureTimer::IntegratedTimer);
     auto merged = ReadText(configPath);
     check(CaptureTimer::GetPreferences().intervalMinutes == 30 &&
               CaptureTimer::GetPreferences().directory == L"C:\\测试" &&

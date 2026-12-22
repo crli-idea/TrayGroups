@@ -1,33 +1,22 @@
 #pragma once
-namespace PortableIni {
-class Transaction;
-}
+namespace PortableIni { class Transaction; }
 #include <windows.h>
 #include <shobjidl.h>
 #include <string>
 #include <vector>
-
 // 按需访问 Windows 壁纸服务；不创建常驻窗口、线程或图片缓存。
 namespace Wallpaper {
 struct Monitor {
-    std::wstring devicePath, source, name, manufacturer, product, serial, identity, image;
-    RECT rect = {};
+    std::wstring devicePath, source, name, manufacturer, product, serial, identity, image; RECT rect = {};
     bool primary = false, connected = false, portableIdentity = false;
 };
-struct Snapshot {
-    std::vector<Monitor> monitors;
-    DESKTOP_WALLPAPER_POSITION position = DWPOS_FILL;
-    bool slideshow = false;
-};
-struct Change {
-    Monitor monitor;
-    std::wstring image;
-};
+struct Snapshot { std::vector<Monitor> monitors; DESKTOP_WALLPAPER_POSITION position = DWPOS_FILL; bool slideshow = false; };
+struct Change { Monitor monitor; std::wstring image; };
+HBITMAP Thumbnail(const std::wstring &path, SIZE size);
 bool Read(Snapshot &snapshot, std::wstring &error);
 // 在调用系统前重新验证设备路径、硬件身份和图片；不以显示编号重新绑定。
-bool Apply(const std::vector<Change> &changes, DESKTOP_WALLPAPER_POSITION position,
-           bool changePosition, std::wstring &error, const std::wstring &saveDirectory = L"",
-           PortableIni::Transaction *update = nullptr);
+bool Apply(const std::vector<Change> &changes, DESKTOP_WALLPAPER_POSITION position, bool changePosition, std::wstring &error,
+           const std::wstring &saveDirectory = L"", PortableIni::Transaction *update = nullptr);
 bool Reapply(const std::wstring &directory, std::wstring &error);
 std::wstring Label(const Monitor &monitor);
 // defaults/groups.ini 打包为程序旁 groups.ini；相对路径以程序目录为基准。

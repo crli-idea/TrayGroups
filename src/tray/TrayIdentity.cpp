@@ -5,87 +5,59 @@
 
 namespace TrayIdentity {
 using namespace TraySupport;
-uint64_t ProcessStart(HANDLE process) {
-    FILETIME created, exit, kernel, user;
-    if (!GetProcessTimes(process, &created, &exit, &kernel, &user))
-        return 0;
-    return ((uint64_t)created.dwHighDateTime << 32) | created.dwLowDateTime;
-}
 bool RuntimeAlive(const RuntimeIdentity &identity) {
-    if (!identity.Valid() || !IsWindow(identity.owner))
-        return false;
-    DWORD pid = 0;
-    GetWindowThreadProcessId(identity.owner, &pid);
-    if (pid != identity.pid)
-        return false;
+    if (!identity.Valid() || !IsWindow(identity.owner)) return false;
+    DWORD pid = TraySupport::WindowPid(identity.owner); if (pid != identity.pid) return false;
     // 无法查询旧进程时保留原绑定和恢复记录，避免误操作另一个窗口。
-    NativeHandles::Handle process(OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid));
-    if (!process)
-        return true;
+    auto process = TraySupport::QueryProcess(pid); if (!process) return true;
     uint64_t started = ProcessStart(process);
     return !started || started == identity.started;
 }
 std::wstring StableClass(std::wstring name) {
     name = Lower(name);
     // ATL/WinForms include process-specific addresses; never persist those.
-    if (name.find(L"atl:") == 0)
-        name = L"atl";
+    if (name.find(L"atl:") == 0) name = L"atl";
     size_t p = name.find(L".app.");
-    if (name.find(L"windowsforms") == 0 && p != std::wstring::npos)
-        name.resize(p);
+    if (name.find(L"windowsforms") == 0 && p != std::wstring::npos) name.resize(p);
     return name;
 }
 static std::wstring KeyPart(const std::wstring &text) {
     std::wstring out;
     const wchar_t *hex = L"0123456789abcdef";
     for (wchar_t c : Lower(text))
-        if (c == L'%' || c == L'|' || c == L'=' || c == L'\r' || c == L'\n' || c == L'[' ||
-            c == L']') {
+        if (c == L'%' || c == L'|' || c == L'=' || c == L'\r' || c == L'\n' || c == L'[' || c == L']') {
             out += L'%';
             out += hex[(c >> 4) & 15];
             out += hex[c & 15];
-        } else
-            out += c;
+        } else out += c;
     return out;
 }
 std::wstring GuidKey(const GUID &guid) {
     wchar_t text[40];
-    swprintf_s(text, L"%08x-%04x-%04x-%02x%02x-%02x%02x%02x%02x%02x%02x", guid.Data1, guid.Data2,
-               guid.Data3, guid.Data4[0], guid.Data4[1], guid.Data4[2], guid.Data4[3],
-               guid.Data4[4], guid.Data4[5], guid.Data4[6], guid.Data4[7]);
+    swprintf_s(text, L"%08x-%04x-%04x-%02x%02x-%02x%02x%02x%02x%02x%02x", guid.Data1, guid.Data2, guid.Data3, guid.Data4[0], guid.Data4[1],
+               guid.Data4[2], guid.Data4[3], guid.Data4[4], guid.Data4[5], guid.Data4[6], guid.Data4[7]);
     return text;
 }
 std::wstring IconKey(const TrayItem &i, const std::wstring &mode) {
     // 保存的键只用于寻找候选图标；真正隐藏/转发前还必须核对运行时身份。
     // GUID 模式拿不到 GUID 时沿用路径、窗口类、编号，不能编造稳定身份。
-    if (i.path.empty())
-        return L""; // A PID is not a durable identity.
-    std::wstring path = KeyPart(i.path);
-    if (mode == L"path")
-        return L"path|" + path;
-    if (mode == L"path-class")
-        return i.ownerClass.empty()
-                   ? L""
-                   : L"path-class|" + path + L"|" + KeyPart(StableClass(i.ownerClass));
+    if (i.path.empty()) return L""; // A PID is not a durable identity.
+    std::wstring path = KeyPart(i.path); if (mode == L"path") return L"path|" + path;
+    if (mode == L"path-class") return i.ownerClass.empty() ? L"" : L"path-class|" + path + L"|" + KeyPart(StableClass(i.ownerClass));
     if (mode == L"path-guid") {
         GUID empty = {};
-        if (i.usesGuid && memcmp(&i.guid, &empty, sizeof(empty)))
-            return mode + L"|" + path + L"|" + GuidKey(i.guid);
+        if (i.usesGuid && memcmp(&i.guid, &empty, sizeof(empty))) return mode + L"|" + path + L"|" + GuidKey(i.guid);
         return IconKey(i, L"path-class-id");
     }
-    if (mode == L"path-id")
-        return mode + L"|" + path + L"|" + Number(i.id);
-    return mode + L"|" + path + L"|" + KeyPart(StableClass(i.ownerClass)) + L"|" +
-           (mode == L"path-class-tip" ? KeyPart(i.tip) : Number(i.id));
+    if (mode == L"path-id") return mode + L"|" + path + L"|" + Number(i.id);
+    return mode + L"|" + path + L"|" + KeyPart(StableClass(i.ownerClass)) + L"|" + (mode == L"path-class-tip" ? KeyPart(i.tip) : Number(i.id));
 }
 // 精确的旧规则优先。自动模式为单图标保留短键，与 [Paths] 的整路径规则分开。
 std::vector<std::wstring> CandidateKeys(const TrayItem &item, const std::wstring &mode) {
-    if (item.path.empty())
-        return {};
+    if (item.path.empty()) return {};
     std::vector<std::wstring> keys{IconKey(item, mode)};
     if (mode == L"path-guid") {
-        if (!item.usesGuid && !item.ownerClass.empty())
-            keys.push_back(IconKey(item, L"path-class"));
+        if (!item.usesGuid && !item.ownerClass.empty()) keys.push_back(IconKey(item, L"path-class"));
         keys.push_back(IconKey(item, L"path"));
     }
     return keys;
@@ -94,101 +66,57 @@ using KeyCounts = std::map<std::wstring, unsigned>;
 static KeyCounts CountKeys(const std::vector<TrayItem> &icons, const std::wstring &mode) {
     KeyCounts counts;
     for (const auto &item : icons)
-        for (const auto &key : CandidateKeys(item, mode))
-            ++counts[key];
+        for (const auto &key : CandidateKeys(item, mode)) ++counts[key];
     return counts;
 }
-static std::wstring UniqueKey(const TrayItem &item, const std::wstring &mode,
-                              const KeyCounts &counts) {
+static std::wstring UniqueKey(const TrayItem &item, const std::wstring &mode, const KeyCounts &counts) {
     auto keys = CandidateKeys(item, mode);
-    for (auto it = keys.rbegin(); it != keys.rend(); ++it) {
-        auto found = counts.find(*it);
-        if (found != counts.end() && found->second == 1)
-            return *it;
-    }
-    return L"";
+    for (auto it = keys.rbegin(); it != keys.rend(); ++it)
+        if (auto found = counts.find(*it); found != counts.end() && found->second == 1) return *it;
+    return {};
 }
-std::wstring AssignmentKey(const TrayItem &item, const std::wstring &mode,
-                           const std::vector<TrayItem> &icons) {
+std::wstring AssignmentKey(const TrayItem &item, const std::wstring &mode, const std::vector<TrayItem> &icons) {
     return UniqueKey(item, mode, CountKeys(icons, mode));
 }
 
-MatchResult Matcher::FindGroup(const TrayItem &item,
-                               const std::map<std::wstring, unsigned> *counts) const {
-    MatchResult result;
+MatchResult Matcher::FindGroup(const TrayItem &item, const std::map<std::wstring, unsigned> *counts) const {
     // 单图标规则优先于整路径/程序规则。出现冲突或重复匹配时必须待确认，
     // 不能退回更宽泛的规则，否则容易把同一 Explorer 的其他图标一起隐藏。
     for (const auto &key : CandidateKeys(item, settings.iconMatch)) {
         auto rule = settings.assignments.find(key);
-        if (rule == settings.assignments.end())
-            continue;
-        result.key = key;
-        auto count =
-            counts ? counts->find(key) : std::map<std::wstring, unsigned>::const_iterator{};
-        if (state.pendingRules.count(key) ||
-            (counts && count != counts->end() && count->second != 1)) {
-            result.pending = true;
-            result.status = L"待确认：多个图标符合规则";
-            return result;
-        }
+        if (rule == settings.assignments.end()) continue;
+        bool unique = counts && counts->count(key) && counts->at(key) == 1;
+        if (state.pendingRules.count(key) || (counts && !unique)) return {{}, key, L"待确认：多个图标符合规则", true};
         auto binding = state.ruleBindings.find(key);
-        if (key.find(L"path-guid|") != 0 && item.runtime.Valid() &&
-            binding != state.ruleBindings.end() && !(binding->second == item.runtime)) {
+        if (key.find(L"path-guid|") != 0 && item.runtime.Valid() && binding != state.ruleBindings.end() && !(binding->second == item.runtime)) {
             // 旧窗口失效后可重新匹配唯一的自动规则。点击和恢复仍核对原运行时身份。
             bool automatic = key.find(L"path|") == 0 || key.find(L"path-class|") == 0;
-            bool exact =
-                key.find(L"path-class-id|") == 0 && !item.ownerClass.empty() && !item.usesGuid;
-            bool canRebind = counts && count != counts->end() && count->second == 1 &&
-                             (automatic || exact) && item.addressKnown &&
-                             !RuntimeAlive(binding->second);
-            if (!canRebind) {
-                result.pending = true;
-                result.status = L"待确认：图标已重新创建";
-                return result;
-            }
+            bool exact = key.find(L"path-class-id|") == 0 && !item.ownerClass.empty() && !item.usesGuid;
+            bool canRebind = unique && (automatic || exact) && item.addressKnown && !RuntimeAlive(binding->second);
+            if (!canRebind) return {{}, key, L"待确认：图标已重新创建", true};
         }
-        result.group = rule->second;
-        result.status = result.group.empty() ? L"已单独取消分组" : L"单图标规则匹配";
-        return result;
+        return {rule->second, key, rule->second.empty() ? L"已单独取消分组" : L"单图标规则匹配"};
     }
-    auto path = settings.pathAssignments.find(Lower(item.path));
-    if (path != settings.pathAssignments.end()) {
-        result.group = path->second;
-        result.status = L"按完整路径分组";
-        return result;
-    }
-    auto program = settings.programAssignments.find(Lower(item.process));
-    if (program != settings.programAssignments.end()) {
-        result.group = program->second;
-        result.status = L"按程序名分组";
-        return result;
-    }
-    result.status = L"未分组";
-    return result;
+    if (auto it = settings.pathAssignments.find(Lower(item.path)); it != settings.pathAssignments.end()) return {it->second, {}, L"按完整路径分组"};
+    if (auto it = settings.programAssignments.find(Lower(item.process)); it != settings.programAssignments.end())
+        return {it->second, {}, L"按程序名分组"};
+    return {{}, {}, L"未分组"};
 }
-std::wstring Matcher::GroupFor(const TrayItem &item,
-                               const std::map<std::wstring, unsigned> *counts) const {
-    auto match = FindGroup(item, counts);
-    return match.pending ? L"" : match.group;
-}
+std::wstring Matcher::GroupFor(const TrayItem &item, const KeyCounts *counts) const { return FindGroup(item, counts).group; }
 void Matcher::ResolveGroups(std::vector<TrayItem> &list) {
     // 歧义在本次运行中保持待确认，即使重复图标消失，也不自动认领剩下的那个。
     auto counts = CountKeys(list, settings.iconMatch);
     for (const auto &count : counts)
-        if (count.second > 1 && settings.assignments.count(count.first))
-            state.pendingRules.insert(count.first);
+        if (count.second > 1 && settings.assignments.count(count.first)) state.pendingRules.insert(count.first);
     for (auto &item : list) {
         auto match = FindGroup(item, &counts);
         item.key = match.key.empty() ? UniqueKey(item, settings.iconMatch, counts) : match.key;
         if (item.owner && !item.runtime.Valid() && !match.group.empty()) {
-            match.pending = true;
-            match.status = L"待确认：无法核对程序身份";
+            match.pending = true; match.status = L"待确认：无法核对程序身份";
         }
-        item.pending = match.pending;
-        item.matchStatus = match.status;
+        item.pending = match.pending; item.matchStatus = match.status;
         item.group = match.pending ? L"" : match.group;
-        if (!match.pending && item.runtime.Valid() && !match.key.empty())
-            state.ruleBindings[match.key] = item.runtime;
+        if (!match.pending && item.runtime.Valid() && !match.key.empty()) state.ruleBindings[match.key] = item.runtime;
     }
 }
 void Matcher::ForgetRule(const std::wstring &key) {
@@ -198,37 +126,26 @@ void Matcher::ForgetRule(const std::wstring &key) {
 }
 bool SameRuntime(const TrayItem &a, const TrayItem &b) {
     // PID 和 HWND 都可能被系统复用；创建时间与回调信息一起核验，避免操作新图标。
-    return a.owner == b.owner && a.id == b.id && a.runtime.Valid() && b.runtime.Valid() &&
-           a.runtime == b.runtime && a.usesGuid == b.usesGuid &&
-           (!a.usesGuid || !memcmp(&a.guid, &b.guid, sizeof(GUID))) &&
-           Lower(a.path) == Lower(b.path) &&
+    return a.owner == b.owner && a.id == b.id && a.runtime.Valid() && b.runtime.Valid() && a.runtime == b.runtime && a.usesGuid == b.usesGuid &&
+           (!a.usesGuid || !memcmp(&a.guid, &b.guid, sizeof(GUID))) && Lower(a.path) == Lower(b.path) &&
            StableClass(a.ownerClass) == StableClass(b.ownerClass) && a.callback == b.callback;
 }
 
 std::wstring RulePath(const std::wstring &key) {
-    size_t a = key.find(L'|');
-    if (a == std::wstring::npos)
-        return L"";
-    if (key.find(L"path-") != 0 && key.find(L"path|") != 0)
-        return key.substr(0, a);
+    size_t a = key.find(L'|'); if (a == std::wstring::npos) return L"";
+    if (key.find(L"path-") != 0 && key.find(L"path|") != 0) return key.substr(0, a);
     size_t b = key.find(L"path|") == 0 ? key.size() : key.find(L'|', a + 1);
-    if (b == std::wstring::npos)
-        return L"";
+    if (b == std::wstring::npos) return L"";
     std::wstring out, part = key.substr(a + 1, b - a - 1);
     for (size_t n = 0; n < part.size(); n++) {
         if (part[n] == L'%' && n + 2 < part.size()) {
             wchar_t hex[3] = {part[n + 1], part[n + 2], 0};
             wchar_t *end = nullptr;
             long value = wcstol(hex, &end, 16);
-            if (end == hex + 2) {
-                out += (wchar_t)value;
-                n += 2;
-                continue;
-            }
+            if (end == hex + 2) { out += (wchar_t)value; n += 2; continue; }
         }
         out += part[n];
     }
     return out;
 }
-
 } // namespace TrayIdentity

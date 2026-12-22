@@ -1,5 +1,7 @@
 #define NATIVE_TEST_BUILD
 #include "../src/app/TrayGroups.cpp"
+#include "TrayVisibility.tests.h"
+#include "guid-research/TrayNotifySnapshot.h"
 
 static const UINT ActCallback=WM_APP+2;
 // Isolated regression harness: two icons owned by this process, no clicks on user apps.
@@ -35,7 +37,7 @@ static LRESULT CALLBACK TestProc(HWND h,UINT msg,WPARAM w,LPARAM l) {
     }
     if(buttonHostMessages&&(msg==RestoreAllApp||msg==RefreshApp||msg==WM_COMMAND))
         return MainProc(h,msg,w,l);
-    if(buttonHostMessages&&msg==CaptureTimer::CompletionMessage()){CaptureTimer::OnCompletion(w!=0);return 0;}
+    if(buttonHostMessages&&msg==CaptureTimer::IntegratedDone){CaptureTimer::OnCompletion(w!=0);return 0;}
     return DefWindowProcW(h,msg,w,l);
 }
 static bool PumpUntil(size_t count) { DWORD start=GetTickCount();MSG m;do{while(PeekMessageW(&m,nullptr,0,0,PM_REMOVE)){TranslateMessage(&m);DispatchMessageW(&m);}if(testEvents.size()>=count)return true;Sleep(1);}while(GetTickCount()-start<1000);return false; }
@@ -444,8 +446,8 @@ static bool GuidRegression(std::wstring& report) {
     auto previousRecovery=recoveryPath;recoveryPath=baseDir+L"\\guid-test-restore.tsv";
     auto actual=ReadTray();auto snapshot=TrayGuid::ReadSnapshot();
     for(const auto& item:actual)if(item.usesGuid&&!(item.state&TBSTATE_HIDDEN)){
-        GUID resolved={};check(TrayGuid::FindLiveGuid(snapshot,item.owner,item.id,item.path,resolved)&&IsEqualGUID(resolved,item.guid),L"live GUID comes from generic Explorer metadata");
-        check(!TrayGuid::FindLiveGuid(snapshot,item.owner,item.id,item.path+L".wrong",resolved),L"wrong executable path cannot claim a live GUID");
+        GUID resolved={};check(GuidResearch::FindLiveGuid(snapshot,item.owner,item.id,item.path,resolved)&&IsEqualGUID(resolved,item.guid),L"live GUID comes from generic Explorer metadata");
+        check(!GuidResearch::FindLiveGuid(snapshot,item.owner,item.id,item.path+L".wrong",resolved),L"wrong executable path cannot claim a live GUID");
     }
     FreeItems(actual);
     bool oldFold=settingsConfig.foldIcons;settingsConfig.foldIcons=true;testingOwnIcons=true;
@@ -512,7 +514,7 @@ static int UiSelfTest(bool layoutOnly) {
     c.lpfnWndProc=ResourceProc;c.lpszClassName=L"Crli.TrayGroups.Resources";RegisterClassW(&c);
     CaptureTimer::MakeDirectories(baseDir+L"\\native-ui-capture");
     CaptureTimer::Initialize(mainWindow,baseDir+L"\\native-ui-capture", ReadText(baseDir+L"\\native-ui-capture\\groups.ini"));
-    KillTimer(mainWindow,CaptureTimer::TimerId());
+    KillTimer(mainWindow,CaptureTimer::IntegratedTimer);
     if (layoutOnly) {
         configPath = baseDir + L"\\layout-test.ini";
         std::wstring report;
