@@ -76,7 +76,7 @@ static bool AddIcons(HINSTANCE instance) {
     return Shell_NotifyIconW(NIM_ADD, &n) && ok;
 }
 static Hidden Record(const TrayItem& item) {
-    Hidden r     = {item.toolbar, item.runtime};
+    Hidden r     = {item.runtime};
     r.path       = item.path;
     r.ownerClass = item.ownerClass;
     r.callback   = item.callback;
@@ -165,7 +165,7 @@ static void BatchVisibilityTests() {
     for (auto& item : app.icons)
         if (item.id != 8105)
             item.group.clear();
-    app.RestoreUnassigned();
+    app.RestoreHidden(TraySession::RestoreScope::Unassigned);
     std::vector<Hidden> journal;
     Check(ReadRecoveryFile(app.recovery.path, journal) && journal.size() == 1 && journal.front().runtime.id == 8105 &&
               VisibleAtRuntime(FindIcon(8101).runtime) && VisibleAtRuntime(FindIcon(8104).runtime) && PresentHidden(8102) && PresentHidden(8105),
@@ -195,7 +195,7 @@ static void JournalTests() {
           L"GUID and original state are committed to version 3 journal before hiding");
     WIN32_FILE_ATTRIBUTE_DATA before = {}, after = {};
     bool                      recorded = GetFileAttributesExW(app.recovery.path.c_str(), GetFileExInfoStandard, &before) != FALSE;
-    app.RestoreUnassigned();
+    app.RestoreHidden(TraySession::RestoreScope::Unassigned);
     app.FoldAssigned();
     Check(recorded && GetFileAttributesExW(app.recovery.path.c_str(), GetFileExInfoStandard, &after) &&
               CompareFileTime(&before.ftLastWriteTime, &after.ftLastWriteTime) == 0 && PresentHidden(8101),
@@ -213,7 +213,7 @@ static void JournalTests() {
     app.recovery.records.clear();
     app.RestoreHidden();
     auto pending = ReadText(app.recovery.path);
-    app.RestoreUnassigned();
+    app.RestoreHidden(TraySession::RestoreScope::Unassigned);
     app.rules.config.foldIcons = true;
     app.icons.clear();
     app.FoldAssigned();
@@ -236,7 +236,7 @@ static void JournalTests() {
     app.recovery.records.clear();
     app.icons = {a, b};
     app.icons[1].group.clear();
-    app.RestoreUnassigned();
+    app.RestoreHidden(TraySession::RestoreScope::Unassigned);
     Check(PresentHidden(8102) && app.recovery.records.empty(), L"refresh also preserves an originally hidden icon when its group is removed");
     Hidden stale = Record(b);
     stale.runtime.started--;

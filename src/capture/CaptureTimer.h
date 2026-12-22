@@ -13,10 +13,8 @@ bool                  IsBusy();
 // 属性页编辑使用值副本；校验不写盘，应用成功后重新计算下次截图时间。
 struct Preferences {
     std::wstring directory, format = L"HH-mm";
-    unsigned     intervalMinutes = 10;
-    bool         operator!=(const Preferences& other) const {
-        return directory != other.directory || format != other.format || intervalMinutes != other.intervalMinutes;
-    }
+    unsigned     intervalMinutes                      = 10;
+    bool         operator==(const Preferences&) const = default;
 };
 Preferences GetPreferences();
 SIZE_T      PeakPrivateWorkingSet();

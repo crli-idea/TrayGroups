@@ -174,7 +174,7 @@ static void Load(const std::wstring& text) {
     next.directory = fields[L"outputdirectory"];
     if (next.directory.empty())
         next.directory = L"Captures";
-    if (next.directory.find(L"\\\\") != 0 && !(next.directory.size() > 1 && next.directory[1] == L':'))
+    if (!next.directory.starts_with(L"\\\\") && !(next.directory.size() > 1 && next.directory[1] == L':'))
         next.directory = root + L"\\" + next.directory;
     if (!fields[L"filenameformat"].empty())
         next.format = fields[L"filenameformat"];
@@ -221,15 +221,12 @@ static BOOL CALLBACK MonitorProc(HMONITOR h, HDC, LPRECT, LPARAM p) {
     return TRUE;
 }
 static void SampleCapture() {
-    SIZE_T n = NativeResources::Read().privateWorking, old = capturePeak.load();
-    while (n > old && !capturePeak.compare_exchange_weak(old, n)) {
-    };
+    capturePeak = std::max(capturePeak.load(), NativeResources::Read().privateWorking);
 }
 
 class PngWriter {
     HANDLE                     file;
     z_stream                   stream = {};
-    bool                       ready  = false;
     std::vector<unsigned char> output, filtered;
     bool                       Chunk(const char* type, const unsigned char* data, unsigned size) {
         uint32_t length = _byteswap_ulong(size);
@@ -263,7 +260,7 @@ class PngWriter {
   public:
     PngWriter(HANDLE f) : file(f), output(32768) {}
     ~PngWriter() {
-        if (ready)
+        if (stream.state)
             deflateEnd(&stream);
     }
     bool Begin(int width, int height) {
@@ -280,7 +277,6 @@ class PngWriter {
             return false;
         stream.next_out  = output.data();
         stream.avail_out = output.size();
-        ready            = true;
         return true;
     }
     bool Row(const unsigned char* bgr, int width) {
@@ -293,11 +289,7 @@ class PngWriter {
         stream.avail_in = filtered.size();
         return Compress(Z_NO_FLUSH);
     }
-    bool Finish() {
-        stream.next_in  = nullptr;
-        stream.avail_in = 0;
-        return Compress(Z_FINISH) && Chunk("IEND", nullptr, 0);
-    }
+    bool Finish() { return Compress(Z_FINISH) && Chunk("IEND", nullptr, 0); }
 };
 static bool EncodeDesktop(HANDLE file, const std::vector<Monitor>& monitors, RECT bounds) {
     int width = bounds.right - bounds.left, height = bounds.bottom - bounds.top;
@@ -319,35 +311,32 @@ static bool EncodeDesktop(HANDLE file, const std::vector<Monitor>& monitors, REC
     NativeHandles::Selection selected(memory, bitmap);
     if (!selected.Valid())
         return false;
-    bool ok = true;
-    {
-        PngWriter writer(file);
-        ok = writer.Begin(width, height);
-        SampleCapture();
-        for (int y = 0; ok && y < height; y += rows) {
-            int count = std::min(rows, height - y);
-            memset(pixels, 0, stride * count);
-            RECT strip = {bounds.left, bounds.top + y, bounds.right, bounds.top + y + count};
-            for (auto& monitor : monitors) {
-                RECT intersect;
-                if (IntersectRect(&intersect, &strip, &monitor.rect))
-                    if (!BitBlt(memory, intersect.left - bounds.left, intersect.top - strip.top, intersect.right - intersect.left,
-                                intersect.bottom - intersect.top, desktop, intersect.left, intersect.top, SRCCOPY | CAPTUREBLT)) {
-                        ok = false;
-                        break;
-                    }
-            }
-            GdiFlush();
-            for (int row = 0; ok && row < count; row++)
-                ok = writer.Row((unsigned char*)pixels + row * stride, width);
-            if (y == 0 || y + rows >= height)
-                SampleCapture();
+    PngWriter writer(file);
+    if (!writer.Begin(width, height))
+        return false;
+    SampleCapture();
+    for (int y = 0; y < height; y += rows) {
+        int count = std::min(rows, height - y);
+        memset(pixels, 0, stride * count);
+        RECT strip{bounds.left, bounds.top + y, bounds.right, bounds.top + y + count};
+        for (const auto& monitor : monitors) {
+            RECT part;
+            if (!IntersectRect(&part, &strip, &monitor.rect))
+                continue;
+            if (!BitBlt(memory, part.left - strip.left, part.top - strip.top, part.right - part.left, part.bottom - part.top, desktop, part.left,
+                        part.top, SRCCOPY | CAPTUREBLT))
+                return false;
         }
-        if (ok)
-            ok = writer.Finish();
-        SampleCapture();
+        GdiFlush();
+        for (int row = 0; row < count; ++row)
+            if (!writer.Row(static_cast<unsigned char*>(pixels) + row * stride, width))
+                return false;
+        if (y == 0 || y + rows >= height)
+            SampleCapture();
     }
-    return ok;
+    bool saved = writer.Finish();
+    SampleCapture();
+    return saved;
 }
 // 文件完整关闭后才发布 .png，重名时只重试改名，不重复截图。
 static bool SavePng(const std::wstring& stem, const std::vector<Monitor>& monitors, RECT bounds, std::wstring& path) {
@@ -465,11 +454,9 @@ void OpenFolder() {
 #endif
     ShellExecuteW(mainWindow, L"open", settings.directory.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
 }
-static bool initialized = false;
-void        Initialize(HWND owner, const std::wstring& directory, std::wstring text) {
-    if (initialized)
+void Initialize(HWND owner, const std::wstring& directory, std::wstring text) {
+    if (mainWindow)
         return;
-    initialized   = true;
     mainWindow    = owner;
     stopRequested = false;
     locked        = WTSRegisterSessionNotification(owner, NOTIFY_FOR_THIS_SESSION) && SessionLocked();
@@ -522,7 +509,7 @@ void Reschedule(ULONGLONG now) {
         Log(L"ERROR SetTimer win32=" + std::to_wstring(GetLastError()));
 }
 void ReloadPreferences(const std::wstring& text) {
-    if (initialized) {
+    if (mainWindow) {
         Load(text);
         Reschedule();
     }
@@ -555,13 +542,18 @@ void PrepareStop() {
     stopRequested = true;
     KillTimer(mainWindow, IntegratedTimer);
 }
-std::wstring StatusText(bool compact) {
-    if (!initialized)
-        return L"定时截图尚未初始化";
+static std::wstring NextStatus(bool menu) {
+    if (paused || locked)
+        return paused ? L"定时截图已暂停" : L"锁屏暂停截图";
     SYSTEMTIME t = FromTicks(nextTime);
-    wchar_t    stamp[30];
-    swprintf_s(stamp, L"%02u:%02u", t.wHour, t.wMinute);
-    std::wstring state = busy ? L"正在截图…" : paused ? L"定时截图已暂停" : locked ? L"锁屏暂停截图" : L"下次截图 " + std::wstring(stamp);
+    wchar_t    status[80];
+    swprintf_s(status, menu ? L"下次截图：%02u:%02u（每 %u 分钟）" : L"下次截图 %02u:%02u", t.wHour, t.wMinute, settings.intervalMinutes);
+    return status;
+}
+std::wstring StatusText(bool compact) {
+    if (!mainWindow)
+        return L"定时截图尚未初始化";
+    auto state = busy ? L"正在截图…" : NextStatus(false);
     if (compact)
         return state + L"\r\n" + (completionStatus.find(L"失败") != std::wstring::npos ? L"截图失败" : completionStatus);
     return state + L" · " + completionStatus;
@@ -570,10 +562,7 @@ bool IsPaused() {
     return paused;
 }
 std::wstring MenuStatus() {
-    SYSTEMTIME t = FromTicks(nextTime);
-    wchar_t    status[80];
-    swprintf_s(status, L"下次截图：%02u:%02u（每 %u 分钟）", t.wHour, t.wMinute, settings.intervalMinutes);
-    return paused ? L"定时截图已暂停" : locked ? L"锁屏暂停截图" : status;
+    return NextStatus(true);
 }
 void TogglePause() {
     paused = !paused;
@@ -582,6 +571,6 @@ void TogglePause() {
 void Shutdown() {
     WTSUnRegisterSessionNotification(mainWindow);
     KillTimer(mainWindow, IntegratedTimer);
-    initialized = false;
+    mainWindow = nullptr;
 }
 } // namespace CaptureTimer

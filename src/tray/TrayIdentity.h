@@ -24,6 +24,7 @@ bool         SameRuntime(const TrayItem& first, const TrayItem& second);
 struct MatchState {
     std::map<std::wstring, RuntimeIdentity> ruleBindings;
     std::set<std::wstring>                  pendingRules;
+    bool                                    operator==(const MatchState&) const = default;
     void                                    Forget(const std::wstring& key) {
         ruleBindings.erase(key);
         pendingRules.erase(key);
@@ -45,8 +46,5 @@ struct Grouping {
         bindings.Forget(key);
     }
     bool RulesDiffer(const Grouping& other) const;
-    bool BindingsDiffer(const Grouping& other) const {
-        return bindings.ruleBindings != other.bindings.ruleBindings || bindings.pendingRules != other.bindings.pendingRules;
-    }
 };
 } // namespace TrayIdentity

@@ -28,21 +28,20 @@ struct TraySession {
     std::vector<TrayItem>  ReadTray(bool images = true, HWND exclude = nullptr);
     void                   ResolveAndRefine(const std::vector<TrayItem>& previous, std::vector<TrayItem>& current);
     bool                   OwnsHidden(const TrayItem& item) const;
-    bool                   RestoreUnassigned();
-    void                   FoldAssigned(bool recoveryLoaded = false);
-    bool                   NeedsReFoldScan() const;
-    bool                   WriteRecovery(bool reuseUnchanged = false, const std::wstring* original = nullptr);
-    void                   RestoreHidden();
-    bool                   RetryRestore();
-    void                   MigrateLegacyRecovery();
-    bool                   EnsureRecoveryGuard();
-    int                    RunRecoveryWatch(const std::wstring& arguments);
+    enum class RestoreScope { All, Unassigned };
+    void FoldAssigned(bool recoveryLoaded = false);
+    bool NeedsReFoldScan() const;
+    bool WriteRecovery(bool reuseUnchanged = false, const std::wstring* original = nullptr);
+    bool RestoreHidden(RestoreScope scope = RestoreScope::All);
+    bool RetryRestore();
+    void MigrateLegacyRecovery();
+    bool EnsureRecoveryGuard();
+    int  RunRecoveryWatch(const std::wstring& arguments);
 
   private:
-    bool                RecoveryResult(bool ok, const wchar_t* error);
-    bool                ImportRecovery(std::wstring* original = nullptr);
-    std::vector<Hidden> RestoreBatch(const std::vector<Hidden>& records);
-    static bool         RecoveryStillHidden(const Hidden& record, const std::vector<TrayItem>& live);
+    bool        RecoveryResult(bool ok, const wchar_t* error);
+    bool        ImportRecovery(std::wstring* original = nullptr);
+    static bool RecoveryStillHidden(const Hidden& record, const std::vector<TrayItem>& live);
 };
 bool ReadRecoveryFile(const std::wstring& path, std::vector<Hidden>& records, std::wstring* original = nullptr);
 // 常驻实例、独立恢复和看护共用同一把锁，防止交接时并发改写恢复文件。

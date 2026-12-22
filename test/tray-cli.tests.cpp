@@ -190,7 +190,7 @@ void EditCases() {
     auto prior = batch;
     reversed.pop_back();
     Check(batch.Assign(Scope::Icon, L"变更", {2, 0}, siblings, reversed) == EditResult::Changed &&
-              !batch.RulesDiffer(prior) && !batch.BindingsDiffer(prior),
+              !batch.RulesDiffer(prior) && batch.bindings == prior.bindings,
           "losing a sibling while editing rejects all changes without stale matches");
     siblings.push_back(Icon(40, L"other"));
     const auto otherKey = IconKey(siblings.back(), L"path");
@@ -214,7 +214,7 @@ void EditCases() {
     auto          conflict = shown;
     conflict.push_back(Icon(3, L"one"));
     draft.Preview(conflict);
-    Check(conflict[0].pending && !draft.BindingsDiffer(running), "preview detects a conflict without recording it");
+    Check(conflict[0].pending && draft.bindings == running.bindings, "preview detects a conflict without recording it");
     draft.ResolveGroups(conflict);
     Check(draft.bindings.pendingRules.count(key) && running.bindings.pendingRules.empty(),
           "edits to the copied session cannot change the resident bindings");
@@ -224,7 +224,7 @@ void EditCases() {
     auto moved = shown;
     ++moved[1].runtime.started;
     auto result = draft.Assign(Scope::Icon, L"新分组", {0, 1}, shown, moved);
-    Check(result == EditResult::Changed && !draft.RulesDiffer(running) && !draft.BindingsDiffer(running),
+    Check(result == EditResult::Changed && !draft.RulesDiffer(running) && draft.bindings == running.bindings,
           "a stale second selection rejects the entire batch including the first valid row");
     auto missing = shown;
     missing[1].path.clear();

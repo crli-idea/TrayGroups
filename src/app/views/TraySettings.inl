@@ -327,13 +327,6 @@ static bool ProcessSettingsMessage(MSG& message) {
         DestroyWindow(window);
     return handled;
 }
-static int CALLBACK SettingsSheetCallback(HWND window, UINT message, LPARAM) {
-    if (message == PSCB_INITIALIZED) {
-        app.sheet.window = window;
-        SetWindowSubclass(window, SettingsSheetProc, 1, 0);
-    }
-    return 0;
-}
 static RECT SettingsRect() {
     RECT bounds{};
     GetWindowRect(app.sheet.window, &bounds);
@@ -382,24 +375,22 @@ static void ShowSettings(int page) {
         pages[n].pfnDlgProc  = SettingsPageProc;
         pages[n].lParam      = n;
     }
-    if (!app.icon)
-        app.icon = MakeAppIcon();
     PROPSHEETHEADERW sheet{sizeof(sheet)};
-    sheet.dwFlags     = PSH_MODELESS | PSH_PROPSHEETPAGE | PSH_USECALLBACK | PSH_USEHICON | PSH_NOCONTEXTHELP;
-    sheet.hInstance   = instance;
-    sheet.hIcon       = app.icon;
-    sheet.pszCaption  = L"TrayGroups 设置";
-    sheet.nPages      = SettingsPageCount;
-    sheet.nStartPage  = std::clamp(page, 0, SettingsPageCount - 1);
-    sheet.ppsp        = pages;
-    sheet.pfnCallback = SettingsSheetCallback;
-    auto created      = PropertySheetW(&sheet);
+    sheet.dwFlags    = PSH_MODELESS | PSH_PROPSHEETPAGE | PSH_USEHICON | PSH_NOCONTEXTHELP;
+    sheet.hInstance  = instance;
+    sheet.hIcon      = app.icon;
+    sheet.pszCaption = L"TrayGroups 设置";
+    sheet.nPages     = SettingsPageCount;
+    sheet.nStartPage = std::clamp(page, 0, SettingsPageCount - 1);
+    sheet.ppsp       = pages;
+    app.sheet.window = (HWND)PropertySheetW(&sheet);
     // 无模式属性页返回 HWND，不能按有符号整数的正负判断是否成功。
-    if (!IsWindow((HWND)created)) {
+    if (!IsWindow(app.sheet.window)) {
         app.sheet = {};
         app.LogError(L"设置属性页创建失败");
         return;
     }
+    SetWindowSubclass(app.sheet.window, SettingsSheetProc, 1, 0);
     auto group = app.sheet.pages[GroupsPage], advanced = app.sheet.pages[AdvancedPage];
     app.sheet.list  = GetDlgItem(group, IDC_ICON_LIST);
     app.sheet.group = GetDlgItem(group, IDC_GROUP);

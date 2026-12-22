@@ -11,7 +11,7 @@ class Transaction;
 // 按需访问 Windows 壁纸服务；不创建常驻窗口、线程或图片缓存。
 namespace Wallpaper {
 struct Monitor {
-    std::wstring devicePath, source, name, manufacturer, product, serial, identity, image;
+    std::wstring devicePath, name, manufacturer, product, serial, identity, image;
     RECT         rect    = {};
     bool         primary = false, connected = false, portableIdentity = false;
 };

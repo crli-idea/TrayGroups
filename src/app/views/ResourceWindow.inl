@@ -1,5 +1,4 @@
 #pragma once
-#include "../../ui/UiStyle.h"
 static std::wstring ResourceReport() {
     auto  actual  = NativeResources::Read();
     DWORD handles = 0;
@@ -30,31 +29,23 @@ static std::wstring ResourceReport() {
         result += L"\r\n最近状态：" + app.lastError;
     return result;
 }
-static LRESULT CALLBACK ResourceProc(HWND h, UINT msg, WPARAM w, LPARAM l) {
-    if (msg == WM_TIMER) {
-        SetWindowTextW(app.resources.text, ResourceReport().c_str());
-        return 0;
-    }
-    if (msg == WM_DESTROY) {
-        KillTimer(h, ResourceTimer);
+static INT_PTR CALLBACK ResourceProc(HWND h, UINT msg, WPARAM w, LPARAM) {
+    if (msg == WM_INITDIALOG) {
+        SendMessageW(h, WM_SETICON, ICON_SMALL, (LPARAM)(HICON)app.icon);
+        SetTimer(h, ResourceTimer, 1000, nullptr);
+    } else if (msg == WM_CLOSE || (msg == WM_COMMAND && LOWORD(w) == IDCANCEL)) {
+        return DestroyWindow(h);
+    } else if (msg == WM_DESTROY) {
         app.resources = {};
-        return 0;
-    }
-    return DefWindowProcW(h, msg, w, l);
+        return TRUE;
+    } else if (msg != WM_TIMER || w != ResourceTimer)
+        return FALSE;
+    return SetDlgItemTextW(h, IDC_DETAIL_TEXT, ResourceReport().c_str());
 }
 static void ShowResources() {
-    if (app.resources.window) {
-        SetForegroundWindow(app.resources.window);
-        return;
-    }
-    app.resources.window =
-        CreateWindowExW(WS_EX_APPWINDOW, L"Crli.TrayGroups.Resources", L"TrayGroups · 资源占用", WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU,
-                        CW_USEDEFAULT, CW_USEDEFAULT, 540, 420, nullptr, nullptr, GetModuleHandleW(nullptr), nullptr);
-    UiStyle::FitClient(app.resources.window, 540, 350);
-    app.resources.text = UiStyle::Child(app.resources.window, L"STATIC", ResourceReport().c_str(), SS_NOPREFIX | WS_TABSTOP,
-                                        UiStyle::Scale(app.resources.window, 18), UiStyle::Scale(app.resources.window, 16),
-                                        UiStyle::Scale(app.resources.window, 504), UiStyle::Scale(app.resources.window, 320), 0, app.font);
-    SetTimer(app.resources.window, ResourceTimer, 1000, nullptr);
-    ShowWindow(app.resources.window, SW_SHOW);
-    SetForegroundWindow(app.resources.window);
+    auto& window = app.resources.window;
+    if (!window)
+        window = CreateDialogW(GetModuleHandleW(nullptr), MAKEINTRESOURCEW(IDD_RESOURCES), nullptr, ResourceProc);
+    if (window)
+        SetForegroundWindow(window);
 }

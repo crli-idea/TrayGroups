@@ -38,10 +38,6 @@ struct Service {
             CoUninitialize();
     }
     bool Open(std::wstring& error) {
-#ifdef NATIVE_TEST_BUILD
-        if (testHooks.read && testHooks.setWallpaper && testHooks.setPosition)
-            return true;
-#endif
         HRESULT result = FAILED(initialized) && initialized != RPC_E_CHANGED_MODE
                              ? initialized
                              : CoCreateInstance(CLSID_DesktopWallpaper, nullptr, CLSCTX_ALL, IID_PPV_ARGS(&value));
@@ -107,11 +103,8 @@ void ReadEdid(Monitor& monitor) {
         DecodeEdid(edid, monitor);
     }
 }
-struct DisplayTarget {
-    std::wstring path, source, name;
-};
-std::vector<DisplayTarget> Targets() {
-    std::vector<DisplayTarget> result;
+std::map<std::wstring, std::wstring> Targets() {
+    std::map<std::wstring, std::wstring> result;
     for (int retry = 0; retry < 3; ++retry) {
         UINT32 paths = 0, modes = 0;
         if (GetDisplayConfigBufferSizes(QDC_ONLY_ACTIVE_PATHS, &paths, &modes) != ERROR_SUCCESS)
@@ -126,10 +119,8 @@ std::vector<DisplayTarget> Targets() {
         for (UINT32 n = 0; n < paths; ++n) {
             DISPLAYCONFIG_TARGET_DEVICE_NAME target = {};
             target.header = {DISPLAYCONFIG_DEVICE_INFO_GET_TARGET_NAME, sizeof(target), p[n].targetInfo.adapterId, p[n].targetInfo.id};
-            DISPLAYCONFIG_SOURCE_DEVICE_NAME source{};
-            source.header = {DISPLAYCONFIG_DEVICE_INFO_GET_SOURCE_NAME, sizeof(source), p[n].sourceInfo.adapterId, p[n].sourceInfo.id};
-            if (DisplayConfigGetDeviceInfo(&target.header) == ERROR_SUCCESS && DisplayConfigGetDeviceInfo(&source.header) == ERROR_SUCCESS)
-                result.push_back({target.monitorDevicePath, source.viewGdiDeviceName, target.monitorFriendlyDeviceName});
+            if (DisplayConfigGetDeviceInfo(&target.header) == ERROR_SUCCESS)
+                result.try_emplace(Lower(target.monitorDevicePath), target.monitorFriendlyDeviceName);
         }
         break;
     }
@@ -267,12 +258,7 @@ static bool ReadSnapshot(Service& service, Snapshot& snapshot, std::wstring& err
         CoTaskMemFree(path);
         m.connected =
             service.value->GetMonitorRECT(m.devicePath.c_str(), &m.rect) == S_OK && m.rect.right > m.rect.left && m.rect.bottom > m.rect.top;
-        for (const auto& target : targets)
-            if (Lower(target.path) == Lower(m.devicePath)) {
-                m.name   = target.name;
-                m.source = target.source;
-                break;
-            }
+        m.name = targets[Lower(m.devicePath)];
         ReadEdid(m);
         if (m.connected) {
             MONITORINFO info{sizeof(info)};
@@ -386,6 +372,8 @@ bool Draft::Refresh(std::vector<Monitor> monitors) {
 }
 
 bool Draft::Apply(const std::wstring& directory, std::wstring& error, PortableIni::Transaction* update) {
+    if (!Edited())
+        return !update || update->Save(error);
     std::vector<Change> changes;
     for (const auto& row : rows)
         if (row.edit)

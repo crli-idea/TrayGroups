@@ -63,11 +63,6 @@ inline void InitColumns(HWND list, std::initializer_list<Column> columns) {
         ListView_InsertColumn(list, index++, &value);
     }
 }
-inline void FitClient(HWND window, int width, int height) {
-    RECT rect = {0, 0, Scale(window, width), Scale(window, height)};
-    AdjustWindowRectExForDpi(&rect, GetWindowLongW(window, GWL_STYLE), FALSE, GetWindowLongW(window, GWL_EXSTYLE), GetDpiForWindow(window));
-    SetWindowPos(window, nullptr, 0, 0, rect.right - rect.left, rect.bottom - rect.top, SWP_NOMOVE | SWP_NOZORDER);
-}
 inline void InheritIcons(HWND window) {
     HWND owner = GetWindow(window, GW_OWNER);
     if (owner)

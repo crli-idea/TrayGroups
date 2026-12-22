@@ -40,24 +40,16 @@ class Transaction {
     explicit Transaction(const std::wstring& file) : path(file), valid(Read(path, original)), text(original) {}
     bool Prepare(std::wstring& error) {
         if (!valid)
-            error = L"无法读取 groups.ini，未保存设置。";
-        else if (text == original || PrepareText(pending, path, text))
-            return true;
-        else
-            error = L"无法写入配置草稿，请检查目录权限和文件大小。";
-        return false;
+            return TraySupport::Fail(error, L"无法读取 groups.ini，未保存设置。");
+        return text == original || PrepareText(pending, path, text) || TraySupport::Fail(error, L"无法写入配置草稿，请检查目录权限和文件大小。");
     }
     bool Commit(std::wstring& error) {
         if (text == original)
             return true;
         std::wstring current;
         if (!Read(path, current) || current != original)
-            error = L"groups.ini 已被修改，请重新加载后再试。";
-        else if (pending.Commit(path))
-            return true;
-        else
-            error = L"无法替换 groups.ini，请检查文件权限。";
-        return false;
+            return TraySupport::Fail(error, L"groups.ini 已被修改，请重新加载后再试。");
+        return pending.Commit(path) || TraySupport::Fail(error, L"无法替换 groups.ini，请检查文件权限。");
     }
     bool Save() {
         std::wstring error;

@@ -206,7 +206,7 @@ static void OpenTrayPanel(POINT position = PanelAnchor()) {
     const auto dpi = GetDpiForWindow(app.panel.window);
     const auto px  = [dpi](int value) { return MulDiv(value, dpi, 96); };
     app.panel.font = UiStyle::MessageFont(dpi);
-    auto font      = app.panel.font ? (HFONT)app.panel.font : app.font;
+    auto font      = app.panel.font ? (HFONT)app.panel.font : (HFONT)GetStockObject(DEFAULT_GUI_FONT);
     int  width     = std::min(px(popupOptions.width), (int)(work.right - work.left - px(12)));
     int  gap = px(8), footer = popupOptions.showCapture ? px(48) : gap;
     int  maxHeight = work.bottom - work.top - px(12);

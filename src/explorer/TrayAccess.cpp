@@ -19,7 +19,7 @@ std::wstring ClassOf(HWND w) {
 
 static std::wstring OwnerClass(HWND owner, DWORD pid) {
     std::wstring cls = ClassOf(owner);
-    if (Lower(cls).find(L"atl:") != 0)
+    if (!Lower(cls).starts_with(L"atl:"))
         return cls;
     auto                  address = wcstoull(cls.c_str() + 4, nullptr, 16);
     NativeHandles::Handle process(OpenProcess(PROCESS_QUERY_INFORMATION, FALSE, pid));
@@ -151,12 +151,8 @@ static void ResolveTrayGuids(std::vector<TrayItem>& list, const std::vector<Hidd
         return;
     auto snapshot = TrayGuid::ReadSnapshot();
 #ifdef NATIVE_TEST_BUILD
-    if (testMissingRegistration.Valid() && testMissingRegistration.pid == GetCurrentProcessId()) {
-        auto& records = snapshot.records;
-        records.erase(std::remove_if(records.begin(), records.end(),
-                                     [](const auto& r) { return r.owner == testMissingRegistration.owner && r.id == testMissingRegistration.id; }),
-                      records.end());
-    }
+    if (testMissingRegistration.Valid() && testMissingRegistration.pid == GetCurrentProcessId())
+        std::erase_if(snapshot.records, [](const auto& r) { return r.owner == testMissingRegistration.owner && r.id == testMissingRegistration.id; });
 #endif
     auto probe = ExplorerProbe();
     for (auto& item : list) {

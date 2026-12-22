@@ -23,13 +23,12 @@ struct Application : TraySession {
     SettingsWindow sheet;
     PanelWindow    panel;
     struct Resources {
-        HWND      window{}, text{};
+        HWND      window{};
         double    lastCpu  = 0;
         ULONGLONG lastTick = 0;
     } resources;
     HWND                window{}, openedOverflow{};
     NativeHandles::Icon icon;
-    HFONT               font{};
     UINT                taskbarCreated{};
     int                 refoldAttempts     = 0;
     unsigned            forwardingFailures = 0;

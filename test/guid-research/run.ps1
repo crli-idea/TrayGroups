@@ -1,13 +1,10 @@
 param([switch]$SelfTest)
 $ErrorActionPreference = 'Stop'
-$mingwBin = 'C:\Environment\msys64\mingw64\bin'
-if (-not (Test-Path (Join-Path $mingwBin 'g++.exe'))) {
-    $mingwBin = Split-Path -Parent (Get-Command g++.exe -ErrorAction Stop).Source
-}
+. (Join-Path $PSScriptRoot '..\..\src\Toolchain.ps1')
 $output = Join-Path $PSScriptRoot '..\build\guid-research'
 New-Item -ItemType Directory -Path $output -Force | Out-Null
 $binary = Join-Path $output 'guid-probe.exe'
-& (Join-Path $mingwBin 'g++.exe') -std=c++17 -Os -g -static -fno-exceptions -fno-rtti -municode -mwindows -Wall -Wextra -o $binary "$PSScriptRoot\guid-probe.cpp" "$PSScriptRoot\..\..\src\explorer\TrayGuid.cpp" -lole32 -luuid -luser32 -lshell32
+& $compiler @compileFlags -g -municode -mwindows -Wall -Wextra -o $binary "$PSScriptRoot\guid-probe.cpp" "$PSScriptRoot\..\..\src\explorer\TrayGuid.cpp" -lole32 -luuid -luser32 -lshell32
 if ($LASTEXITCODE -ne 0) { throw 'GUID probe build failed.' }
 $report = Join-Path $output 'com-snapshot.txt'
 Set-Content -LiteralPath $report -Value 'Probe has not completed yet.' -Encoding UTF8

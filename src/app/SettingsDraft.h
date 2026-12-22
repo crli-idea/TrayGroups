@@ -17,7 +17,7 @@ struct SettingsDraft {
         config.position     = live.config.position;
         config.debugLogging = logging;
         bool grouping       = draft.RulesDiffer(live);
-        return {grouping || config.panel != live.config.panel, grouping || draft.BindingsDiffer(live)};
+        return {grouping || config.panel != live.config.panel, grouping || draft.bindings != live.bindings};
     }
     enum class Result { Applied, RefreshTray, InvalidCapture, SaveFailed };
     // 所有页共享一次文件提交。失败时保留草稿，常驻规则和截图计时器继续使用原值。
@@ -30,8 +30,7 @@ struct SettingsDraft {
         auto changes = Prepare(live, logging);
         if (changes.saveConfig)
             update.text = draft.config.Merge(update.text);
-        bool saved = wallpaper.Edited() ? wallpaper.Apply(directory, error, &update) : update.Save(error);
-        if (!saved)
+        if (!wallpaper.Apply(directory, error, &update))
             return Result::SaveFailed;
         if (reschedule)
             CaptureTimer::ApplyPreferences(capture);

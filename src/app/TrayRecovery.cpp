@@ -33,7 +33,6 @@ static bool ReadLegacyIcon(const std::wstring& line, Hidden& icon) {
     if (values.size() < 4 || values[2] > MAXDWORD || values[1] > MAXDWORD)
         return false;
     icon.runtime = {(DWORD)values[2], values[3], TrayOwner(values[0]), (UINT)values[1]};
-    icon.toolbar = values.size() > 4 ? (HWND)(ULONG_PTR)values[4] : nullptr;
     return icon.runtime.Valid();
 }
 // 版本 3 中空 Guid 表示按窗口寻址，缺少 Guid 则说明记录不完整。
@@ -44,9 +43,7 @@ static bool ReadIcon(PortableIni::Entries& fields, int version, Hidden& icon) {
         id > MAXDWORD || !read(L"washidden", wasHidden) || wasHidden > 1 || (fields.count(L"toolbar") && !read(L"toolbar", toolbar)) ||
         (fields.count(L"callback") && (!read(L"callback", callback) || callback > MAXDWORD)) || (version == 3) != fields.count(L"guid"))
         return false;
-    icon             = {(HWND)(ULONG_PTR)toolbar, {(DWORD)pid, started, TrayOwner(owner), (UINT)id},
-                        bool(wasHidden),          fields[L"path"],
-                        fields[L"class"],         (UINT)callback};
+    icon             = {{(DWORD)pid, started, TrayOwner(owner), (UINT)id}, bool(wasHidden), fields[L"path"], fields[L"class"], (UINT)callback};
     const auto& guid = fields[L"guid"];
     icon.usesGuid    = !guid.empty();
     return icon.runtime.Valid() &&
@@ -68,7 +65,7 @@ static bool ParseRecovery(const std::wstring& text, std::vector<Hidden>& records
         } else if (row.header) {
             if (!finish())
                 return false;
-            inIcon = row.section.find(L"[icon") == 0;
+            inIcon = row.section.starts_with(L"[icon");
             fields.clear();
         } else if (!row.Field()) {
             return false;
@@ -127,8 +124,8 @@ bool TraySession::WriteRecovery(bool reuseUnchanged, const std::wstring* origina
         text += L"\r\n[Icon" + std::to_wstring(n + 1) + L"]\r\nPath=" + Escape(h.path) + L"\r\nClass=" + Escape(h.ownerClass) + L"\r\nProcessId=" +
                 std::to_wstring(h.runtime.pid) + L"\r\nProcessStarted=" + std::to_wstring(h.runtime.started) + L"\r\nOwnerWindow=" +
                 std::to_wstring((ULONG_PTR)h.runtime.owner) + L"\r\nIconId=" + std::to_wstring(h.runtime.id) + L"\r\nCallback=" +
-                std::to_wstring(h.callback) + L"\r\nToolbar=" + std::to_wstring((ULONG_PTR)h.toolbar) + L"\r\nWasHidden=" +
-                std::to_wstring(h.originalHidden) + L"\r\nGuid=" + (h.usesGuid ? GuidKey(h.guid) : L"") + L"\r\n";
+                std::to_wstring(h.callback) + L"\r\nWasHidden=" + std::to_wstring(h.originalHidden) + L"\r\nGuid=" +
+                (h.usesGuid ? GuidKey(h.guid) : L"") + L"\r\n";
     }
     // 例行刷新可复用已落盘的同一份记录。首次隐藏仍走完整的持久化流程。
     bool legacy = journal.HasLegacy() && GetFileAttributesW(journal.legacyPath.c_str()) != INVALID_FILE_ATTRIBUTES;
@@ -146,45 +143,57 @@ bool TraySession::RecoveryStillHidden(const Hidden& record, const std::vector<Tr
         }
     return !found && RuntimeAlive(record.runtime);
 }
-// 退出、恢复全部、取消分组共用同一流程。操作前后各扫描一次，
-// 只把最终仍然隐藏或暂时找不到的存活图标留给下次重试。
-std::vector<Hidden> TraySession::RestoreBatch(const std::vector<Hidden>& records) {
-    if (records.empty())
-        return {};
-    auto current = Explorer::ReadLocations(recovery.records);
-    for (const auto& record : records) {
-        if (record.originalHidden)
-            continue; // This icon was already hidden before us.
-        for (const auto& item : current)
-            if (RecoveryMatches(record, item) && (item.state & TBSTATE_HIDDEN)) {
-                bool restored = RequestVisibility(item, false);
-                DebugLog::Write(L"RESTORE requested owner=" + std::to_wstring((ULONG_PTR)item.owner) + L" id=" + std::to_wstring(item.id) +
-                                L" accepted=" + std::to_wstring(restored));
-                break;
-            }
+// 退出和取消分组共用同一批次。显隐操作会重排工具栏，必须从新的快照确认结果。
+static void RequestRestore(const Hidden& record, const std::vector<TrayItem>& current) {
+    for (const auto& item : current) {
+        if (!(item.state & TBSTATE_HIDDEN) || !RecoveryMatches(record, item))
+            continue;
+        bool restored = RequestVisibility(item, false);
+        DebugLog::Write(L"RESTORE requested owner=" + std::to_wstring((ULONG_PTR)item.owner) + L" id=" + std::to_wstring(item.id) + L" accepted=" +
+                        std::to_wstring(restored));
+        return;
     }
-    current = Explorer::ReadLocations(recovery.records);
-    std::vector<Hidden> pending;
+}
+bool TraySession::RestoreHidden(RestoreScope scope) {
+    std::wstring original;
+    auto&        records = recovery.records;
+    const bool   all     = scope == RestoreScope::All;
+    if (!ImportRecovery(&original))
+        return false;
+    if (all && records.empty())
+        return true;
+    const auto                 initial = records.size();
+    std::vector<Hidden>        keep;
+    std::vector<const Hidden*> targets;
     for (const auto& record : records) {
         if (record.originalHidden)
             continue;
-        if (RecoveryStillHidden(record, current))
-            pending.push_back(record);
-        else
-            for (auto& item : icons)
-                if (RecoveryMatches(record, item))
-                    item.state &= ~TBSTATE_HIDDEN;
+        // 例行刷新保留仍在分组内的图标，以及暂时查不到位置的存活图标。
+        auto item = all ? icons.end() : std::ranges::find_if(icons, [&](const auto& icon) { return RecoveryMatches(record, icon); });
+        if (all || (item != icons.end() && (item->group.empty() || item->pending)))
+            targets.push_back(&record);
+        else if (item != icons.end() || RuntimeAlive(record.runtime))
+            keep.push_back(record);
     }
-    return pending;
-}
-void TraySession::RestoreHidden() {
-    if (!ImportRecovery() || recovery.records.empty())
-        return;
-    auto       pending  = RestoreBatch(recovery.records);
-    const auto resolved = recovery.records.size() - pending.size();
-    recovery.records    = std::move(pending);
-    WriteRecovery();
-    DebugLog::Write(L"RESTORE verified resolved=" + std::to_wstring(resolved) + L" pending=" + std::to_wstring(recovery.records.size()));
+    if (!targets.empty()) {
+        auto current = Explorer::ReadLocations(records);
+        for (const auto* record : targets)
+            RequestRestore(*record, current);
+        current = Explorer::ReadLocations(records);
+        for (const auto* record : targets) {
+            if (RecoveryStillHidden(*record, current)) {
+                keep.push_back(*record);
+                continue;
+            }
+            for (auto& item : icons)
+                if (RecoveryMatches(*record, item))
+                    item.state &= ~TBSTATE_HIDDEN;
+        }
+    }
+    records = std::move(keep);
+    if (all)
+        DebugLog::Write(L"RESTORE verified resolved=" + std::to_wstring(initial - records.size()) + L" pending=" + std::to_wstring(records.size()));
+    return WriteRecovery(!all, &original);
 }
 bool TraySession::RetryRestore() {
     for (unsigned attempt = 0; attempt < 15; ++attempt) {

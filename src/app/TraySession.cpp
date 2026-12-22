@@ -31,17 +31,17 @@ void TraySession::ResolveAndRefine(const std::vector<TrayItem>& previous, std::v
     for (size_t n = 0; n < current.size(); ++n) {
         const auto& icon = current[n];
         if (!icon.pending || !icon.addressKnown || !rules.bindings.pendingRules.count(icon.key) ||
-            (icon.key.find(L"path|") != 0 && icon.key.find(L"path-class|") != 0))
+            (!icon.key.starts_with(L"path|") && !icon.key.starts_with(L"path-class|")))
             continue;
         auto bound = rules.bindings.ruleBindings.find(icon.key);
-        if (bound == rules.bindings.ruleBindings.end() || !(bound->second == icon.runtime))
+        if (bound == rules.bindings.ruleBindings.end() || bound->second != icon.runtime)
             continue;
         // 只升级上一轮仍能识别的原图标。冷启动时已出现冲突则等待用户选择。
         if (std::none_of(previous.begin(), previous.end(),
                          [&](const TrayItem& old) { return old.key == icon.key && old.addressKnown && SameRuntime(old, icon); }))
             continue;
         auto key = index.Unique(n);
-        if (key.empty() || key.find(L"path|") == 0 || key == icon.key || rules.config.assignments.count(key))
+        if (key.empty() || key.starts_with(L"path|") || key == icon.key || rules.config.assignments.count(key))
             continue;
         auto group = rules.config.assignments.at(icon.key);
         if (!TrayConfig::RefineIconRule(ini, icon.key, key, group)) {
@@ -58,31 +58,6 @@ void TraySession::ResolveAndRefine(const std::vector<TrayItem>& previous, std::v
 // 分组折叠与取消分组。恢复日志负责持久化，本模块决定要处理哪些图标。
 bool TraySession::OwnsHidden(const TrayItem& i) const {
     return std::any_of(recovery.records.begin(), recovery.records.end(), [&](const Hidden& h) { return RecoveryMatches(h, i); });
-}
-bool TraySession::RestoreUnassigned() {
-    std::wstring original;
-    if (!ImportRecovery(&original))
-        return false;
-    std::vector<Hidden> keep, restore;
-    for (const auto& record : recovery.records) {
-        if (record.originalHidden)
-            continue;
-        auto current = std::find_if(icons.begin(), icons.end(), [&](const TrayItem& item) { return RecoveryMatches(record, item); });
-        if (current == icons.end()) {
-            if (RuntimeAlive(record.runtime))
-                keep.push_back(record);
-            continue;
-        }
-        if (!current->group.empty() && !current->pending) {
-            keep.push_back(record);
-            continue;
-        }
-        restore.push_back(record);
-    }
-    for (auto& pending : RestoreBatch(restore))
-        keep.push_back(std::move(pending));
-    recovery.records = std::move(keep);
-    return WriteRecovery(true, &original);
 }
 void TraySession::FoldAssigned(bool recoveryLoaded) {
     // 退出/销毁阶段绝不重新折叠；写入恢复日志和看护握手必须发生在实际隐藏之前。
@@ -104,7 +79,7 @@ void TraySession::FoldAssigned(bool recoveryLoaded) {
         // 同一窗口/编号可能重新注册另一个 GUID，此时只保留已核验的新地址。
         auto  old   = std::find_if(records.begin(), records.end(), [&](const Hidden& h) { return h.runtime == item.runtime; });
         auto& entry = old == records.end() ? records.emplace_back() : *old;
-        entry       = {item.toolbar, item.runtime, false, item.path, item.ownerClass, item.callback, item.guid, item.usesGuid};
+        entry       = {item.runtime, false, item.path, item.ownerClass, item.callback, item.guid, item.usesGuid};
     }
     if (!WriteRecovery()) {
         records = std::move(previous);
@@ -144,12 +119,9 @@ void TraySession::FoldAssigned(bool recoveryLoaded) {
     }
     if (rejected.empty())
         return;
-    records.erase(std::remove_if(records.begin(), records.end(),
-                                 [&](const Hidden& record) {
-                                     return std::find(rejected.begin(), rejected.end(), record.runtime) != rejected.end() &&
-                                            !RecoveryStillHidden(record, live);
-                                 }),
-                  records.end());
+    std::erase_if(records, [&](const Hidden& record) {
+        return std::ranges::find(rejected, record.runtime) != rejected.end() && !RecoveryStillHidden(record, live);
+    });
     WriteRecovery(true);
 }
 // 点击后有些程序会延迟重新显示图标。中间几次仅查看工具栏状态，

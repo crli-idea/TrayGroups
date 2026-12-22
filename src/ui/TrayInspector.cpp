@@ -69,19 +69,11 @@ INT_PTR CALLBACK RulesProc(HWND window, UINT message, WPARAM w, LPARAM l) {
         RefreshIcons(window, *editor);
         return TRUE;
     }
-    if (!editor)
+    if (!editor || (message != WM_CLOSE && message != WM_COMMAND))
         return FALSE;
-    if (message == WM_CLOSE || (message == WM_COMMAND && LOWORD(w) == IDCANCEL)) {
-        EndDialog(window, IDCANCEL);
-        return TRUE;
-    }
-    if (message != WM_COMMAND)
-        return FALSE;
-    int command = LOWORD(w);
-    if (command == IDOK) {
-        EndDialog(window, IDOK);
-        return TRUE;
-    }
+    int command = message == WM_CLOSE ? IDCANCEL : LOWORD(w);
+    if (command == IDOK || command == IDCANCEL)
+        return EndDialog(window, command);
     if (command == IDC_RULE_REFRESH) {
         RefreshIcons(window, *editor);
         return TRUE;

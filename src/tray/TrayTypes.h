@@ -12,14 +12,12 @@ inline HWND TrayOwner(uint64_t value) {
 // 持久分组规则与运行时身份分开：PID、进程启动时间、窗口及编号只用于本次生命周期核验。
 // TrayItem::image 按值复制时复制图标，移动时转移所有权，析构自动释放。
 struct RuntimeIdentity {
-    DWORD    pid     = 0;
-    uint64_t started = 0;
-    HWND     owner   = nullptr;
-    UINT     id      = 0;
-    bool     operator==(const RuntimeIdentity& other) const {
-        return pid == other.pid && started == other.started && owner == other.owner && id == other.id;
-    }
-    bool Valid() const { return pid && started && owner; }
+    DWORD    pid                                      = 0;
+    uint64_t started                                  = 0;
+    HWND     owner                                    = nullptr;
+    UINT     id                                       = 0;
+    bool     operator==(const RuntimeIdentity&) const = default;
+    bool     Valid() const { return pid && started && owner; }
 };
 struct TrayItem {
     HWND                toolbar = nullptr, owner = nullptr;
@@ -39,7 +37,6 @@ struct TrayItem {
 };
 // 恢复身份以 runtime 为准。工具栏命令会变化，恢复前必须从当前快照重新获取。
 struct Hidden {
-    HWND            toolbar = nullptr;
     RuntimeIdentity runtime;
     bool            originalHidden = false;
     std::wstring    path, ownerClass;

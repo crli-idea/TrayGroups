@@ -14,6 +14,8 @@ SSH 地址：`git@github.com:crli-idea/TrayGroups.git`
 
 ## 版本记录
 
+1.12.12 统一退出和取消分组的恢复流程，旧恢复文件仍可读取。资源窗口改用系统对话框，壁纸页减少一次显示源查询，截图编码失败时立即停止写入。
+
 1.12.11 每次扫描只建立一份候选键索引，分组和冲突细分共用结果。多选时按路径或程序批量清理覆盖的规则。托盘点击转发独立编译，设置页直接显示分组状态。已有配置和恢复记录继续有效。
 
 1.12.10 让图标详情、T 面板和托盘扫描共用回调核验。恢复文件里出现重复字段或残缺记录时，整批导入会撤回，原文件留在磁盘上。右键菜单和截图按钮共用命令表，保留原有分组、截图和壁纸配置。
@@ -299,7 +301,7 @@ flowchart TD
 
 `src/common/NativeHandles.h` 提供小型 RAII 封装。进程/文件句柄、远程读取缓冲区和截图 GDI 资源按作用域自动释放。托盘图标按值复制时调用 `CopyIcon`，移动时转移所有权，容器销毁时自动释放，避免裸 `HICON` 浅拷贝；系统借用图标先复制再持有。
 
-`resources/TrayGroups.manifest` 启用系统控件主题，使用当前用户权限运行。`build.ps1` 依赖 MinGW g++、windres，以 `-Os -s` 构建发布版，输出 `test/build/TrayGroups.exe`。运行 `test/run-all.ps1` 顺序验证独立模块、截图集成、图标身份、隐藏与恢复、原左右键、设置页和截图编码；测试不会点击其他程序的图标。
+`resources/TrayGroups.manifest` 启用系统控件主题，使用当前用户权限运行。`build.ps1` 依赖支持 C++20 的 MinGW g++、windres 和 zlib，以 `-Os -s` 构建发布版，输出 `test/build/TrayGroups.exe`。运行 `test/run-all.ps1` 顺序验证独立模块、截图集成、图标身份、隐藏与恢复、原左右键、设置页和截图编码；测试不会点击其他程序的图标。
 
 1.1.2 将后台状态扫描与界面图片加载分开：后台刷新、隐藏/恢复核对和点击转发不复制图标图片，打开弹窗或设置时才加载。扫描缓存仅在当轮有效，避免跨轮复用 PID。资源面板复用一次内存/CPU 采样，线程数量改为每 5 秒统计。在本机隔离的 24 图标工具栏上连续扫描 20 次，加载图片约 99.5 ms，只读状态约 7.7 ms；这仅反映该扫描步骤，不代表整个程序或截图速度。
 
@@ -355,7 +357,7 @@ IntervalMinutes=10
 
 运行 `build.ps1` 构建 TrayGroups 单一程序。截图源码在 `src/capture/`，截图测试在 `test/capture/`，所有新编译产物写入 `test/build/`。运行 `test/run-all.ps1` 执行全部测试。
 
-运行 `.\package.ps1 -Version v1.12.11` 生成 `.\TrayGroups-v1.12.11-windows-x64.zip`。便携包包含 `TrayGroups.exe`、干净的默认 `groups.ini`、README 和两张 `resources/` 壁纸。INI 模板位于 `defaults/`，不包含个人分组或恢复记录。升级时保留自己已有的配置和恢复文件。打包脚本检查文件是否齐全，并校验版本标签与 EXE 版本一致。
+运行 `.\package.ps1 -Version v1.12.12` 生成 `.\TrayGroups-v1.12.12-windows-x64.zip`。便携包包含 `TrayGroups.exe`、干净的默认 `groups.ini`、README 和两张 `resources/` 壁纸。INI 模板位于 `defaults/`，不包含个人分组或恢复记录。升级时保留自己已有的配置和恢复文件。打包脚本检查文件是否齐全，并校验版本标签与 EXE 版本一致。
 
 提交到 `main` 的 PR、推送到 `main` 和推送 `v*` 标签都会通过 GitHub Actions 先构建和测试，通过后才打包。在对应运行页面的 Artifacts 中可下载 Windows 便携包。推送 `v*` 标签时会额外自动创建 Release，上传便携包、同一次构建的 `TrayGroups.exe` 和 `TrayGroups-update.txt`。更新清单只有一行，格式为 `v主版本.次版本.修订号 SHA256小写十六进制`。Release 需要仓库允许 Actions 的 `GITHUB_TOKEN` 写入内容。
 
@@ -365,7 +367,7 @@ IntervalMinutes=10
 
 本机发布版构建并验证通过后，更新 `C:\Small Soft\Tiny\TrayGroups\`。先用旧版 `TrayGroups.exe --stop` 正常退出，等待托盘图标恢复及主进程、恢复看护进程退出，再用 `test\build\TrayGroups.exe` 替换安装目录里的 EXE，最后运行安装目录里的 `TrayGroups.exe --background` 并确认新版本已启动。沿用安装目录中的 `groups.ini`、恢复记录、截图及壁纸资源。首次迁移时核对原分组、截图参数、壁纸映射和备份文件，后续同格式升级核对配置文件哈希。
 
-以本次版本为例，提交后执行 `git tag -a v1.12.11 -m "TrayGroups v1.12.11"`，再执行 `git push origin main v1.12.11`，最后确认 Actions 成功且 Release 的便携包可下载。
+以本次版本为例，提交后执行 `git tag -a v1.12.12 -m "TrayGroups v1.12.12"`，再执行 `git push origin main v1.12.12`，最后确认 Actions 成功且 Release 的便携包可下载。
 
 ## 本地调试日志
 

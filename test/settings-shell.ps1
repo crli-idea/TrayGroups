@@ -13,7 +13,9 @@ public static class TrayGroupsSettingsShell {
     [DllImport("user32.dll")] public static extern bool EnumWindows(Callback callback, IntPtr data);
     [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr window, out uint process);
     [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern int GetClassName(IntPtr window, StringBuilder text, int size);
-    [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern IntPtr FindWindow(string cls, string name);
+    [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern IntPtr FindWindow(string cls, IntPtr name);
+    [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr window);
+    [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr window, uint message, IntPtr w, IntPtr l);
     [DllImport("user32.dll")] public static extern bool IsWindow(IntPtr window);
     [DllImport("user32.dll")] public static extern IntPtr SendMessage(IntPtr window, uint message, IntPtr w, IntPtr l);
     public static IntPtr Dialog(uint pid) {
@@ -31,7 +33,8 @@ public static class TrayGroupsSettingsShell {
 }
 '@
 }
-if ([TrayGroupsSettingsShell]::FindWindow('Crli.TrayGroups.Native', $null) -ne [IntPtr]::Zero) {
+$hostClass = 'Crli.TrayGroups.Native'
+if ([TrayGroupsSettingsShell]::FindWindow($hostClass, [IntPtr]::Zero) -ne [IntPtr]::Zero) {
     throw 'Normally exit the resident TrayGroups before the production settings test.'
 }
 $binary = Join-Path $portable 'TrayGroups.exe'
@@ -40,12 +43,26 @@ Copy-Item -LiteralPath (Join-Path $projectRoot 'test\build\TrayGroups.exe') -Des
 $checks = [System.Collections.Generic.List[string]]::new()
 $app = $null
 try {
-    $app = Start-Process -FilePath $binary -WindowStyle Hidden -PassThru
+    $app = Start-Process -FilePath $binary -ArgumentList '--background' -WindowStyle Hidden -PassThru
+    $deadline = [DateTime]::UtcNow.AddSeconds(5)
+    do {
+        Start-Sleep -Milliseconds 40
+        $window = [TrayGroupsSettingsShell]::FindWindow($hostClass, [IntPtr]::Zero)
+    } while ($window -eq [IntPtr]::Zero -and [DateTime]::UtcNow -lt $deadline)
+    # Simulate Explorer's first v4 NIN_SELECT after hidden startup.
+    if ($window -eq [IntPtr]::Zero -or ![TrayGroupsSettingsShell]::PostMessage($window, 0x8001, [IntPtr]1, [IntPtr]0x10400)) {
+        throw 'Could not post the first T click.'
+    }
+    do {
+        Start-Sleep -Milliseconds 40
+        $popup = [TrayGroupsSettingsShell]::FindWindow('Crli.TrayGroups.Popup', [IntPtr]::Zero)
+    } while (![TrayGroupsSettingsShell]::IsWindowVisible($popup) -and [DateTime]::UtcNow -lt $deadline)
+    if (![TrayGroupsSettingsShell]::IsWindowVisible($popup)) { throw 'First T click did not show the panel.' }
+    [void][TrayGroupsSettingsShell]::SendMessage($popup, 0x10, [IntPtr]::Zero, [IntPtr]::Zero)
+    $checks.Add('PASS first T click displays the panel after hidden startup')
     foreach ($page in 0..5) {
-        if ($page -gt 0) {
-            $opener = Start-Process -FilePath $binary -WindowStyle Hidden -PassThru
-            if (-not $opener.WaitForExit(5000)) { throw 'Second-instance settings request timed out.' }
-        }
+        $opener = Start-Process -FilePath $binary -WindowStyle Hidden -PassThru
+        if (-not $opener.WaitForExit(5000)) { throw 'Second-instance settings request timed out.' }
         $deadline = [DateTime]::UtcNow.AddSeconds(5)
         do {
             $dialog = [TrayGroupsSettingsShell]::Dialog($app.Id)

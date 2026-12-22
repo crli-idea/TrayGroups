@@ -144,7 +144,7 @@ static bool TrayMenuRegression(std::wstring &report, const TrayItem &fixture, bo
           L"tray Resources shows the process information window");
     auto previousResource = app.resources.window;
     check(choose(CaptureMenu::ResourcesCommand) && app.resources.window && app.resources.window == previousResource &&
-              IsWindowVisible(app.resources.window) && ControlText(app.resources.text).find(L"最近截图采样峰值") != std::wstring::npos,
+              IsWindowVisible(app.resources.window) && ControlText(GetDlgItem(app.resources.window, IDC_DETAIL_TEXT)).find(L"最近截图采样峰值") != std::wstring::npos,
           L"both menu entries share one resource window including screenshot memory");
     if (app.resources.window)
         SendMessageW(app.resources.window, WM_SYSCOMMAND, SC_CLOSE, 0);

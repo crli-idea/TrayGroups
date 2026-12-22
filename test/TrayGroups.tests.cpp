@@ -81,6 +81,7 @@ static int SelfTest() {
             TrayItem i;
             i.owner    = h;
             i.id       = 301;
+            i.runtime  = {GetCurrentProcessId(), ProcessStart(GetCurrentProcess()), h, i.id};
             i.callback = ActCallback;
             i.version  = version;
             testEvents.clear();
@@ -96,6 +97,19 @@ static int SelfTest() {
                 pass = false;
             checks++;
         }
+    TrayItem invalid;
+    invalid.owner    = h;
+    invalid.id       = 301;
+    invalid.callback = ActCallback;
+    testEvents.clear();
+    bool rejected = !app.Dispatch(invalid, 2, p);
+    invalid.runtime = {GetCurrentProcessId(), ProcessStart(GetCurrentProcess()) + 1, h, invalid.id};
+    MSG unexpected{};
+    if (!rejected || app.Dispatch(invalid, 2, p) || PeekMessageW(&unexpected, h, ActCallback, ActCallback, PM_REMOVE)) {
+        pass = false;
+        failures += L"callback reached an unverified or stale owner\n";
+    }
+    checks++;
     // Verify actual Explorer enumeration and hide/restore only on this test's icons.
     WriteText(app.root + L"\\test-progress.txt", L"adding temporary notification icons\n");
     NOTIFYICONDATAW a  = {};
@@ -266,7 +280,7 @@ static int SelfTest() {
         auto unresolved       = app.icons[0];
         unresolved.id         = 62401;
         unresolved.runtime.id = 62401;
-        app.recovery.records.push_back({unresolved.toolbar, unresolved.runtime});
+        app.recovery.records.push_back({unresolved.runtime});
         app.WriteRecovery();
         MainProc(h, StopApp, 0, 0);
         if (app.recovery.records.empty() || !IsWindow(h) || GetFileAttributesW(app.recovery.path.c_str()) == INVALID_FILE_ATTRIBUTES) {
@@ -307,7 +321,7 @@ static int SelfTest() {
                 pendingCount++;
         app.icons.clear();
         app.icons = std::move(collision);
-        app.RestoreUnassigned();
+        app.RestoreHidden(TraySession::RestoreScope::Unassigned);
         auto after    = app.ReadTray();
         bool restored = false;
         for (const auto& item : after)
@@ -998,10 +1012,6 @@ static bool GuidRegression(std::wstring& report) {
 static int UiSelfTest(bool layoutOnly) {
     INITCOMMONCONTROLSEX common = {sizeof(common), ICC_LISTVIEW_CLASSES | ICC_TAB_CLASSES};
     InitCommonControlsEx(&common);
-    NONCLIENTMETRICSW metrics = {};
-    metrics.cbSize            = sizeof(metrics);
-    SystemParametersInfoW(SPI_GETNONCLIENTMETRICS, sizeof(metrics), &metrics, 0);
-    app.font        = CreateFontIndirectW(&metrics.lfMessageFont);
     app.icon        = MakeAppIcon();
     WNDCLASSW c     = {};
     c.hInstance     = GetModuleHandleW(nullptr);
@@ -1017,9 +1027,6 @@ static int UiSelfTest(bool layoutOnly) {
     c.lpszClassName = L"Crli.TrayGroups.UiReceiver";
     RegisterClassW(&c);
     app.window      = CreateWindowW(c.lpszClassName, L"", 0, 0, 0, 0, 0, nullptr, nullptr, c.hInstance, nullptr);
-    c.lpfnWndProc   = ResourceProc;
-    c.lpszClassName = L"Crli.TrayGroups.Resources";
-    RegisterClassW(&c);
     CaptureTimer::MakeDirectories(app.root + L"\\native-ui-capture");
     CaptureTimer::Initialize(app.window, app.root + L"\\native-ui-capture", ReadText(app.root + L"\\native-ui-capture\\groups.ini"));
     CaptureTimer::OnSessionChange(WTS_SESSION_UNLOCK); // 按钮样例只调用模拟编码器。
@@ -1040,7 +1047,6 @@ static int UiSelfTest(bool layoutOnly) {
         WriteText(app.root + L"\\layout-test.txt", report);
         CaptureTimer::Shutdown();
         DestroyWindow(app.window);
-        DeleteObject(app.font);
         return ok ? 0 : 1;
     }
     UINT         testDpi = GetDpiForWindow(app.window);
@@ -1302,8 +1308,6 @@ static int UiSelfTest(bool layoutOnly) {
     WriteText(app.root + L"\\ui-self-test.txt", report);
     WriteText(app.root + L"\\ui-self-test-" + std::to_wstring(testDpi) + L".txt", report);
     app.icon = nullptr;
-    DeleteObject(app.font);
-    app.font = nullptr;
     return ok ? 0 : 1;
 }
 

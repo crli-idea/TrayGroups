@@ -13,6 +13,7 @@
 #include "../tray/TrayIdentity.h"
 #include "../tray/TrayPanel.h"
 #include "../ui/TraySettingsIds.h"
+#include "../ui/UiStyle.h"
 #include "../update/UpdateHost.h"
 #include "AppEvents.h"
 #include "Application.h"
@@ -70,8 +71,6 @@ void Application::DeleteNotifications() {
 void Application::SyncNotifications() {
     if (registered)
         return;
-    if (!icon)
-        icon = MakeAppIcon();
     NOTIFYICONDATAW n{sizeof(n), window, TrayIconId, NIF_MESSAGE | NIF_ICON | NIF_TIP, TrayCallback, icon};
     wcscpy_s(n.szTip, L"TrayGroups " TRAYGROUPS_VERSION_W L" · 左键分组和截图，右键菜单");
     BOOL added = Shell_NotifyIconW(NIM_ADD, &n);
@@ -103,7 +102,7 @@ void Application::Refresh(bool restore) {
     TrayPanel::ResolveHints(current, rules.config, icons, ExplorerProbe());
     icons = std::move(current);
     SyncNotifications();
-    if (RestoreUnassigned())
+    if (RestoreHidden(RestoreScope::Unassigned))
         FoldAssigned(true);
     refreshing = false;
 }
@@ -295,7 +294,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, LPWSTR cmd, int) {
     app.recovery.path = AppPaths::Data(app.root) + L"\\restore-icons.ini";
     SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
     std::wstring args = Trim(cmd ? cmd : L"");
-    if (args.find(L"--recovery-watch ") == 0)
+    if (args.starts_with(L"--recovery-watch "))
         return app.RunRecoveryWatch(args.substr(17));
     HWND existing = FindWindowW(AppClass, nullptr);
     if (args == L"--list" || args == L"--panel") {
@@ -334,11 +333,9 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, LPWSTR cmd, int) {
     }
     INITCOMMONCONTROLSEX common = {sizeof(common), ICC_LISTVIEW_CLASSES | ICC_TAB_CLASSES};
     InitCommonControlsEx(&common);
-    app.font = UiStyle::MessageFont(GetDpiForSystem());
     app.icon = MakeAppIcon();
     UiStyle::Register(AppClass, MainProc, app.icon);
     UiStyle::Register(PopupClass, PopupProc, app.icon, CS_DBLCLKS | CS_DROPSHADOW, COLOR_BTNFACE);
-    UiStyle::Register(L"Crli.TrayGroups.Resources", ResourceProc, app.icon);
     app.taskbarCreated = RegisterWindowMessageW(L"TaskbarCreated");
     DebugLog::Write(L"START version=" TRAYGROUPS_VERSION_W L" exe=" + ExePath() + L" config=" + app.ini);
     if (GetFileAttributesW(app.ini.c_str()) == INVALID_FILE_ATTRIBUTES && SaveSettings())
@@ -348,7 +345,6 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, LPWSTR cmd, int) {
     app.window = CreateWindowExW(WS_EX_TOOLWINDOW, AppClass, L"TrayGroups 托盘分组器", WS_POPUP, 0, 0, 0, 0, nullptr, nullptr, instance, nullptr);
     if (!app.window)
         return 1;
-    ShowWindow(app.window, SW_HIDE);
     CaptureTimer::Initialize(app.window, app.root, std::move(configText));
     if (!app.recovery.records.empty()) {
         app.rules.config.foldIcons = false;
@@ -366,9 +362,6 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, LPWSTR cmd, int) {
         TranslateMessage(&msg);
         DispatchMessageW(&msg);
     }
-    if (app.font)
-        DeleteObject(app.font);
-    app.icon = nullptr;
     return 0;
 }
 #endif

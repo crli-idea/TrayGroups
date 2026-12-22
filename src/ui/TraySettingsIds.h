@@ -1,4 +1,5 @@
 #pragma once
+#define IDD_RESOURCES 200
 #define IDD_GROUPS 201
 #define IDD_APPEARANCE 202
 #define IDD_ADVANCED 203

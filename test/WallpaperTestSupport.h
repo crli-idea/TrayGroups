@@ -69,7 +69,6 @@ inline Wallpaper::Snapshot Fixture(const std::wstring &image) {
     for (int n = 0; n < 3; ++n) {
         Wallpaper::Monitor m;
         m.devicePath = L"test-device-" + std::to_wstring(n);
-        m.source = L"test-source-" + std::to_wstring(n);
         m.manufacturer = L"TST";
         m.product = L"0001";
         m.serial = L"Serial-" + std::to_wstring(n);

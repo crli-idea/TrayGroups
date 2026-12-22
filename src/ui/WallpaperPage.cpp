@@ -13,17 +13,13 @@ std::wstring (*testBrowse)(HWND, const std::wstring&) = nullptr;
 #endif
 namespace {
 struct State {
-    std::wstring      directory;
-    Wallpaper::Draft& draft;
-    std::wstring      previewPath;
-    std::vector<HWND> markers;
-    int               selected = -1;
-    bool              filling  = false;
-    HBITMAP           preview  = nullptr;
-    ~State() {
-        if (preview)
-            DeleteObject(preview);
-    }
+    std::wstring                                 directory;
+    Wallpaper::Draft&                            draft;
+    std::wstring                                 previewPath;
+    std::vector<HWND>                            markers;
+    int                                          selected = -1;
+    bool                                         filling  = false;
+    NativeHandles::Unique<HBITMAP, DeleteObject> preview{};
 };
 State* Get(HWND page) {
     return (State*)GetWindowLongPtrW(page, DWLP_USER);
@@ -42,9 +38,7 @@ void Preview(HWND page, State& state, const std::wstring& path) {
     // Static 可能为含 alpha 的 DIB 创建副本，返回句柄也必须释放。
     if (previous && previous != state.preview)
         DeleteObject(previous);
-    if (state.preview)
-        DeleteObject(state.preview);
-    state.preview = nullptr;
+    state.preview.Reset();
     if (path.empty())
         return;
     RECT box;
@@ -54,7 +48,7 @@ void Preview(HWND page, State& state, const std::wstring& path) {
     if (SUCCEEDED(initialized))
         CoUninitialize();
     if (state.preview)
-        SendDlgItemMessageW(page, IDC_WALL_PREVIEW, STM_SETIMAGE, IMAGE_BITMAP, (LPARAM)state.preview);
+        SendDlgItemMessageW(page, IDC_WALL_PREVIEW, STM_SETIMAGE, IMAGE_BITMAP, (LPARAM)(HBITMAP)state.preview);
 }
 void Select(HWND page, State& state, int index) {
     state.filling  = true;

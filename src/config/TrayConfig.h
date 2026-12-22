@@ -15,11 +15,8 @@ struct Panel {
     static constexpr Range    Width{340, 600}, IconSize{20, 44}, Columns{3, 6};
     int                       width = 420, iconSize = 28, columns = 4;
     bool                      showNames = true, showCapture = true;
-    std::vector<std::wstring> groupOrder = {L"效率工具", L"影音娱乐", L"连接服务"};
-    bool                      operator!=(const Panel& other) const {
-        return width != other.width || iconSize != other.iconSize || columns != other.columns || showNames != other.showNames ||
-               showCapture != other.showCapture || groupOrder != other.groupOrder;
-    }
+    std::vector<std::wstring> groupOrder                     = {L"效率工具", L"影音娱乐", L"连接服务"};
+    bool                      operator==(const Panel&) const = default;
 };
 struct WindowPosition {
     int left, top;

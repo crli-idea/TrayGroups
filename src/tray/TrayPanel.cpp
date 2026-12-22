@@ -56,7 +56,7 @@ void ResolveHints(std::vector<TrayItem>& list, const TrayConfig::Settings& confi
     std::map<std::wstring, unsigned>                  uses;
     for (const auto& entry : config.assignments) {
         const auto& key = entry.first;
-        if (key.find(L"path-guid|") != 0)
+        if (!key.starts_with(L"path-guid|"))
             continue;
         auto guid = key.substr(key.rfind(L'|') + 1);
         if (!known.count(guid)) {

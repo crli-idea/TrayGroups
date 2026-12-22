@@ -21,10 +21,10 @@ bool RuntimeAlive(const RuntimeIdentity& identity) {
 std::wstring StableClass(std::wstring name) {
     name = Lower(name);
     // ATL/WinForms include process-specific addresses; never persist those.
-    if (name.find(L"atl:") == 0)
+    if (name.starts_with(L"atl:"))
         name = L"atl";
     size_t p = name.find(L".app.");
-    if (name.find(L"windowsforms") == 0 && p != std::wstring::npos)
+    if (name.starts_with(L"windowsforms") && p != std::wstring::npos)
         name.resize(p);
     return name;
 }
@@ -101,10 +101,10 @@ static MatchResult FindGroup(const Grouping& rules, const TrayItem& item, const 
         if (bindings.pendingRules.count(key))
             return {{}, key, L"待确认：多个图标符合规则", true};
         auto binding = bindings.ruleBindings.find(key);
-        if (key.find(L"path-guid|") != 0 && item.runtime.Valid() && binding != bindings.ruleBindings.end() && !(binding->second == item.runtime)) {
+        if (!key.starts_with(L"path-guid|") && item.runtime.Valid() && binding != bindings.ruleBindings.end() && binding->second != item.runtime) {
             // 旧窗口失效后可重新匹配唯一的自动规则。点击和恢复仍核对原运行时身份。
-            bool automatic = key.find(L"path|") == 0 || key.find(L"path-class|") == 0;
-            bool exact     = key.find(L"path-class-id|") == 0 && !item.ownerClass.empty() && !item.usesGuid;
+            bool automatic = key.starts_with(L"path|") || key.starts_with(L"path-class|");
+            bool exact     = key.starts_with(L"path-class-id|") && !item.ownerClass.empty() && !item.usesGuid;
             if ((!automatic && !exact) || !item.addressKnown || RuntimeAlive(binding->second))
                 return {{}, key, L"待确认：图标已重新创建", true};
         }
@@ -194,8 +194,7 @@ EditResult Grouping::Assign(Scope scope, const std::wstring& group, const std::v
             ForgetRule(key);
     }
     if (!byPath)
-        for (auto it = config.pathAssignments.begin(); it != config.pathAssignments.end();)
-            it = targets.count(FileName(it->first)) ? config.pathAssignments.erase(it) : std::next(it);
+        std::erase_if(config.pathAssignments, [&](const auto& rule) { return targets.contains(FileName(rule.first)); });
     auto& destination = byPath ? config.pathAssignments : config.programAssignments;
     for (const auto& target : targets)
         destination[target] = group;
@@ -218,9 +217,9 @@ std::wstring RulePath(const std::wstring& key) {
     size_t a = key.find(L'|');
     if (a == std::wstring::npos)
         return L"";
-    if (key.find(L"path-") != 0 && key.find(L"path|") != 0)
+    if (!key.starts_with(L"path-") && !key.starts_with(L"path|"))
         return key.substr(0, a);
-    size_t b = key.find(L"path|") == 0 ? key.size() : key.find(L'|', a + 1);
+    size_t b = key.starts_with(L"path|") ? key.size() : key.find(L'|', a + 1);
     if (b == std::wstring::npos)
         return L"";
     std::wstring out, part = key.substr(a + 1, b - a - 1);

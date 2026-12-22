@@ -65,7 +65,7 @@ template <class Check> static void CheckTrayScanning(Check check, std::wstring& 
         snapshot.created = snapshot.registered = snapshot.unregistered = S_OK;
         TrayPanel::Probe probe{false, [](HWND, UINT, const GUID& g) -> HRESULT { return IsEqualGUID(g, GUID_NULL) ? S_FALSE : E_FAIL; },
                                CommandMatches};
-        Hidden           record{item.toolbar, item.runtime};
+        Hidden           record{item.runtime};
         record.path       = item.path;
         record.ownerClass = item.ownerClass;
         record.callback   = item.callback;
@@ -154,7 +154,7 @@ template <class Check> static void CheckRecoveryJournal(Check check) {
     session.RestoreHidden();
     check(wrote && session.recovery.records.size() == 1 && !ReadText(session.recovery.path).empty(),
           L"disk ownership journal survives memory loss and an unenumerated live icon");
-    session.RestoreUnassigned();
+    session.RestoreHidden(TraySession::RestoreScope::Unassigned);
     session.FoldAssigned();
     check(session.recovery.records.size() == 1 && !ReadText(session.recovery.path).empty(), L"refresh preserves a pending disk recovery record");
     std::vector<Hidden> parsed;
@@ -163,6 +163,12 @@ template <class Check> static void CheckRecoveryJournal(Check check) {
     check(parsed.size() == 1 && parsed[0].usesGuid && IsEqualGUID(parsed[0].guid, record.guid),
           L"real GUID survives recovery serialization and memory loss");
     std::wstring complete = ReadText(session.recovery.path), broken = complete;
+    parsed.clear();
+    WriteText(session.recovery.path, complete + L"Toolbar=12345\r\n");
+    check(complete.find(L"Toolbar=") == complete.npos && ReadRecoveryFile(session.recovery.path, parsed) && parsed.size() == 1 &&
+              parsed[0].runtime == record.runtime && IsEqualGUID(parsed[0].guid, record.guid), L"legacy toolbar handles are optional and ignored");
+    WriteText(session.recovery.path, complete + L"Toolbar=bad\r\n");
+    check(!ReadRecoveryFile(session.recovery.path, parsed) && parsed.size() == 1, L"invalid legacy toolbar entries still reject the entire import");
     size_t       guidAt = broken.find(L"Guid=");
     if (guidAt != std::wstring::npos) {
         size_t end = broken.find(L'\n', guidAt);
