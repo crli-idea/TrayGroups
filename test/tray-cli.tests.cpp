@@ -1,31 +1,31 @@
 // 只链接托盘规则、配置和命令行输出。所有窗口、进程和 Shell 应答都是样例数据。
-#include "../src/app/TrayCli.h"
 #include "../src/app/AppEvents.h"
 #include "../src/app/SettingsDraft.h"
+#include "../src/app/TrayCli.h"
 #include "../src/common/TraySupport.h"
 #include <algorithm>
 #include <cstdio>
 
 namespace {
 using namespace TrayPanel;
-using Icons = std::vector<TrayItem>;
+using Icons     = std::vector<TrayItem>;
 unsigned checks = 0, failures = 0;
-void Check(bool ok, const char *label) {
+void     Check(bool ok, const char* label) {
     ++checks;
     failures += !ok;
     std::printf("%s %s\n", ok ? "PASS" : "FAIL", label);
 }
-TrayItem Icon(UINT id, const wchar_t *name, bool registered = true) {
+TrayItem Icon(UINT id, const wchar_t* name, bool registered = true) {
     TrayItem icon;
-    icon.process = std::wstring(name) + L".exe";
-    icon.path = L"C:\\Demo\\" + icon.process;
-    icon.ownerClass = name;
-    icon.owner = (HWND)(ULONG_PTR)(1000 + id);
-    icon.id = id;
-    icon.runtime = {2000 + id, 3000 + id, icon.owner, id};
-    icon.callback = WM_APP + 1;
+    icon.process      = std::wstring(name) + L".exe";
+    icon.path         = L"C:\\Demo\\" + icon.process;
+    icon.ownerClass   = name;
+    icon.owner        = (HWND)(ULONG_PTR)(1000 + id);
+    icon.id           = id;
+    icon.runtime      = {2000 + id, 3000 + id, icon.owner, id};
+    icon.callback     = WM_APP + 1;
     icon.addressKnown = registered;
-    icon.state = TBSTATE_HIDDEN;
+    icon.state        = TBSTATE_HIDDEN;
     return icon;
 }
 Icons Desktop() {
@@ -36,30 +36,30 @@ Icons Desktop() {
         icons.push_back(Icon(n, L"tools", false));
     icons.push_back(Icon(13, L"shell", false));
     icons.push_back(Icon(14, L"monitor", false));
-    auto sibling = Icon(15, L"shell");
-    sibling.usesGuid = true;
+    auto sibling       = Icon(15, L"shell");
+    sibling.usesGuid   = true;
     sibling.guid.Data1 = 3;
-    sibling.state = 0;
+    sibling.state      = 0;
     icons.push_back(sibling);
     icons.push_back(Icon(16, L"ignore"));
     icons.push_back(Icon(17, L"visible"));
     icons.back().state = 0;
     icons.push_back(Icon(18, L"silent"));
     icons.back().callback = 0;
-    icons.front().tip = L"工具 \"A\"\\B\t🌐\r\nsecond line";
+    icons.front().tip     = L"工具 \"A\"\\B\t🌐\r\nsecond line";
     return icons;
 }
 
 // 箭头关闭时仍能查询两个 GUID。展开后返回失败，复现同一桌面从 14 变 12 的问题。
-HRESULT Closed(HWND owner, UINT, const GUID &guid) {
+HRESULT Closed(HWND owner, UINT, const GUID& guid) {
     if (owner)
         return E_FAIL;
     return guid.Data1 == 0x11111111 || guid.Data1 == 0x22222222 ? S_FALSE : E_FAIL;
 }
-HRESULT Missing(HWND, UINT, const GUID &) {
+HRESULT Missing(HWND, UINT, const GUID&) {
     return E_FAIL;
 }
-bool Valid(const TrayItem &) {
+bool Valid(const TrayItem&) {
     return true;
 }
 const Probe closed{false, Closed, Valid}, opened{true, Missing, Valid};
@@ -75,80 +75,61 @@ struct Scenario : TrayIdentity::Grouping {
 };
 
 void PanelCases(Scenario scenario) {
-    auto list = scenario.Scan(Desktop(), closed);
+    auto list  = scenario.Scan(Desktop(), closed);
     auto model = Build(list, scenario.config);
-    Check(model.count == 14 && model.groups.size() == 3 && model.groups[0].name == L"工具" &&
-              model.groups[1].name == L"系统" && model.groups[2].name == L"常用",
+    Check(model.count == 14 && model.groups.size() == 3 && model.groups[0].name == L"工具" && model.groups[1].name == L"系统" &&
+              model.groups[2].name == L"常用",
           "saved order with empty groups omitted");
-    Check(model.rows[12].status == Status::Candidate &&
-              model.rows[13].status == Status::Candidate && !list[12].addressKnown &&
-              !list[12].usesGuid && list[12].group.empty(),
+    Check(model.rows[12].status == Status::Candidate && model.rows[13].status == Status::Candidate && !list[12].addressKnown && !list[12].usesGuid &&
+              list[12].group.empty(),
           "a display candidate never grants a GUID or recovery ownership");
     auto inferred = list[12];
     ApplyHint(inferred, scenario.config);
-    Check(inferred.matchStatus.find(L"推测匹配") != std::wstring::npos &&
-              inferred.group == model.rows[12].group && !inferred.usesGuid &&
-              !inferred.addressKnown && !CanFold(inferred) &&
-              std::wstring(Reason(model.rows[12].status)) == L"guid-candidate",
+    Check(inferred.matchStatus.find(L"推测匹配") != std::wstring::npos && inferred.group == model.rows[12].group && !inferred.usesGuid &&
+              !inferred.addressKnown && !CanFold(inferred) && std::wstring(Reason(model.rows[12].status)) == L"guid-candidate",
           "inferred matches label the display copy and keep the original CLI reason");
-    Check(model.rows[14].status == Status::NoRule && model.rows[15].status == Status::NoRule &&
-              model.rows[16].status == Status::Visible &&
+    Check(model.rows[14].status == Status::NoRule && model.rows[15].status == Status::NoRule && model.rows[16].status == Status::Visible &&
               model.rows[17].status == Status::NoCallback,
           "same-path sibling, explicit exclusions, visible icons and missing callbacks stay out");
     auto again = scenario.Scan(Desktop(), opened);
-    auto next = Build(again, scenario.config);
-    Check(next.count == 14 && DisplayOrder(model) == DisplayOrder(next),
-          "opening overflow retains the identical icons and order");
+    auto next  = Build(again, scenario.config);
+    Check(next.count == 14 && DisplayOrder(model) == DisplayOrder(next), "opening overflow retains the identical icons and order");
     auto failed = scenario;
     auto absent = failed.Scan(Desktop(), {false, Missing, Valid});
     Check(Build(absent, failed.config).count == 12, "a closed overflow cannot reuse failed GUIDs");
     auto cold = scenario;
     cold.previous.clear();
-    Check(Build(cold.Scan(Desktop(), opened), cold.config).count == 12,
-          "cold start with no evidence cannot guess a GUID");
-    auto denied = scenario.Scan(Desktop(), {true, Missing, [](const TrayItem &) { return false; }});
-    Check(Build(denied, scenario.config).count == 12,
-          "failed command validation rejects cached hints");
-    auto reset = scenario.Scan(Desktop(), closed);
-    auto visible = scenario;
-    Probe positive{true, [](HWND owner, UINT, const GUID &) { return owner ? E_FAIL : S_OK; },
-                   Valid};
-    Check(Build(visible.Scan(Desktop(), positive), visible.config).count == 12,
-          "a visible GUID does not inherit a hidden candidate");
+    Check(Build(cold.Scan(Desktop(), opened), cold.config).count == 12, "cold start with no evidence cannot guess a GUID");
+    auto denied = scenario.Scan(Desktop(), {true, Missing, [](const TrayItem&) { return false; }});
+    Check(Build(denied, scenario.config).count == 12, "failed command validation rejects cached hints");
+    auto  reset   = scenario.Scan(Desktop(), closed);
+    auto  visible = scenario;
+    Probe positive{true, [](HWND owner, UINT, const GUID&) { return owner ? E_FAIL : S_OK; }, Valid};
+    Check(Build(visible.Scan(Desktop(), positive), visible.config).count == 12, "a visible GUID does not inherit a hidden candidate");
     auto changed = scenario;
     changed.config.assignments.erase(reset[12].panelHint);
-    changed.config
-        .assignments[L"path-guid|c:\\demo\\shell.exe|33333333-3333-4333-8333-333333333333"] =
-        L"新规则";
-    Check(changed.Scan(Desktop(), opened)[12].panelHint.empty(),
-          "changed GUID rule invalidates the old candidate");
+    changed.config.assignments[L"path-guid|c:\\demo\\shell.exe|33333333-3333-4333-8333-333333333333"] = L"新规则";
+    Check(changed.Scan(Desktop(), opened)[12].panelHint.empty(), "changed GUID rule invalidates the old candidate");
     auto conflict = Desktop();
     conflict.push_back(Icon(19, L"shell", false));
-    Check(scenario.Scan(conflict, closed)[12].panelHint.empty(),
-          "two unknown icons under one path cannot share one rule");
-    auto excluded = scenario;
+    Check(scenario.Scan(conflict, closed)[12].panelHint.empty(), "two unknown icons under one path cannot share one rule");
+    auto excluded                                                              = scenario;
     excluded.config.assignments[L"path-class-id|c:\\demo\\shell.exe|shell|13"] = L"";
-    Check(excluded.Scan(Desktop(), closed)[12].panelHint.empty(),
-          "explicit ungroup beats an otherwise unique GUID hint");
-    auto duplicate = scenario;
-    duplicate.config
-        .assignments[L"path-guid|c:\\demo\\other.exe|11111111-1111-4111-8111-111111111111"] =
-        L"其他";
-    Check(duplicate.Scan(Desktop(), closed)[12].panelHint.empty(),
-          "same GUID in two path rules is ambiguous");
+    Check(excluded.Scan(Desktop(), closed)[12].panelHint.empty(), "explicit ungroup beats an otherwise unique GUID hint");
+    auto duplicate                                                                                      = scenario;
+    duplicate.config.assignments[L"path-guid|c:\\demo\\other.exe|11111111-1111-4111-8111-111111111111"] = L"其他";
+    Check(duplicate.Scan(Desktop(), closed)[12].panelHint.empty(), "same GUID in two path rules is ambiguous");
     auto samePath = Desktop();
     samePath.push_back(Icon(41, L"one"));
     auto pending = scenario.Scan(samePath, closed);
-    Check(pending[0].pending && pending.back().pending &&
-              Build(pending, scenario.config).rows[0].status == Status::Pending,
+    Check(pending[0].pending && pending.back().pending && Build(pending, scenario.config).rows[0].status == Status::Pending,
           "new path collision blocks both icons until the rule is refined");
-    auto item = list.front();
-    auto other = item;
+    auto item   = list.front();
+    auto other  = item;
     other.state = 0;
     for (auto locations : {Icons{item, other}, Icons{other, item}}) {
         auto unique = UniqueIcons(std::move(locations));
-        Check(unique.size() == 1 && Build(unique, scenario.config).count == 0,
-              "duplicate toolbar locations prefer the visible one in either order");
+        Check(unique.size() == 1 && Build(unique, scenario.config).count == 0, "duplicate toolbar locations prefer the visible one in either order");
     }
     Check(CanFold(other) && !CanFold(item), "only a visible assigned registration can be folded");
     other.callback = 0;
@@ -158,50 +139,48 @@ void PanelCases(Scenario scenario) {
 // 同一批图标的工具栏顺序会变化，核对每个 ID 对应的组，避免数量正确但对象错位。
 void RefreshCases(Scenario scenario) {
     auto desktop = Desktop();
-    bool stable = true;
+    bool stable  = true;
     for (size_t n = 0; n < desktop.size(); ++n) {
         std::rotate(desktop.begin(), desktop.begin() + 1, desktop.end());
-        auto scan = scenario.Scan(desktop, n % 2 ? opened : closed);
+        auto scan  = scenario.Scan(desktop, n % 2 ? opened : closed);
         auto model = Build(scan, scenario.config);
         stable &= model.count == 14;
         for (size_t i = 0; i < scan.size(); ++i) {
-            UINT id = scan[i].id;
-            const auto &row = model.rows[i];
+            UINT        id  = scan[i].id;
+            const auto& row = model.rows[i];
             stable &= row.Shown() == (id <= 14);
             if (id <= 14)
                 stable &= row.group == (id <= 6 ? L"常用" : id <= 12 ? L"工具" : L"系统");
         }
     }
     Check(stable, "18 reordered desktop snapshots keep the same IDs in the same groups");
-    auto changed = Desktop();
+    auto changed     = Desktop();
     changed[0].state = 0;
-    auto revealed = scenario.Scan(changed, closed);
+    auto revealed    = scenario.Scan(changed, closed);
     Check(Build(revealed, scenario.config).count == 13 && CanFold(revealed[0]),
           "an app revealing its icon leaves T until Windows confirms the next fold");
     auto folded = scenario.Scan(Desktop(), closed);
-    Check(Build(folded, scenario.config).count == 14 && !CanFold(folded[0]),
-          "a confirmed fold brings the original tile back exactly once");
+    Check(Build(folded, scenario.config).count == 14 && !CanFold(folded[0]), "a confirmed fold brings the original tile back exactly once");
     auto lost = Desktop();
     lost.erase(lost.begin() + 12);
-    auto missing = scenario.Scan(lost, opened);
+    auto missing    = scenario.Scan(lost, opened);
     auto reappeared = scenario.Scan(Desktop(), opened);
     Check(Build(missing, scenario.config).count == 13 && reappeared[12].panelHint.empty(),
           "removal drops cached evidence even when the same handle comes back");
     auto empty = Build({}, scenario.config);
-    Check(!empty.count && empty.groups.empty() && DisplayOrder(empty).empty(),
-          "an empty desktop has no stale rows or empty headings");
+    Check(!empty.count && empty.groups.empty() && DisplayOrder(empty).empty(), "an empty desktop has no stale rows or empty headings");
 }
 
 void EditCases() {
     using namespace TrayIdentity;
-    Icons shown{Icon(1, L"one"), Icon(2, L"two")};
-    Grouping running;
-    const auto key = IconKey(shown.front(), L"path");
+    Icons      shown{Icon(1, L"one"), Icon(2, L"two")};
+    Grouping   running;
+    const auto key                  = IconKey(shown.front(), L"path");
     running.config.assignments[key] = L"原分组";
     running.ResolveGroups(shown);
     SettingsDraft session{running};
-    auto &draft = session.draft;
-    auto conflict = shown;
+    auto&         draft    = session.draft;
+    auto          conflict = shown;
     conflict.push_back(Icon(3, L"one"));
     draft.Preview(conflict);
     Check(conflict[0].pending && !draft.BindingsDiffer(running), "preview detects a conflict without recording it");
@@ -210,34 +189,32 @@ void EditCases() {
           "edits to the copied session cannot change the resident bindings");
     auto changes = session.Prepare(running, true);
     Check(changes.refreshTray && !changes.saveConfig, "binding-only changes need a refresh without rewriting the INI");
-    draft = running;
+    draft      = running;
     auto moved = shown;
     ++moved[1].runtime.started;
-    auto result = draft.Assign(Scope::Icon, L"新分组", {0,1}, shown, moved);
+    auto result = draft.Assign(Scope::Icon, L"新分组", {0, 1}, shown, moved);
     Check(result == EditResult::Changed && !draft.RulesDiffer(running) && !draft.BindingsDiffer(running),
           "a stale second selection rejects the entire batch including the first valid row");
     auto missing = shown;
     missing[1].path.clear();
-    Check(draft.Assign(Scope::Path, L"新分组", {0,1}, missing, {}) == EditResult::MissingPath &&
-              !draft.RulesDiffer(running), "missing paths reject the batch before removing narrower rules");
+    Check(draft.Assign(Scope::Path, L"新分组", {0, 1}, missing, {}) == EditResult::MissingPath && !draft.RulesDiffer(running),
+          "missing paths reject the batch before removing narrower rules");
     draft.Assign(Scope::Path, L"路径", {0}, shown, {});
-    Check(draft.config.assignments.empty() && draft.bindings.ruleBindings.empty() &&
-              draft.GroupFor(shown[0]) == L"路径", "path scope replaces narrower rules and their bindings");
+    Check(draft.config.assignments.empty() && draft.bindings.ruleBindings.empty() && draft.GroupFor(shown[0]) == L"路径",
+          "path scope replaces narrower rules and their bindings");
     draft.Assign(Scope::Program, L"程序", {0}, shown, {});
-    Check(draft.config.pathAssignments.empty() && draft.GroupFor(shown[0]) == L"程序",
-          "program scope replaces prior path rules");
+    Check(draft.config.pathAssignments.empty() && draft.GroupFor(shown[0]) == L"程序", "program scope replaces prior path rules");
     draft.Assign(Scope::Icon, L"", {0}, shown, shown);
-    Check(draft.config.assignments.count(key) && draft.GroupFor(shown[0]).empty(),
-          "explicit ungroup overrides a program assignment");
+    Check(draft.config.assignments.count(key) && draft.GroupFor(shown[0]).empty(), "explicit ungroup overrides a program assignment");
     changes = session.Prepare(running, true);
     Check(changes.refreshTray && changes.saveConfig, "group edits require both saving and refreshing");
-    draft = running;
-    running.config.settingsX = -950;
+    draft                               = running;
+    running.config.settingsX            = -950;
     running.config.haveSettingsPosition = true;
     ++draft.config.panel.columns;
     changes = session.Prepare(running, false);
-    Check(changes.saveConfig && !changes.refreshTray && draft.config.settingsX == -950 &&
-              draft.config.haveSettingsPosition && !draft.config.debugLogging,
+    Check(changes.saveConfig && !changes.refreshTray && draft.config.settingsX == -950 && draft.config.haveSettingsPosition &&
+              !draft.config.debugLogging,
           "appearance changes keep the latest window position and log switch without touching the tray");
 }
 
@@ -246,76 +223,68 @@ void EventCases() {
     Check(Decode(1, WM_LBUTTONUP).action == Action::TogglePanel && Decode(1, WM_RBUTTONUP).action == Action::OpenMenu,
           "legacy tray callbacks use the icon ID in wParam");
     auto v4 = [](UINT event) { return Decode(MAKEWPARAM(-950, 20), MAKELPARAM(event, 1)).action; };
-    Check(v4(WM_LBUTTONUP) == Action::Ignore && v4(NIN_SELECT) == Action::TogglePanel &&
-              v4(NIN_KEYSELECT) == Action::TogglePanel, "v4 mouse and keyboard activate T once");
+    Check(v4(WM_LBUTTONUP) == Action::Ignore && v4(NIN_SELECT) == Action::TogglePanel && v4(NIN_KEYSELECT) == Action::TogglePanel,
+          "v4 mouse and keyboard activate T once");
     Check(v4(WM_RBUTTONUP) == Action::Ignore && v4(WM_CONTEXTMENU) == Action::OpenMenu, "v4 right click opens one menu");
-    Check(Decode(7, WM_LBUTTONUP).action == Action::Ignore &&
-              Decode(1, MAKELPARAM(NIN_SELECT, 7)).action == Action::Ignore, "foreign tray IDs are ignored");
+    Check(Decode(7, WM_LBUTTONUP).action == Action::Ignore && Decode(1, MAKELPARAM(NIN_SELECT, 7)).action == Action::Ignore,
+          "foreign tray IDs are ignored");
     Check(RouteTimer(RefreshTimer, true, false) == Timer::Refresh && RouteTimer(RefreshTimer, true, true) == Timer::Ignore &&
-              RouteTimer(CaptureTimer::IntegratedTimer, true, true) == Timer::Capture, "editing suspends refresh but keeps capture scheduled");
+              RouteTimer(CaptureTimer::IntegratedTimer, true, true) == Timer::Capture,
+          "editing suspends refresh but keeps capture scheduled");
     Check(RouteTimer(RefreshTimer, false, false) == Timer::Ignore && RouteTimer(ReFoldTimer, false, false) == Timer::Ignore &&
-              RouteTimer(CaptureTimer::IntegratedTimer, false, false) == Timer::Ignore &&
-              RouteTimer(RestoreTimer, false, true) == Timer::Restore, "only restoration retries survive shutdown");
+              RouteTimer(CaptureTimer::IntegratedTimer, false, false) == Timer::Ignore && RouteTimer(RestoreTimer, false, true) == Timer::Restore,
+          "only restoration retries survive shutdown");
 }
 
 void ClickCases(Scenario scenario) {
     scenario.Scan(Desktop(), closed);
-    auto selected = scenario.previous[12];
-    const auto reject = [&](auto change, const char *name) {
+    auto       selected = scenario.previous[12];
+    const auto reject   = [&](auto change, const char* name) {
         auto scan = Desktop();
         change(scan[12]);
         auto next = scenario;
         auto live = next.Scan(std::move(scan), opened);
         Check(live[12].panelHint.empty() && !ClickTarget(selected, live), name);
     };
-    reject([](auto &i) { ++i.runtime.started; },
-           "recycled PID and HWND cannot receive a stale click");
-    reject([](auto &i) { ++i.runtime.pid; }, "a different process cannot inherit an old click");
-    reject([](auto &i) { ++i.callback; }, "callback replacement invalidates both hint and click");
-    reject([](auto &i) { i.owner = i.runtime.owner = (HWND)99; },
-           "window replacement invalidates the old target");
-    reject([](auto &i) { i.path += L".other"; },
-           "same filename in another path is a different target");
-    reject([](auto &i) { i.ownerClass += L".new"; }, "window class change invalidates the target");
-    reject([](auto &i) { i.runtime.id = ++i.id; }, "changed numeric ID is not the old target");
-    Check(!ClickTarget(selected, {}) && !ClickTarget(selected, {selected, selected}),
-          "missing and ambiguous click targets are rejected");
+    reject([](auto& i) { ++i.runtime.started; }, "recycled PID and HWND cannot receive a stale click");
+    reject([](auto& i) { ++i.runtime.pid; }, "a different process cannot inherit an old click");
+    reject([](auto& i) { ++i.callback; }, "callback replacement invalidates both hint and click");
+    reject([](auto& i) { i.owner = i.runtime.owner = (HWND)99; }, "window replacement invalidates the old target");
+    reject([](auto& i) { i.path += L".other"; }, "same filename in another path is a different target");
+    reject([](auto& i) { i.ownerClass += L".new"; }, "window class change invalidates the target");
+    reject([](auto& i) { i.runtime.id = ++i.id; }, "changed numeric ID is not the old target");
+    Check(!ClickTarget(selected, {}) && !ClickTarget(selected, {selected, selected}), "missing and ambiguous click targets are rejected");
     Icons live{selected};
-    live.front().tip = L"new dynamic title";
+    live.front().tip     = L"new dynamic title";
     live.front().version = 4;
-    Check(ClickTarget(selected, live) == &live.front(),
-          "dynamic tip and protocol updates keep the same callback target");
+    Check(ClickTarget(selected, live) == &live.front(), "dynamic tip and protocol updates keep the same callback target");
     // 期望值来自鼠标事件语义，不调用生成函数计算期望序列。
     for (UINT version : {0U, 3U, 4U}) {
-        UINT up = version == 4 ? NIN_SELECT : WM_LBUTTONUP;
-        std::vector<std::vector<UINT>> expected = {
-            {WM_MOUSEMOVE, WM_LBUTTONDOWN, up},
-            {WM_MOUSEMOVE, WM_LBUTTONDOWN, up, WM_LBUTTONDBLCLK, up},
-            {WM_MOUSEMOVE, WM_RBUTTONDOWN, WM_RBUTTONUP}};
+        UINT                           up       = version == 4 ? NIN_SELECT : WM_LBUTTONUP;
+        std::vector<std::vector<UINT>> expected = {{WM_MOUSEMOVE, WM_LBUTTONDOWN, up},
+                                                   {WM_MOUSEMOVE, WM_LBUTTONDOWN, up, WM_LBUTTONDBLCLK, up},
+                                                   {WM_MOUSEMOVE, WM_RBUTTONDOWN, WM_RBUTTONUP}};
         if (version >= 3)
             expected[2].push_back(WM_CONTEXTMENU);
         for (int action = 0; action < 3; ++action) {
             auto actual = CallbackSequence(17, version, action, {-950, 630});
-            bool ok = actual.size() == expected[action].size();
+            bool ok     = actual.size() == expected[action].size();
             for (size_t i = 0; ok && i < actual.size(); ++i) {
                 auto [w, l] = actual[i];
                 if (version == 4)
-                    ok = (short)LOWORD(w) == -950 && (short)HIWORD(w) == 630 && HIWORD(l) == 17 &&
-                         LOWORD(l) == expected[action][i];
+                    ok = (short)LOWORD(w) == -950 && (short)HIWORD(w) == 630 && HIWORD(l) == 17 && LOWORD(l) == expected[action][i];
                 else
                     ok = w == 17 && (UINT)l == expected[action][i];
             }
-            const char *actions[] = {"left", "double", "right"};
-            auto label = "v" + std::to_string(version) +
-                         (version == 4 ? " negative coordinates, " : " legacy ID, ") +
-                         actions[action] + " click";
+            const char* actions[] = {"left", "double", "right"};
+            auto label = "v" + std::to_string(version) + (version == 4 ? " negative coordinates, " : " legacy ID, ") + actions[action] + " click";
             Check(ok, label.c_str());
         }
     }
 }
 } // namespace
 
-int wmain(int argc, wchar_t **argv) {
+int wmain(int argc, wchar_t** argv) {
     if (argc < 2 || argc > 3)
         return 2;
     Scenario scenario;

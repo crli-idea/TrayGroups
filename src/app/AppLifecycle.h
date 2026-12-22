@@ -3,10 +3,17 @@
 // 避免多个布尔开关不同步，导致退出等待期间又把图标隐藏回去。
 struct AppLifecycle {
     enum class Phase { Running, Stopping, Destroying };
-    Phase phase = Phase::Running; unsigned restoreAttempts = 0;
-    bool CanFold() const { return phase == Phase::Running; }
-    bool IsStopping() const { return phase == Phase::Stopping; }
-    void BeginExit() { phase = Phase::Stopping; restoreAttempts = 0; }
-    void CancelExit() { phase = Phase::Running; restoreAttempts = 0; }
+    Phase    phase           = Phase::Running;
+    unsigned restoreAttempts = 0;
+    bool     CanFold() const { return phase == Phase::Running; }
+    bool     IsStopping() const { return phase == Phase::Stopping; }
+    void     BeginExit() {
+        phase           = Phase::Stopping;
+        restoreAttempts = 0;
+    }
+    void CancelExit() {
+        phase           = Phase::Running;
+        restoreAttempts = 0;
+    }
     void BeginShutdown() { phase = Phase::Destroying; }
 };

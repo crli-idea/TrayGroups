@@ -1,91 +1,111 @@
 #define NATIVE_TEST_BUILD
 #include "../src/app/TrayGroups.cpp"
 
-static bool outcome=true;
+static bool                  outcome = true;
 static std::atomic<unsigned> captures{0};
-static std::atomic<int> workerPriority{THREAD_PRIORITY_ERROR_RETURN};
-static bool FakeCapture(const CaptureTimer::Preferences&){++captures;workerPriority=GetThreadPriority(GetCurrentThread());return outcome;}
-static LRESULT CALLBACK Receiver(HWND h,UINT msg,WPARAM w,LPARAM l){
-    if(msg==CaptureTimer::IntegratedDone||msg==WM_COMMAND)return MainProc(h,msg,w,l);
-    return DefWindowProcW(h,msg,w,l);
+static std::atomic<int>      workerPriority{THREAD_PRIORITY_ERROR_RETURN};
+static bool                  FakeCapture(const CaptureTimer::Preferences&) {
+    ++captures;
+    workerPriority = GetThreadPriority(GetCurrentThread());
+    return outcome;
 }
-static bool WaitForCompletion(){
-    ULONGLONG end=GetTickCount64()+5000;
-    while(CaptureTimer::IsBusy()&&GetTickCount64()<end){
-        MSG msg;while(PeekMessageW(&msg,nullptr,0,0,PM_REMOVE)){TranslateMessage(&msg);DispatchMessageW(&msg);}
+static LRESULT CALLBACK Receiver(HWND h, UINT msg, WPARAM w, LPARAM l) {
+    if (msg == CaptureTimer::IntegratedDone || msg == WM_COMMAND)
+        return MainProc(h, msg, w, l);
+    return DefWindowProcW(h, msg, w, l);
+}
+static bool WaitForCompletion() {
+    ULONGLONG end = GetTickCount64() + 5000;
+    while (CaptureTimer::IsBusy() && GetTickCount64() < end) {
+        MSG msg;
+        while (PeekMessageW(&msg, nullptr, 0, 0, PM_REMOVE)) {
+            TranslateMessage(&msg);
+            DispatchMessageW(&msg);
+        }
         Sleep(1);
     }
     return !CaptureTimer::IsBusy();
 }
-template<class Check> static void CheckTrayScanning(Check check,std::wstring& report){
-    INITCOMMONCONTROLSEX controls={sizeof(controls),ICC_BAR_CLASSES};InitCommonControlsEx(&controls);
-    HWND toolbar=CreateWindowExW(0,TOOLBARCLASSNAMEW,L"",WS_CHILD,0,0,0,0,app.window,nullptr,GetModuleHandleW(nullptr),nullptr);
-    SendMessageW(toolbar,TB_BUTTONSTRUCTSIZE,sizeof(TBBUTTON),0);
-    std::vector<RemoteTrayData> records(24);std::vector<TBBUTTON> buttons(24);
-    HICON image=LoadIconW(nullptr,IDI_INFORMATION);
-    for(size_t n=0;n<records.size();n++){
-        records[n]={(uint64_t)app.window,(UINT)n+100,WM_APP+50,0,4,(uint64_t)image};
-        buttons[n].idCommand=(int)n+100;buttons[n].fsState=TBSTATE_ENABLED;
-        buttons[n].fsStyle=BTNS_BUTTON;buttons[n].dwData=(DWORD_PTR)&records[n];
-        buttons[n].iString=(INT_PTR)L"Isolated tray scan test";
+template <class Check> static void CheckTrayScanning(Check check, std::wstring& report) {
+    INITCOMMONCONTROLSEX controls = {sizeof(controls), ICC_BAR_CLASSES};
+    InitCommonControlsEx(&controls);
+    HWND toolbar = CreateWindowExW(0, TOOLBARCLASSNAMEW, L"", WS_CHILD, 0, 0, 0, 0, app.window, nullptr, GetModuleHandleW(nullptr), nullptr);
+    SendMessageW(toolbar, TB_BUTTONSTRUCTSIZE, sizeof(TBBUTTON), 0);
+    std::vector<RemoteTrayData> records(24);
+    std::vector<TBBUTTON>       buttons(24);
+    HICON                       image = LoadIconW(nullptr, IDI_INFORMATION);
+    for (size_t n = 0; n < records.size(); n++) {
+        records[n]           = {(uint64_t)app.window, (UINT)n + 100, WM_APP + 50, 0, 4, (uint64_t)image};
+        buttons[n].idCommand = (int)n + 100;
+        buttons[n].fsState   = TBSTATE_ENABLED;
+        buttons[n].fsStyle   = BTNS_BUTTON;
+        buttons[n].dwData    = (DWORD_PTR)&records[n];
+        buttons[n].iString   = (INT_PTR)L"Isolated tray scan test";
     }
-    bool ready=toolbar&&SendMessageW(toolbar,TB_ADDBUTTONSW,buttons.size(),(LPARAM)buttons.data());
-    testingOwnIcons=true;
-    auto scan=[&](bool images){std::vector<TrayItem> list;TrayScanContext context{list,images,{},{}};ReadToolbar(toolbar,context);return list;};
-    auto light=scan(false),full=scan(true);bool equal=ready&&light.size()==24&&full.size()==24;
-    unsigned lightImages=0,fullImages=0;
-    for(size_t n=0;n<light.size()&&n<full.size();n++){
-        equal&=SameRuntime(light[n],full[n])&&light[n].tip==full[n].tip&&light[n].state==full[n].state&&IconKey(light[n],app.rules.config.iconMatch)==IconKey(full[n],app.rules.config.iconMatch);
-        lightImages+=light[n].image!=nullptr;fullImages+=full[n].image!=nullptr;
+    bool ready      = toolbar && SendMessageW(toolbar, TB_ADDBUTTONSW, buttons.size(), (LPARAM)buttons.data());
+    testingOwnIcons = true;
+    auto scan       = [&](bool images) {
+        std::vector<TrayItem> list;
+        TrayScanContext       context{list, images, {}, {}};
+        ReadToolbar(toolbar, context);
+        return list;
+    };
+    auto     light = scan(false), full = scan(true);
+    bool     equal       = ready && light.size() == 24 && full.size() == 24;
+    unsigned lightImages = 0, fullImages = 0;
+    for (size_t n = 0; n < light.size() && n < full.size(); n++) {
+        equal &= SameRuntime(light[n], full[n]) && light[n].tip == full[n].tip && light[n].state == full[n].state &&
+                 IconKey(light[n], app.rules.config.iconMatch) == IconKey(full[n], app.rules.config.iconMatch);
+        lightImages += light[n].image != nullptr;
+        fullImages += full[n].image != nullptr;
     }
-    check(equal,L"metadata scan preserves all 24 icon identities, tips and visibility states");
-    check(equal&&lightImages==0&&fullImages==24,L"background scan creates no icon copies; UI scan retains all images");
+    check(equal, L"metadata scan preserves all 24 icon identities, tips and visibility states");
+    check(equal && lightImages == 0 && fullImages == 24, L"background scan creates no icon copies; UI scan retains all images");
     if (equal) {
         // 使用真实隔离工具栏和模拟 Shell 查询，复现溢出区收起时返回 S_FALSE 的场景。
-        auto item = light[7];
+        auto               item = light[7];
         TrayGuid::Snapshot snapshot;
         snapshot.created = snapshot.registered = snapshot.unregistered = S_OK;
-        TrayPanel::Probe probe{false, [](HWND,UINT,const GUID &g) -> HRESULT {
-            return IsEqualGUID(g, GUID_NULL) ? S_FALSE : E_FAIL;
-        }, CommandMatches};
-        Hidden record{item.toolbar,item.owner,item.id,item.command,item.runtime};
-        record.path=item.path;
-        record.ownerClass=item.ownerClass;
-        record.callback=item.callback;
+        TrayPanel::Probe probe{false, [](HWND, UINT, const GUID& g) -> HRESULT { return IsEqualGUID(g, GUID_NULL) ? S_FALSE : E_FAIL; },
+                               CommandMatches};
+        Hidden           record{item.toolbar, item.owner, item.id, item.command, item.runtime};
+        record.path       = item.path;
+        record.ownerClass = item.ownerClass;
+        record.callback   = item.callback;
         std::vector<Hidden> journal{record};
-        auto verify = [&] {return VerifyWindowAddress(item, snapshot, journal, probe);};
-        check(verify() && VerifyWindowAddress(item,snapshot,{},probe),
+        auto                verify = [&] { return VerifyWindowAddress(item, snapshot, journal, probe); };
+        check(verify() && VerifyWindowAddress(item, snapshot, {}, probe),
               L"ordinary icon omitted by COM is verified by window and ID with or without a prior journal");
         snapshot.registered = E_FAIL;
-        check(!verify(),L"failed COM enumeration is not an omitted registration");
+        check(!verify(), L"failed COM enumeration is not an omitted registration");
         snapshot.registered = S_OK;
         TrayGuid::Record conflict;
-        conflict.owner=item.owner;
-        conflict.id=item.id;
-        conflict.guid.Data1=7;
+        conflict.owner      = item.owner;
+        conflict.id         = item.id;
+        conflict.guid.Data1 = 7;
         snapshot.records.push_back(conflict);
         check(!verify(), L"an unresolved or conflicting COM entry cannot become an ordinary address");
         snapshot.records.clear();
-        journal[0].usesGuid=true;
-        check(!verify(),L"a previous GUID is never silently replaced by a window address");
-        journal[0]=record;
+        journal[0].usesGuid = true;
+        check(!verify(), L"a previous GUID is never silently replaced by a window address");
+        journal[0] = record;
         journal[0].runtime.started++;
-        check(!verify(),L"a stale owner lifetime cannot be reused for refolding");
-        journal[0]=record;
+        check(!verify(), L"a stale owner lifetime cannot be reused for refolding");
+        journal[0] = record;
         journal[0].callback++;
-        check(!verify(),L"a changed callback prevents a stale journal match");
-        journal[0]=record;
-        journal[0].originalHidden=true;
-        check(!verify(),L"the fallback ignores a previously hidden icon");
-        journal[0]=record;
+        check(!verify(), L"a changed callback prevents a stale journal match");
+        journal[0]                = record;
+        journal[0].originalHidden = true;
+        check(!verify(), L"the fallback ignores a previously hidden icon");
+        journal[0] = record;
         item.state |= TBSTATE_HIDDEN;
         check(!verify(), L"hidden toolbar rows do not gain new recovery ownership");
-        item=light[7];
-        item.command=light[8].command;
+        item         = light[7];
+        item.command = light[8].command;
         check(!verify(), L"an Explorer command now owned by another icon is rejected");
-        item=light[7];
-        probe.lookup=[](HWND,UINT,const GUID &) -> HRESULT {return E_FAIL;};
-        check(!verify(),L"no refold when both COM and direct Shell lookup fail");
+        item         = light[7];
+        probe.lookup = [](HWND, UINT, const GUID&) -> HRESULT { return E_FAIL; };
+        check(!verify(), L"no refold when both COM and direct Shell lookup fail");
         auto target = ReadClickTarget(light[7]);
         check(target.size() == 1 && SameRuntime(light[7], target.front()) && target.front().version == 4,
               L"direct command lookup verifies the original icon and reads its current protocol");
@@ -95,82 +115,122 @@ template<class Check> static void CheckTrayScanning(Check check,std::wstring& re
         check(!reader.LoadImage(light[7]) && ReadClickTarget(light[7]).empty(),
               L"reassigned callback is rejected by both panel loading and direct click");
         records[7].callback--;
-        auto stale = light[7];
+        auto stale    = light[7];
         stale.command = light[8].command;
         check(!reader.LoadImage(stale) && ReadClickTarget(stale).empty(), L"reused command cannot select a different icon");
         std::vector<TrayItem> selected;
-        TrayScanContext targeted{selected, false, {}, {}, &light[7]};
+        TrayScanContext       targeted{selected, false, {}, {}, &light[7]};
         ReadToolbar(toolbar, targeted);
-        check(selected.size() == 1 && SameRuntime(light[7], selected.front()) &&
-                  selected.front().tip.empty(), L"click scan reads just the selected runtime and skips labels");
+        check(selected.size() == 1 && SameRuntime(light[7], selected.front()) && selected.front().tip.empty(),
+              L"click scan reads just the selected runtime and skips labels");
     }
-    FreeItems(light);FreeItems(full);
-    LARGE_INTEGER frequency,start,end;QueryPerformanceFrequency(&frequency);
-    auto measure=[&](bool images){QueryPerformanceCounter(&start);for(int n=0;n<20;n++){auto list=scan(images);FreeItems(list);}QueryPerformanceCounter(&end);return (end.QuadPart-start.QuadPart)*1000.0/frequency.QuadPart;};
-    DWORD before=GetGuiResources(GetCurrentProcess(),GR_USEROBJECTS);
-    double fullMs=measure(true),lightMs=measure(false);
-    check(GetGuiResources(GetCurrentProcess(),GR_USEROBJECTS)==before,L"repeated metadata and image scans release their icon handles");
-    wchar_t timing[200];swprintf_s(timing,L"BENCH 20 scans x 24 icons: with images=%.3f ms; metadata=%.3f ms\n",fullMs,lightMs);report+=timing;
-    testingOwnIcons=false;DestroyWindow(toolbar);
+    FreeItems(light);
+    FreeItems(full);
+    LARGE_INTEGER frequency, start, end;
+    QueryPerformanceFrequency(&frequency);
+    auto measure = [&](bool images) {
+        QueryPerformanceCounter(&start);
+        for (int n = 0; n < 20; n++) {
+            auto list = scan(images);
+            FreeItems(list);
+        }
+        QueryPerformanceCounter(&end);
+        return (end.QuadPart - start.QuadPart) * 1000.0 / frequency.QuadPart;
+    };
+    DWORD  before = GetGuiResources(GetCurrentProcess(), GR_USEROBJECTS);
+    double fullMs = measure(true), lightMs = measure(false);
+    check(GetGuiResources(GetCurrentProcess(), GR_USEROBJECTS) == before, L"repeated metadata and image scans release their icon handles");
+    wchar_t timing[200];
+    swprintf_s(timing, L"BENCH 20 scans x 24 icons: with images=%.3f ms; metadata=%.3f ms\n", fullMs, lightMs);
+    report += timing;
+    testingOwnIcons = false;
+    DestroyWindow(toolbar);
 }
-template<class Check> static void CheckRecoveryJournal(Check check){
-    std::wstring previous=app.recovery.path;app.recovery.path=app.root+L"\\durable-recovery.ini";app.recovery.records.clear();
-    Hidden record;record.owner=app.window;record.id=62100;record.runtime={GetCurrentProcessId(),ProcessStart(GetCurrentProcess()),app.window,record.id};
-    record.usesGuid=SUCCEEDED(CoCreateGuid(&record.guid));
-    app.recovery.records={record};bool wrote=WriteRecovery();app.recovery.records.clear();RestoreHidden();
-    check(wrote&&app.recovery.records.size()==1&&!ReadText(app.recovery.path).empty(),L"disk ownership journal survives memory loss and an unenumerated live icon");
-    RestoreUnassigned();FoldAssigned();
-    check(app.recovery.records.size()==1&&!ReadText(app.recovery.path).empty(),L"refresh preserves a pending disk recovery record");
-    std::vector<Hidden> parsed;check(ReadRecoveryFile(app.recovery.path,parsed)&&parsed.size()==1&&!parsed[0].originalHidden,L"readable recovery INI retains the original visibility state");
-    check(parsed.size()==1&&parsed[0].usesGuid&&IsEqualGUID(parsed[0].guid,record.guid),L"real GUID survives recovery serialization and memory loss");
-    std::wstring complete=ReadText(app.recovery.path),broken=complete;
-    size_t guidAt=broken.find(L"Guid=");
-    if(guidAt!=std::wstring::npos){size_t end=broken.find(L'\n',guidAt);broken.erase(guidAt,end==std::wstring::npos?broken.size()-guidAt:end-guidAt+1);}
-    WriteText(app.recovery.path,broken);parsed.clear();check(!ReadRecoveryFile(app.recovery.path,parsed),L"version 3 journal missing GUID field is rejected rather than treated as window-addressed");
-    WriteText(app.recovery.path,complete);
-    app.recovery.records.clear();DeleteFileW(app.recovery.path.c_str());
-    std::wstring corrupt=L"[Recovery]\nVersion=2\n[Icon1]\nIconId=62100\n";WriteText(app.recovery.path,corrupt);RestoreHidden();
-    check(!app.recovery.healthy&&ReadText(app.recovery.path)==corrupt,L"invalid ownership journals are preserved rather than overwritten");
-    DeleteFileW(app.recovery.path.c_str());app.recovery.healthy=true;
-    std::wstring old=Number((ULONG_PTR)app.window)+L"\t"+Number(record.id)+L"\t"+Number(record.runtime.pid)+L"\t"+Number(record.runtime.started)+L"\n";
-    WriteText(app.recovery.path,old);parsed.clear();check(ReadRecoveryFile(app.recovery.path,parsed)&&parsed.size()==1&&parsed[0].runtime==record.runtime,L"legacy TSV ownership journals remain readable");
+template <class Check> static void CheckRecoveryJournal(Check check) {
+    std::wstring previous = app.recovery.path;
+    app.recovery.path     = app.root + L"\\durable-recovery.ini";
+    app.recovery.records.clear();
+    Hidden record;
+    record.owner         = app.window;
+    record.id            = 62100;
+    record.runtime       = {GetCurrentProcessId(), ProcessStart(GetCurrentProcess()), app.window, record.id};
+    record.usesGuid      = SUCCEEDED(CoCreateGuid(&record.guid));
+    app.recovery.records = {record};
+    bool wrote           = WriteRecovery();
+    app.recovery.records.clear();
+    RestoreHidden();
+    check(wrote && app.recovery.records.size() == 1 && !ReadText(app.recovery.path).empty(),
+          L"disk ownership journal survives memory loss and an unenumerated live icon");
+    RestoreUnassigned();
+    FoldAssigned();
+    check(app.recovery.records.size() == 1 && !ReadText(app.recovery.path).empty(), L"refresh preserves a pending disk recovery record");
+    std::vector<Hidden> parsed;
+    check(ReadRecoveryFile(app.recovery.path, parsed) && parsed.size() == 1 && !parsed[0].originalHidden,
+          L"readable recovery INI retains the original visibility state");
+    check(parsed.size() == 1 && parsed[0].usesGuid && IsEqualGUID(parsed[0].guid, record.guid),
+          L"real GUID survives recovery serialization and memory loss");
+    std::wstring complete = ReadText(app.recovery.path), broken = complete;
+    size_t       guidAt = broken.find(L"Guid=");
+    if (guidAt != std::wstring::npos) {
+        size_t end = broken.find(L'\n', guidAt);
+        broken.erase(guidAt, end == std::wstring::npos ? broken.size() - guidAt : end - guidAt + 1);
+    }
+    WriteText(app.recovery.path, broken);
+    parsed.clear();
+    check(!ReadRecoveryFile(app.recovery.path, parsed), L"version 3 journal missing GUID field is rejected rather than treated as window-addressed");
+    WriteText(app.recovery.path, complete);
+    app.recovery.records.clear();
+    DeleteFileW(app.recovery.path.c_str());
+    std::wstring corrupt = L"[Recovery]\nVersion=2\n[Icon1]\nIconId=62100\n";
+    WriteText(app.recovery.path, corrupt);
+    RestoreHidden();
+    check(!app.recovery.healthy && ReadText(app.recovery.path) == corrupt, L"invalid ownership journals are preserved rather than overwritten");
+    DeleteFileW(app.recovery.path.c_str());
+    app.recovery.healthy = true;
+    std::wstring old     = Number((ULONG_PTR)app.window) + L"\t" + Number(record.id) + L"\t" + Number(record.runtime.pid) + L"\t" +
+                           Number(record.runtime.started) + L"\n";
+    WriteText(app.recovery.path, old);
+    parsed.clear();
+    check(ReadRecoveryFile(app.recovery.path, parsed) && parsed.size() == 1 && parsed[0].runtime == record.runtime,
+          L"legacy TSV ownership journals remain readable");
     // 同一 HWND 的 Explorer 零扩展值和本机符号扩展值必须匹配，其他编号仍须区分。
     RemoteTrayData remote{};
-    remote.owner=0x80db119eULL;
-    auto native=(HWND)(ULONG_PTR)0xffffffff80db119eULL;
-    WriteText(app.recovery.path,Number(remote.owner)+L"\t42\t83\t100\n");
+    remote.owner = 0x80db119eULL;
+    auto native  = (HWND)(ULONG_PTR)0xffffffff80db119eULL;
+    WriteText(app.recovery.path, Number(remote.owner) + L"\t42\t83\t100\n");
     parsed.clear();
-    check(remote.Owner()==native && ReadRecoveryFile(app.recovery.path,parsed) && parsed.size()==1 &&
-          parsed[0].runtime==RuntimeIdentity{83,100,native,42} &&
-          !(parsed[0].runtime==RuntimeIdentity{83,100,native,43}) && TrayOwner(0x80db119fULL)!=native,
+    check(remote.Owner() == native && ReadRecoveryFile(app.recovery.path, parsed) && parsed.size() == 1 &&
+              parsed[0].runtime == RuntimeIdentity{83, 100, native, 42} && !(parsed[0].runtime == RuntimeIdentity{83, 100, native, 43}) &&
+              TrayOwner(0x80db119fULL) != native,
           L"Explorer and recovery match a sign-extended HWND while preserving icon and window identity");
-    DeleteFileW(app.recovery.path.c_str());app.recovery.records.clear();app.recovery.path=previous;
+    DeleteFileW(app.recovery.path.c_str());
+    app.recovery.records.clear();
+    app.recovery.path = previous;
 }
-template<class Check> static void CheckRuleRefinement(Check check) {
+template <class Check> static void CheckRuleRefinement(Check check) {
     auto originalPath = app.ini;
-    app.ini = app.root + L"\\auto-keys.ini";
+    app.ini           = app.root + L"\\auto-keys.ini";
     TrayItem first;
-    first.path = ExePath();
-    first.owner = app.window;
-    first.id = 7;
-    first.ownerClass = L"Primary";
+    first.path         = ExePath();
+    first.owner        = app.window;
+    first.id           = 7;
+    first.ownerClass   = L"Primary";
     first.addressKnown = true;
-    first.runtime = {GetCurrentProcessId(), ProcessStart(GetCurrentProcess()), app.window, first.id};
-    auto second = first;
+    first.runtime      = {GetCurrentProcessId(), ProcessStart(GetCurrentProcess()), app.window, first.id};
+    auto second        = first;
     second.id = second.runtime.id = 8;
-    second.ownerClass = L"Secondary";
-    auto third = first;
+    second.ownerClass             = L"Secondary";
+    auto third                    = first;
     third.id = third.runtime.id = 9;
     std::vector<TrayItem> previous{first};
-    auto shortKey = TrayIdentity::AssignmentKey(first, L"path-guid", previous);
+    auto                  shortKey         = TrayIdentity::AssignmentKey(first, L"path-guid", previous);
     app.rules.config.assignments[shortKey] = L"Tools";
     app.rules.config.Save(app.ini);
     app.rules.ResolveGroups(previous);
     std::vector<TrayItem> current{second, first};
     app.rules.ResolveGroups(current);
     RefineConflicts(previous, current);
-    check(current[0].group.empty() && current[1].group == L"Tools" &&
-              current[1].key == IconKey(first, L"path-class"),
+    check(current[0].group.empty() && current[1].group == L"Tools" && current[1].key == IconKey(first, L"path-class"),
           L"adding a second icon refines the original path without grouping the newcomer");
     previous = current;
     current.push_back(third);
@@ -179,22 +239,34 @@ template<class Check> static void CheckRuleRefinement(Check check) {
     app.rules.bindings = {};
     LoadSettings();
     app.rules.ResolveGroups(current);
-    check(app.rules.config.assignments.size() == 1 && current[0].group.empty() &&
-              current[1].group == L"Tools" && current[1].key == IconKey(first, L"path-class-id") &&
-              current[2].group.empty(),
+    check(app.rules.config.assignments.size() == 1 && current[0].group.empty() && current[1].group == L"Tools" &&
+              current[1].key == IconKey(first, L"path-class-id") && current[2].group.empty(),
           L"same-class collision adds the number and survives reload without widening the rule");
     app.rules.config.assignments.clear();
     app.rules.bindings = {};
-    app.ini = originalPath;
+    app.ini            = originalPath;
 }
-int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,LPWSTR,int){
-    app.root=ExePath();app.root.resize(app.root.find_last_of(L'\\'));app.root+=L"\\capture-integration";
-    CaptureTimer::MakeDirectories(app.root);app.ini=app.root+L"\\groups.ini";app.recovery.path=app.root+L"\\restore-icons.tsv";
-    DebugLog::Initialize(AppPaths::Prepare(app.root));DebugLog::enabled=true;
-    std::wstring report;bool ok=true;
-    auto check=[&](bool value,const wchar_t* description){report+=(value?L"PASS ":L"FAIL ")+std::wstring(description)+L"\n";ok&=value;};
-    WNDCLASSW wc={};wc.hInstance=instance;wc.lpfnWndProc=Receiver;wc.lpszClassName=L"Crli.Capture.IntegrationTest";RegisterClassW(&wc);
-    app.window=CreateWindowW(wc.lpszClassName,L"",WS_POPUP,0,0,0,0,nullptr,nullptr,instance,nullptr);
+int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, LPWSTR, int) {
+    app.root = ExePath();
+    app.root.resize(app.root.find_last_of(L'\\'));
+    app.root += L"\\capture-integration";
+    CaptureTimer::MakeDirectories(app.root);
+    app.ini           = app.root + L"\\groups.ini";
+    app.recovery.path = app.root + L"\\restore-icons.tsv";
+    DebugLog::Initialize(AppPaths::Prepare(app.root));
+    DebugLog::enabled = true;
+    std::wstring report;
+    bool         ok    = true;
+    auto         check = [&](bool value, const wchar_t* description) {
+        report += (value ? L"PASS " : L"FAIL ") + std::wstring(description) + L"\n";
+        ok &= value;
+    };
+    WNDCLASSW wc     = {};
+    wc.hInstance     = instance;
+    wc.lpfnWndProc   = Receiver;
+    wc.lpszClassName = L"Crli.Capture.IntegrationTest";
+    RegisterClassW(&wc);
+    app.window   = CreateWindowW(wc.lpszClassName, L"", WS_POPUP, 0, 0, 0, 0, nullptr, nullptr, instance, nullptr);
     auto fixture = app.root + L"\\upgrade-" + Number(GetTickCount64());
     CaptureTimer::MakeDirectories(fixture + L"\\backup");
     WriteText(fixture + L"\\backup\\original.ini", L"backup");
@@ -202,61 +274,57 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,LPWSTR,int){
     WriteText(fixture + L"\\TrayGroups.debug.log", L"old log");
     auto data = AppPaths::Prepare(fixture);
     WriteText(fixture + L"\\last-capture.json", L"conflict");
-    check(data == AppPaths::Data(fixture) && AppPaths::Prepare(fixture) == data &&
-          ReadText(data + L"\\backup\\original.ini") == L"backup" &&
-          ReadText(data + L"\\TrayGroups.debug.log") == L"old log" &&
-          ReadText(data + L"\\last-capture.json") == L"previous" &&
-          ReadText(fixture + L"\\last-capture.json") == L"conflict",
+    check(data == AppPaths::Data(fixture) && AppPaths::Prepare(fixture) == data && ReadText(data + L"\\backup\\original.ini") == L"backup" &&
+              ReadText(data + L"\\TrayGroups.debug.log") == L"old log" && ReadText(data + L"\\last-capture.json") == L"previous" &&
+              ReadText(fixture + L"\\last-capture.json") == L"conflict",
           L"runtime migration preserves originals and never overwrites a conflicting file");
-    CheckTrayScanning(check,report);
+    CheckTrayScanning(check, report);
     CheckRuleRefinement(check);
     CheckRecoveryJournal(check);
-    std::wstring originalConfig=app.ini;app.ini=app.root+L"\\..\\..\\..\\defaults\\groups.ini";LoadSettings();
+    std::wstring originalConfig = app.ini;
+    app.ini                     = app.root + L"\\..\\..\\..\\defaults\\groups.ini";
+    LoadSettings();
     check(app.rules.config.debugLogging && DebugLog::enabled.load() && TrayConfig::Settings{}.debugLogging,
           L"both a new profile and the shipped INI enable debug logging by default");
-    check(!ReadText(app.ini).empty()&&app.rules.config.assignments.empty()&&app.rules.config.pathAssignments.empty()&&app.rules.config.programAssignments.empty()&&app.rules.config.iconMatch==L"path-guid"&&app.rules.config.foldIcons,L"shipped INI loads portable defaults without personal grouping rules");app.ini=originalConfig;
-    check(NativeResources::ThreadCount()>0,L"shared resource sampler reports this process's threads");
+    check(!ReadText(app.ini).empty() && app.rules.config.assignments.empty() && app.rules.config.pathAssignments.empty() &&
+              app.rules.config.programAssignments.empty() && app.rules.config.iconMatch == L"path-guid" && app.rules.config.foldIcons,
+          L"shipped INI loads portable defaults without personal grouping rules");
+    app.ini = originalConfig;
+    check(NativeResources::ThreadCount() > 0, L"shared resource sampler reports this process's threads");
     WriteText(app.ini, L"[Icons]\npath|fixture=工具\n[Settings]\nDebugLogging=1\n");
-    WriteText(app.root+L"\\config.json",LR"({"OutputDirectory":"C:\\测试","FileNameFormat":"HH-mm-ss","IntervalMinutes":30})");
-    WriteText(app.root+L"\\wallpapers.ini",L"[ByResolution]\n640x480=resources\\default.jpg\n");
-    WriteText(app.root+L"\\wallpaper-selection.ini",L"[Settings]\nPosition=3\n[Monitors]\ntest=chosen.jpg\n");
-    CaptureTimer::Initialize(app.window,app.root,ReadText(app.ini));CaptureTimer::testCapture=FakeCapture;
-    KillTimer(app.window,CaptureTimer::IntegratedTimer);
+    WriteText(app.root + L"\\config.json", LR"({"OutputDirectory":"C:\\测试","FileNameFormat":"HH-mm-ss","IntervalMinutes":30})");
+    WriteText(app.root + L"\\wallpapers.ini", L"[ByResolution]\n640x480=resources\\default.jpg\n");
+    WriteText(app.root + L"\\wallpaper-selection.ini", L"[Settings]\nPosition=3\n[Monitors]\ntest=chosen.jpg\n");
+    CaptureTimer::Initialize(app.window, app.root, ReadText(app.ini));
+    CaptureTimer::testCapture = FakeCapture;
+    KillTimer(app.window, CaptureTimer::IntegratedTimer);
     auto merged = ReadText(app.ini);
-    check(CaptureTimer::GetPreferences().intervalMinutes == 30 &&
-              CaptureTimer::GetPreferences().directory == L"C:\\测试" &&
-              CaptureTimer::GetPreferences().format == L"HH-mm-ss" &&
-              merged.find(L"[Wallpaper]\nPosition=3") != std::wstring::npos &&
-              merged.find(L"test=chosen.jpg") != std::wstring::npos &&
-              merged.find(L"640x480=resources") != std::wstring::npos &&
-              GetFileAttributesW((app.root+L"\\config.json").c_str()) == INVALID_FILE_ATTRIBUTES,
+    check(CaptureTimer::GetPreferences().intervalMinutes == 30 && CaptureTimer::GetPreferences().directory == L"C:\\测试" &&
+              CaptureTimer::GetPreferences().format == L"HH-mm-ss" && merged.find(L"[Wallpaper]\nPosition=3") != std::wstring::npos &&
+              merged.find(L"test=chosen.jpg") != std::wstring::npos && merged.find(L"640x480=resources") != std::wstring::npos &&
+              GetFileAttributesW((app.root + L"\\config.json").c_str()) == INVALID_FILE_ATTRIBUTES,
           L"migrate legacy capture, defaults and monitor selection into one INI");
     LoadSettings();
     bool saved = SaveSettings();
-    merged = ReadText(app.ini);
-    check(app.rules.config.assignments[L"path|fixture"] == L"工具" && saved &&
-              PortableIni::Migrate(app.root, CaptureTimer::ConvertLegacy, merged) &&
+    merged     = ReadText(app.ini);
+    check(app.rules.config.assignments[L"path|fixture"] == L"工具" && saved && PortableIni::Migrate(app.root, CaptureTimer::ConvertLegacy, merged) &&
               PortableIni::Section(ReadText(app.ini), L"[capture]")[L"intervalminutes"] == L"30",
           L"group save and a second migration preserve the imported sections");
     SetCurrentDirectoryW(app.root.c_str());
     CaptureTimer::settings.directory = app.root + L"\\Captures";
-    auto draft = CaptureTimer::GetPreferences();
-    draft.intervalMinutes = 15;
-    std::wstring error;
+    auto draft                       = CaptureTimer::GetPreferences();
+    draft.intervalMinutes            = 15;
+    std::wstring             error;
     PortableIni::Transaction update(app.ini);
-    check(CaptureTimer::StagePreferences(draft, update.text, error) &&
-              CaptureTimer::settings.intervalMinutes == 30 && update.Save(error),
+    check(CaptureTimer::StagePreferences(draft, update.text, error) && CaptureTimer::settings.intervalMinutes == 30 && update.Save(error),
           L"staging the capture draft does not change the running timer");
     LoadSettings(true);
-    check(CaptureTimer::settings.intervalMinutes == 15 &&
-              CaptureTimer::FromTicks(CaptureTimer::nextTime).wMinute % 15 == 0,
+    check(CaptureTimer::settings.intervalMinutes == 15 && CaptureTimer::FromTicks(CaptureTimer::nextTime).wMinute % 15 == 0,
           L"reload reads the saved interval and aligns the next capture");
-    check(ReadText(app.ini).find(L"path|fixture=工具") != std::wstring::npos &&
-              ReadText(app.ini).find(L"test=chosen.jpg") != std::wstring::npos,
+    check(ReadText(app.ini).find(L"path|fixture=工具") != std::wstring::npos && ReadText(app.ini).find(L"test=chosen.jpg") != std::wstring::npos,
           L"saving capture settings preserves the other sections");
     auto due = CaptureTimer::nextTime;
-    check(CaptureTimer::DelayUntil(due - 6000000000ULL, due) == 600000 &&
-              CaptureTimer::DelayUntil(due - 10001, due) == 2,
+    check(CaptureTimer::DelayUntil(due - 6000000000ULL, due) == 600000 && CaptureTimer::DelayUntil(due - 10001, due) == 2,
           L"scheduler uses an aligned delay and rounds fractional milliseconds up");
     CaptureTimer::CheckDeadline(due - 1);
     CaptureTimer::CheckDeadline(due);
@@ -271,35 +339,56 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,LPWSTR,int){
     CaptureTimer::HandleMenu(CaptureTimer::PauseCommand);
     check(WaitForCompletion() && captures == 1 && CaptureTimer::nextTime > CaptureTimer::Now(),
           L"duplicate, late, locked and paused timers do not take a second screenshot");
-    app.registered=true;
-    for(bool legacy:{false,true}){
-        MainProc(app.window,TrayCallback,1,legacy?WM_LBUTTONUP:MAKELPARAM(NIN_SELECT,1));
-        MSG click={};bool found=PeekMessageW(&click,app.window,WM_APP+8,WM_APP+8,PM_REMOVE)!=0;
-        check(found&&click.wParam==1&&click.lParam==1,legacy?L"legacy tray click opens T panel":L"version 4 tray click opens T panel");
+    app.registered = true;
+    for (bool legacy : {false, true}) {
+        MainProc(app.window, TrayCallback, 1, legacy ? WM_LBUTTONUP : MAKELPARAM(NIN_SELECT, 1));
+        MSG  click = {};
+        bool found = PeekMessageW(&click, app.window, WM_APP + 8, WM_APP + 8, PM_REMOVE) != 0;
+        check(found && click.wParam == 1 && click.lParam == 1, legacy ? L"legacy tray click opens T panel" : L"version 4 tray click opens T panel");
     }
-    app.registered=false;
-    for(bool right:{false,true}){
-        MainProc(app.window,TrayCallback,0,MAKELPARAM(right?WM_CONTEXTMENU:NIN_SELECT,1));
-        MSG click={};bool found=PeekMessageW(&click,app.window,WM_APP+8,WM_APP+8,PM_REMOVE)!=0;
-        check(found&&click.wParam==(right?2u:1u),right?L"right click survives loss of tray registration cache":L"left click survives loss of tray registration cache");
+    app.registered = false;
+    for (bool right : {false, true}) {
+        MainProc(app.window, TrayCallback, 0, MAKELPARAM(right ? WM_CONTEXTMENU : NIN_SELECT, 1));
+        MSG  click = {};
+        bool found = PeekMessageW(&click, app.window, WM_APP + 8, WM_APP + 8, PM_REMOVE) != 0;
+        check(found && click.wParam == (right ? 2u : 1u),
+              right ? L"right click survives loss of tray registration cache" : L"left click survives loss of tray registration cache");
     }
     CaptureTimer::HandleMenu(CaptureTimer::CaptureNowCommand);
-    check(WaitForCompletion()&&CaptureTimer::StatusText().find(L"已保存")!=std::wstring::npos,L"successful worker updates visible status through host message loop");
-    check(workerPriority==THREAD_PRIORITY_BELOW_NORMAL&&GetThreadPriority(GetCurrentThread())==THREAD_PRIORITY_NORMAL,L"capture yields CPU priority while tray UI keeps normal priority");
-    outcome=false;CaptureTimer::HandleMenu(CaptureTimer::CaptureNowCommand);
-    check(WaitForCompletion()&&CaptureTimer::StatusText().find(L"失败")!=std::wstring::npos,L"failed worker clears busy state and shows failure");
-    wc.lpfnWndProc=PopupProc;wc.lpszClassName=PopupClass;RegisterClassW(&wc);
+    check(WaitForCompletion() && CaptureTimer::StatusText().find(L"已保存") != std::wstring::npos,
+          L"successful worker updates visible status through host message loop");
+    check(workerPriority == THREAD_PRIORITY_BELOW_NORMAL && GetThreadPriority(GetCurrentThread()) == THREAD_PRIORITY_NORMAL,
+          L"capture yields CPU priority while tray UI keeps normal priority");
+    outcome = false;
+    CaptureTimer::HandleMenu(CaptureTimer::CaptureNowCommand);
+    check(WaitForCompletion() && CaptureTimer::StatusText().find(L"失败") != std::wstring::npos,
+          L"failed worker clears busy state and shows failure");
+    wc.lpfnWndProc   = PopupProc;
+    wc.lpszClassName = PopupClass;
+    RegisterClassW(&wc);
     OpenTrayPanel();
-    check(GetDlgItem(app.panel.window,CaptureStatusControl)&&GetDlgItem(app.panel.window,CaptureTimer::SettingsCommand)&&GetDlgItem(app.panel.window,IDC_RESTORE_ALL),L"T panel has screenshot controls and a restore-all button");
-    outcome=true;HWND popup=app.panel.window;
-    SendMessageW(popup,WM_COMMAND,CaptureTimer::CaptureNowCommand,0);
-    MSG command={};bool posted=PeekMessageW(&command,app.window,WM_COMMAND,WM_COMMAND,PM_REMOVE)!=0;
-    if(posted)DispatchMessageW(&command);
-    check(posted&&command.wParam==CaptureTimer::CaptureNowCommand&&WaitForCompletion(),L"T immediate-capture button dispatches to worker");
+    check(GetDlgItem(app.panel.window, CaptureStatusControl) && GetDlgItem(app.panel.window, CaptureTimer::SettingsCommand) &&
+              GetDlgItem(app.panel.window, IDC_RESTORE_ALL),
+          L"T panel has screenshot controls and a restore-all button");
+    outcome    = true;
+    HWND popup = app.panel.window;
+    SendMessageW(popup, WM_COMMAND, CaptureTimer::CaptureNowCommand, 0);
+    MSG  command = {};
+    bool posted  = PeekMessageW(&command, app.window, WM_COMMAND, WM_COMMAND, PM_REMOVE) != 0;
+    if (posted)
+        DispatchMessageW(&command);
+    check(posted && command.wParam == CaptureTimer::CaptureNowCommand && WaitForCompletion(), L"T immediate-capture button dispatches to worker");
     DebugLog::Write(L"INTEGRATION log marker");
-    check(ReadText(DebugLog::path).find(L"COMPLETE received success=1")!=std::wstring::npos,L"local log records capture completion");
-    WriteText(DebugLog::path,std::wstring(1024*1024,L'x'));DebugLog::Write(L"ROTATED marker");
-    check(GetFileAttributesW((DebugLog::path+L".1").c_str())!=INVALID_FILE_ATTRIBUTES&&ReadText(DebugLog::path).find(L"ROTATED marker")!=std::wstring::npos,L"debug log rotates at one MiB");
-    CaptureTimer::Shutdown();app.registered=false;DestroyWindow(app.window);app.window=nullptr;
-    WriteText(app.root+L"\\report.txt",report);return ok?0:1;
+    check(ReadText(DebugLog::path).find(L"COMPLETE received success=1") != std::wstring::npos, L"local log records capture completion");
+    WriteText(DebugLog::path, std::wstring(1024 * 1024, L'x'));
+    DebugLog::Write(L"ROTATED marker");
+    check(GetFileAttributesW((DebugLog::path + L".1").c_str()) != INVALID_FILE_ATTRIBUTES &&
+              ReadText(DebugLog::path).find(L"ROTATED marker") != std::wstring::npos,
+          L"debug log rotates at one MiB");
+    CaptureTimer::Shutdown();
+    app.registered = false;
+    DestroyWindow(app.window);
+    app.window = nullptr;
+    WriteText(app.root + L"\\report.txt", report);
+    return ok ? 0 : 1;
 }

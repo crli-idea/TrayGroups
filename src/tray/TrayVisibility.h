@@ -1,29 +1,33 @@
 #pragma once
 // Explorer 命令核验和单个图标的显隐请求。批量调用者提供操作前的同一份快照。
-static bool CommandMatches(const TrayItem &item) {
-    TBBUTTON button{}; RemoteTrayData data{};
+static bool CommandMatches(const TrayItem& item) {
+    TBBUTTON       button{};
+    RemoteTrayData data{};
     return item.runtime.Valid() && ToolbarReader(item.toolbar).Read(item, button, data) && CurrentOwner(item);
 }
 
 static TrayPanel::Probe ExplorerProbe() {
     return {IsWindowVisible(FindWindowW(L"NotifyIconOverflowWindow", nullptr)) != FALSE,
-            [](HWND owner, UINT id, const GUID &guid) {
-                NOTIFYICONIDENTIFIER address = {sizeof(address), owner, id, guid}; RECT rect = {};
+            [](HWND owner, UINT id, const GUID& guid) {
+                NOTIFYICONIDENTIFIER address = {sizeof(address), owner, id, guid};
+                RECT                 rect    = {};
                 return Shell_NotifyIconGetRect(&address, &rect);
             },
             CommandMatches};
 }
 // Explorer 有时漏报已重新显示的普通图标。先排除快照冲突，再向 Shell 直接查询
 // 窗口和编号。只判断地址是否有效，不使用矩形位置，也不猜测 GUID。
-static bool VerifyWindowAddress(const TrayItem &item, const TrayGuid::Snapshot &snapshot, const std::vector<Hidden> &journal,
-                                const TrayPanel::Probe &probe) {
+static bool VerifyWindowAddress(const TrayItem& item, const TrayGuid::Snapshot& snapshot, const std::vector<Hidden>& journal,
+                                const TrayPanel::Probe& probe) {
     if (!snapshot.Ok() || item.addressKnown || item.usesGuid || (item.state & TBSTATE_HIDDEN) || !item.runtime.Valid() ||
         item.runtime.owner != item.owner || item.runtime.id != item.id || !item.callback || item.path.empty() || item.ownerClass.empty())
         return false;
-    for (const auto &record : snapshot.records)
-        if (record.owner == item.owner && record.id == item.id) return false; // 有记录但核验失败，不能退回普通地址。
-    for (const auto &record : journal) {
-        if (record.owner != item.owner || record.id != item.id) continue;
+    for (const auto& record : snapshot.records)
+        if (record.owner == item.owner && record.id == item.id)
+            return false; // 有记录但核验失败，不能退回普通地址。
+    for (const auto& record : journal) {
+        if (record.owner != item.owner || record.id != item.id)
+            continue;
         if (record.originalHidden || record.usesGuid || !record.callback || record.path.empty() || record.ownerClass.empty() ||
             !RecoveryMatches(record, item))
             return false;
@@ -35,21 +39,23 @@ static bool VerifyWindowAddress(const TrayItem &item, const TrayGuid::Snapshot &
 #ifdef NATIVE_TEST_BUILD
 static RuntimeIdentity testMissingRegistration;
 #endif
-static void ResolveTrayGuids(std::vector<TrayItem> &list) {
-    if (list.empty()) return;
+static void ResolveTrayGuids(std::vector<TrayItem>& list) {
+    if (list.empty())
+        return;
     auto snapshot = TrayGuid::ReadSnapshot();
 #ifdef NATIVE_TEST_BUILD
     if (testMissingRegistration.Valid() && testMissingRegistration.pid == GetCurrentProcessId()) {
-        auto &records = snapshot.records;
+        auto& records = snapshot.records;
         records.erase(std::remove_if(records.begin(), records.end(),
-                                     [](const auto &r) { return r.owner == testMissingRegistration.owner && r.id == testMissingRegistration.id; }),
+                                     [](const auto& r) { return r.owner == testMissingRegistration.owner && r.id == testMissingRegistration.id; }),
                       records.end());
     }
 #endif
     auto probe = ExplorerProbe();
-    for (auto &item : list) {
+    for (auto& item : list) {
         item.addressKnown = TrayGuid::FindLiveAddress(snapshot, item.owner, item.id, item.path, item.guid, item.usesGuid);
-        if (item.addressKnown) continue;
+        if (item.addressKnown)
+            continue;
         if (!(item.state & TBSTATE_HIDDEN)) {
             item.addressKnown = VerifyWindowAddress(item, snapshot, app.recovery.records, probe);
             if (item.addressKnown && DebugLog::enabled)
@@ -57,19 +63,25 @@ static void ResolveTrayGuids(std::vector<TrayItem> &list) {
             continue;
         }
         // 原本就隐藏的图标不能通过普通地址推断所有权，仍只允许同一生命周期的恢复记录。
-        for (const auto &record : app.recovery.records)
+        for (const auto& record : app.recovery.records)
             if (RecoveryMatches(record, item)) {
-                item.usesGuid = record.usesGuid; item.guid = record.guid;
+                item.usesGuid     = record.usesGuid;
+                item.guid         = record.guid;
                 item.addressKnown = true;
                 break;
             }
     }
 }
 // 同一批内工具栏也可能重排。每次写入前都重新核验命令、回调和进程生命周期。
-static bool RequestVisibility(const TrayItem &item, bool hide) {
-    if (!item.addressKnown || !CommandMatches(item)) return false;
+static bool RequestVisibility(const TrayItem& item, bool hide) {
+    if (!item.addressKnown || !CommandMatches(item))
+        return false;
     NOTIFYICONDATAW icon{sizeof(icon), item.owner, item.id, NIF_STATE};
-    if (item.usesGuid) { icon.uFlags |= NIF_GUID; icon.guidItem = item.guid; }
-    icon.dwStateMask = NIS_HIDDEN; icon.dwState = hide ? NIS_HIDDEN : 0;
+    if (item.usesGuid) {
+        icon.uFlags |= NIF_GUID;
+        icon.guidItem = item.guid;
+    }
+    icon.dwStateMask = NIS_HIDDEN;
+    icon.dwState     = hide ? NIS_HIDDEN : 0;
     return Shell_NotifyIconW(NIM_MODIFY, &icon) != FALSE;
 }

@@ -1,49 +1,57 @@
 #include "../common/Win32.h"
+
+#include "../common/TraySupport.h"
 #include "TrayInspector.h"
 #include "TraySettingsIds.h"
 #include "UiStyle.h"
-#include "../common/TraySupport.h"
 
 namespace TrayInspector {
 namespace {
 INT_PTR CALLBACK DetailsProc(HWND window, UINT message, WPARAM w, LPARAM l) {
     if (message == WM_INITDIALOG) {
         UiStyle::InheritIcons(window);
-        SetDlgItemTextW(window, IDC_DETAIL_TEXT, reinterpret_cast<const wchar_t *>(l));
+        SetDlgItemTextW(window, IDC_DETAIL_TEXT, reinterpret_cast<const wchar_t*>(l));
         SendDlgItemMessageW(window, IDC_DETAIL_TEXT, EM_SETSEL, 0, 0);
         SendDlgItemMessageW(window, IDC_DETAIL_TEXT, EM_SETMARGINS, EC_LEFTMARGIN | EC_RIGHTMARGIN,
                             MAKELPARAM(UiStyle::Scale(window, 10), UiStyle::Scale(window, 10)));
-        SetFocus(GetDlgItem(window, IDOK)); return FALSE;
+        SetFocus(GetDlgItem(window, IDOK));
+        return FALSE;
     }
     if (message == WM_CLOSE || (message == WM_COMMAND && (LOWORD(w) == IDOK || LOWORD(w) == IDCANCEL))) {
-        EndDialog(window, 0); return TRUE;
+        EndDialog(window, 0);
+        return TRUE;
     }
     return FALSE;
 }
 struct RuleEditor {
-    TrayIdentity::Grouping draft;
-    std::vector<TrayDiagnostics::Rule> rules; std::vector<TrayItem> icons;
-    ReadIcons read;
-    bool modified = false;
+    TrayIdentity::Grouping             draft;
+    std::vector<TrayDiagnostics::Rule> rules;
+    std::vector<TrayItem>              icons;
+    ReadIcons                          read;
+    bool                               modified = false;
 };
-void FillRules(HWND window, RuleEditor &editor) {
-    HWND list = GetDlgItem(window, IDC_RULE_LIST); ListView_DeleteAllItems(list);
+void FillRules(HWND window, RuleEditor& editor) {
+    HWND list = GetDlgItem(window, IDC_RULE_LIST);
+    ListView_DeleteAllItems(list);
     editor.draft.Preview(editor.icons);
     editor.rules = TrayDiagnostics::UnmatchedRules(editor.draft.config, editor.icons);
     for (size_t n = 0; n < editor.rules.size(); ++n) {
-        auto &rule = editor.rules[n]; UiStyle::Insert(list, (int)n, rule.reason);
-        ListView_SetItemText(list, n, 1, const_cast<wchar_t *>(rule.group.empty() ? L"（取消分组）" : rule.group.c_str()));
-        ListView_SetItemText(list, n, 2, const_cast<wchar_t *>(rule.key.c_str()));
+        auto& rule = editor.rules[n];
+        UiStyle::Insert(list, (int)n, rule.reason);
+        ListView_SetItemText(list, n, 1, const_cast<wchar_t*>(rule.group.empty() ? L"（取消分组）" : rule.group.c_str()));
+        ListView_SetItemText(list, n, 2, const_cast<wchar_t*>(rule.key.c_str()));
     }
     SetDlgItemTextW(window, IDC_RULE_STATUS,
                     editor.rules.empty() ? L"当前未发现失配规则。程序未启动时的规则无需删除。"
                                          : L"选择旧规则和当前图标，再点重新绑定。路径/程序名规则会匹配该范围的所有图标。");
-    if (!editor.rules.empty()) ListView_SetItemState(list, 0, LVIS_SELECTED | LVIS_FOCUSED, LVIS_SELECTED | LVIS_FOCUSED);
+    if (!editor.rules.empty())
+        ListView_SetItemState(list, 0, LVIS_SELECTED | LVIS_FOCUSED, LVIS_SELECTED | LVIS_FOCUSED);
 }
-void RefreshIcons(HWND window, RuleEditor &editor) {
+void RefreshIcons(HWND window, RuleEditor& editor) {
     editor.icons = editor.read();
-    HWND combo = GetDlgItem(window, IDC_RULE_TARGET); SendMessageW(combo, CB_RESETCONTENT, 0, 0);
-    for (const auto &icon : editor.icons) {
+    HWND combo   = GetDlgItem(window, IDC_RULE_TARGET);
+    SendMessageW(combo, CB_RESETCONTENT, 0, 0);
+    for (const auto& icon : editor.icons) {
         std::wstring label = icon.process + L" — " + icon.tip + L" [" + TraySupport::Number(icon.id) + L"] " + icon.path;
         SendMessageW(combo, CB_ADDSTRING, 0, (LPARAM)label.c_str());
     }
@@ -51,51 +59,73 @@ void RefreshIcons(HWND window, RuleEditor &editor) {
     FillRules(window, editor);
 }
 INT_PTR CALLBACK RulesProc(HWND window, UINT message, WPARAM w, LPARAM l) {
-    auto *editor = reinterpret_cast<RuleEditor *>(GetWindowLongPtrW(window, DWLP_USER));
+    auto* editor = reinterpret_cast<RuleEditor*>(GetWindowLongPtrW(window, DWLP_USER));
     if (message == WM_INITDIALOG) {
         UiStyle::InheritIcons(window);
-        editor = reinterpret_cast<RuleEditor *>(l);
+        editor = reinterpret_cast<RuleEditor*>(l);
         SetWindowLongPtrW(window, DWLP_USER, l);
-        HWND list = GetDlgItem(window, IDC_RULE_LIST); UiStyle::InitColumns(list, {{L"当前状态", 34}, {L"分组", 17}, {L"原规则", 49}});
-        RefreshIcons(window, *editor); return TRUE;
+        HWND list = GetDlgItem(window, IDC_RULE_LIST);
+        UiStyle::InitColumns(list, {{L"当前状态", 34}, {L"分组", 17}, {L"原规则", 49}});
+        RefreshIcons(window, *editor);
+        return TRUE;
     }
-    if (!editor) return FALSE;
-    if (message == WM_CLOSE || (message == WM_COMMAND && LOWORD(w) == IDCANCEL)) { EndDialog(window, IDCANCEL); return TRUE; }
-    if (message != WM_COMMAND) return FALSE;
+    if (!editor)
+        return FALSE;
+    if (message == WM_CLOSE || (message == WM_COMMAND && LOWORD(w) == IDCANCEL)) {
+        EndDialog(window, IDCANCEL);
+        return TRUE;
+    }
+    if (message != WM_COMMAND)
+        return FALSE;
     int command = LOWORD(w);
-    if (command == IDOK) { EndDialog(window, IDOK); return TRUE; }
-    if (command == IDC_RULE_REFRESH) { RefreshIcons(window, *editor); return TRUE; }
-    if (command != IDC_RULE_REBIND && command != IDC_RULE_DELETE) return FALSE;
+    if (command == IDOK) {
+        EndDialog(window, IDOK);
+        return TRUE;
+    }
+    if (command == IDC_RULE_REFRESH) {
+        RefreshIcons(window, *editor);
+        return TRUE;
+    }
+    if (command != IDC_RULE_REBIND && command != IDC_RULE_DELETE)
+        return FALSE;
     int row = ListView_GetNextItem(GetDlgItem(window, IDC_RULE_LIST), -1, LVNI_SELECTED);
     if (row < 0 || row >= (int)editor->rules.size()) {
-        SetDlgItemTextW(window, IDC_RULE_STATUS, L"请先选择一条规则。"); return TRUE;
+        SetDlgItemTextW(window, IDC_RULE_STATUS, L"请先选择一条规则。");
+        return TRUE;
     }
-    auto rule = editor->rules[row];
-    auto &draft = editor->draft;
-    if (command == IDC_RULE_DELETE) TrayDiagnostics::Remove(draft.config, rule);
+    auto  rule  = editor->rules[row];
+    auto& draft = editor->draft;
+    if (command == IDC_RULE_DELETE)
+        TrayDiagnostics::Remove(draft.config, rule);
     else {
         int target = (int)SendDlgItemMessageW(window, IDC_RULE_TARGET, CB_GETCURSEL, 0, 0);
-        if (target < 0 || target >= (int)editor->icons.size()) return TRUE;
-        auto live = editor->read(); std::wstring error;
+        if (target < 0 || target >= (int)editor->icons.size())
+            return TRUE;
+        auto         live = editor->read();
+        std::wstring error;
         if (!TrayDiagnostics::Rebind(draft.config, rule, editor->icons[target], live, error)) {
-            SetDlgItemTextW(window, IDC_RULE_STATUS, error.c_str()); return TRUE;
+            SetDlgItemTextW(window, IDC_RULE_STATUS, error.c_str());
+            return TRUE;
         }
         if (rule.scope == TrayIdentity::Scope::Icon)
             draft.bindings.Forget(TrayIdentity::IconKey(editor->icons[target], draft.config.iconMatch));
     }
-    if (rule.scope == TrayIdentity::Scope::Icon) draft.bindings.Forget(rule.key);
+    if (rule.scope == TrayIdentity::Scope::Icon)
+        draft.bindings.Forget(rule.key);
     editor->modified = true;
     FillRules(window, *editor);
-    SetDlgItemTextW(window, IDC_RULE_STATUS, L"修改已暂存。点确定返回，再在设置窗口点应用后生效。"); return TRUE;
+    SetDlgItemTextW(window, IDC_RULE_STATUS, L"修改已暂存。点确定返回，再在设置窗口点应用后生效。");
+    return TRUE;
 }
 } // namespace
-void ShowIcon(HWND parent, const TrayItem &item, const std::wstring &mode, bool foldEnabled) {
+void ShowIcon(HWND parent, const TrayItem& item, const std::wstring& mode, bool foldEnabled) {
     auto text = TrayDiagnostics::IconDetails(item, mode, foldEnabled);
     DialogBoxParamW(GetModuleHandleW(nullptr), MAKEINTRESOURCEW(IDD_ICON_DETAILS), parent, DetailsProc, (LPARAM)text.c_str());
 }
-bool ManageRules(HWND parent, TrayIdentity::Grouping &rules, ReadIcons read) {
+bool ManageRules(HWND parent, TrayIdentity::Grouping& rules, ReadIcons read) {
     RuleEditor editor;
-    editor.draft = rules; editor.read = read;
+    editor.draft = rules;
+    editor.read  = read;
     if (DialogBoxParamW(GetModuleHandleW(nullptr), MAKEINTRESOURCEW(IDD_RULES), parent, RulesProc, (LPARAM)&editor) != IDOK || !editor.modified)
         return false;
     rules = std::move(editor.draft);
