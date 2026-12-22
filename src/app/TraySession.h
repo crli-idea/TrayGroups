@@ -2,11 +2,10 @@
 #include "../tray/TrayIdentity.h"
 
 struct RecoveryState {
-    std::wstring          path, legacyPath;
+    std::wstring          path;
     std::vector<Hidden>   records;
     NativeHandles::Handle guard;
     bool                  healthy = true;
-    bool                  HasLegacy() const { return !legacyPath.empty() && legacyPath != path; }
 };
 
 // 常驻进程、独立恢复和测试各自持有会话。扫描与恢复无需创建主窗口。
@@ -34,7 +33,6 @@ struct TraySession {
     bool WriteRecovery(bool reuseUnchanged = false, const std::wstring* original = nullptr);
     bool RestoreHidden(RestoreScope scope = RestoreScope::All);
     bool RetryRestore();
-    void MigrateLegacyRecovery();
     bool EnsureRecoveryGuard();
     int  RunRecoveryWatch(const std::wstring& arguments);
 

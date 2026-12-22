@@ -218,7 +218,7 @@ std::wstring RulePath(const std::wstring& key) {
     if (a == std::wstring::npos)
         return L"";
     if (!key.starts_with(L"path-") && !key.starts_with(L"path|"))
-        return key.substr(0, a);
+        return {};
     size_t b = key.starts_with(L"path|") ? key.size() : key.find(L'|', a + 1);
     if (b == std::wstring::npos)
         return L"";

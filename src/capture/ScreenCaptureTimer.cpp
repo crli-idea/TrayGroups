@@ -6,7 +6,7 @@
 #include "../common/DebugLog.h"
 #include "../common/NativeHandles.h"
 #include "../common/NativeResources.h"
-#include "../config/PortableMigration.h"
+#include "../config/PortableIni.h"
 #include "CaptureTimer.h"
 #include <atomic>
 #include <string_view>
@@ -24,33 +24,6 @@ static ULONGLONG           nextTime         = 0;
 static std::wstring        completionStatus = L"尚未截图";
 using TraySupport::Json;
 using TraySupport::WriteAll;
-static std::wstring JsonValue(const std::wstring& s, const wchar_t* key) {
-    auto p = s.find(L"\"" + std::wstring(key) + L"\"");
-    if (p == s.npos || (p = s.find(L':', p)) == s.npos || (p = s.find(L'"', p)) == s.npos)
-        return {};
-    std::wstring r;
-    for (++p; p < s.size(); p++) {
-        wchar_t c = s[p];
-        if (c == L'"')
-            return r;
-        if (c == L'\\' && p + 1 < s.size()) {
-            c = s[++p];
-            if (c == L'n')
-                c = L'\n';
-            else if (c == L'r')
-                c = L'\r';
-            else if (c == L't')
-                c = L'\t';
-            else if (c == L'u' && p + 4 < s.size()) {
-                std::wstring hex = s.substr(p + 1, 4);
-                c                = (wchar_t)wcstoul(hex.c_str(), nullptr, 16);
-                p += 4;
-            }
-        }
-        r += c;
-    }
-    return L"";
-}
 static void Log(const std::wstring& message) {
     DebugLog::Write(L"CAPTURE " + message);
 }
@@ -141,32 +114,6 @@ static std::wstring CaptureSection(const Preferences& value) {
     auto directory = TraySupport::RelativeTo(root, value.directory);
     return L"[Capture]\nOutputDirectory=" + directory + L"\nFileNameFormat=" + value.format + L"\nIntervalMinutes=" +
            std::to_wstring(value.intervalMinutes) + L"\n";
-}
-static std::wstring ConvertLegacy(const std::wstring& json) {
-    Preferences old;
-    old.directory = JsonValue(json, L"OutputDirectory");
-    auto format   = JsonValue(json, L"FileNameFormat");
-    auto at       = json.find(L"\"IntervalMinutes\"");
-    if (!json.empty() && (json.find(L'}') == json.npos || (old.directory.empty() && format.empty() && at == json.npos)))
-        return {};
-    if (at != json.npos && (at = json.find(L':', at + 17)) != json.npos) {
-        auto     begin = json.find_first_not_of(L" \r\n\t", at + 1);
-        wchar_t* end   = nullptr;
-        auto     value = begin == json.npos ? 0UL : wcstoul(json.c_str() + begin, &end, 10);
-        while (end && iswspace(*end))
-            ++end;
-        if (end && iswdigit(json[begin]) && (*end == L',' || *end == L'}') && ValidInterval(value))
-            old.intervalMinutes = value;
-        else
-            Log(L"CONFIG invalid IntervalMinutes; using 10");
-    }
-    if (old.directory.empty())
-        old.directory = L"Captures";
-    if (!format.empty())
-        old.format = format;
-    if (old.directory.find_first_of(L"\r\n") != json.npos || old.format.find_first_of(L"\r\n") != json.npos)
-        return {};
-    return CaptureSection(old);
 }
 static void Load(const std::wstring& text) {
     auto        fields = PortableIni::Section(text, L"[capture]");
@@ -352,17 +299,17 @@ static bool SavePng(const std::wstring& stem, const std::vector<Monitor>& monito
     }
     return false;
 }
-static bool Capture(const Preferences& s) {
+static std::wstring Capture(const Preferences& s) {
     auto started = GetTickCount64();
     capturePeak  = 0;
     if (!DesktopAvailable()) {
         Log(L"SKIP desktop locked or unavailable");
-        return false;
+        return {};
     }
     std::vector<Monitor> monitors;
     EnumDisplayMonitors(nullptr, nullptr, MonitorProc, (LPARAM)&monitors);
     if (monitors.empty())
-        return false;
+        return {};
     RECT bounds = monitors[0].rect;
     for (auto& m : monitors)
         UnionRect(&bounds, &bounds, &m.rect);
@@ -371,12 +318,12 @@ static bool Capture(const Preferences& s) {
     auto dir = s.directory + L"\\" + FormatName(L"yyyy-MM-dd", t), name = FormatName(s.format, t);
     if (name.empty() || !MakeDirectories(dir)) {
         Log(L"CAPTURE ERROR 目录或文件名格式无效");
-        return false;
+        return {};
     }
     std::wstring path;
     if (!SavePng(dir + L"\\" + name, monitors, bounds, path)) {
         Log(L"CAPTURE ERROR cannot save PNG win32=" + std::to_wstring(GetLastError()));
-        return false;
+        return {};
     }
     std::wstring json = L"{\"file\":" + Json(path) + L",\"width\":" + std::to_wstring(bounds.right - bounds.left) + L",\"height\":" +
                         std::to_wstring(bounds.bottom - bounds.top) + L",\"capturePeakPrivateWorkingSetBytes\":" +
@@ -394,7 +341,7 @@ static bool Capture(const Preferences& s) {
     Log(L"SAVED " + path + L" native-streaming monitors=" + std::to_wstring(monitors.size()) + L" size=" +
         std::to_wstring(bounds.right - bounds.left) + L"x" + std::to_wstring(bounds.bottom - bounds.top) + L" durationMs=" +
         std::to_wstring(GetTickCount64() - started));
-    return true;
+    return path;
 }
 #ifdef NATIVE_TEST_BUILD
 static bool (*testCapture)(const Preferences&) = nullptr;
@@ -405,9 +352,9 @@ static DWORD WINAPI Worker(void* p) {
         Log(L"ERROR SetThreadPriority win32=" + std::to_wstring(GetLastError()));
     Preferences* s = (Preferences*)p;
 #ifdef NATIVE_TEST_BUILD
-    bool ok = testCapture ? testCapture(*s) : Capture(*s);
+    bool ok = testCapture ? testCapture(*s) : !Capture(*s).empty();
 #else
-    bool ok = Capture(*s);
+    bool ok = !Capture(*s).empty();
 #endif
     delete s;
     Log(L"WORKER done success=" + std::to_wstring(ok) + L" message=" + std::to_wstring(IntegratedDone));
@@ -454,7 +401,7 @@ void OpenFolder() {
 #endif
     ShellExecuteW(mainWindow, L"open", settings.directory.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
 }
-void Initialize(HWND owner, const std::wstring& directory, std::wstring text) {
+void Initialize(HWND owner, const std::wstring& directory, const std::wstring& text) {
     if (mainWindow)
         return;
     mainWindow    = owner;
@@ -462,8 +409,6 @@ void Initialize(HWND owner, const std::wstring& directory, std::wstring text) {
     locked        = WTSRegisterSessionNotification(owner, NOTIFY_FOR_THIS_SESSION) && SessionLocked();
     root          = directory;
     AppPaths::EnsureData(root);
-    if (!PortableIni::Migrate(root, ConvertLegacy, text))
-        Log(L"CONFIG migration incomplete; check legacy files and groups.ini");
     Load(text);
     Reschedule();
     Log(L"START integrated capture; locked=" + std::to_wstring(locked) + L" fileFormat=" + settings.format + L" output=" + settings.directory);

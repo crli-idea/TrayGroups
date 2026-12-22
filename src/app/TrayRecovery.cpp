@@ -19,29 +19,13 @@ static bool RecoveryNumber(const std::wstring& text, uint64_t& value) {
     value        = wcstoull(text.c_str(), &end, 10);
     return errno != ERANGE && end && *end == 0;
 }
-// 旧 TSV 也必须提供进程创建时间。附加列仍逐一校验，防止读入截断的记录。
-static bool ReadLegacyIcon(const std::wstring& line, Hidden& icon) {
-    std::vector<uint64_t> values;
-    for (size_t at = 0; at < line.size();) {
-        auto tab = line.find(L'\t', at);
-        if (!RecoveryNumber(line.substr(at, tab - at), values.emplace_back()))
-            return false;
-        if (tab == line.npos)
-            break;
-        at = tab + 1;
-    }
-    if (values.size() < 4 || values[2] > MAXDWORD || values[1] > MAXDWORD)
-        return false;
-    icon.runtime = {(DWORD)values[2], values[3], TrayOwner(values[0]), (UINT)values[1]};
-    return icon.runtime.Valid();
-}
 // 版本 3 中空 Guid 表示按窗口寻址，缺少 Guid 则说明记录不完整。
-static bool ReadIcon(PortableIni::Entries& fields, int version, Hidden& icon) {
-    uint64_t pid, started, owner, id, wasHidden, toolbar = 0, callback = 0;
+static bool ReadIcon(PortableIni::Entries& fields, Hidden& icon) {
+    uint64_t pid, started, owner, id, wasHidden, callback;
     auto     read = [&](const wchar_t* key, uint64_t& out) { return RecoveryNumber(fields[key], out); };
     if (!read(L"processid", pid) || pid > MAXDWORD || !read(L"processstarted", started) || !read(L"ownerwindow", owner) || !read(L"iconid", id) ||
-        id > MAXDWORD || !read(L"washidden", wasHidden) || wasHidden > 1 || (fields.count(L"toolbar") && !read(L"toolbar", toolbar)) ||
-        (fields.count(L"callback") && (!read(L"callback", callback) || callback > MAXDWORD)) || (version == 3) != fields.count(L"guid"))
+        id > MAXDWORD || !read(L"washidden", wasHidden) || wasHidden > 1 || !read(L"callback", callback) || callback > MAXDWORD ||
+        !fields.contains(L"guid") || !fields.contains(L"path") || !fields.contains(L"class"))
         return false;
     icon             = {{(DWORD)pid, started, TrayOwner(owner), (UINT)id}, bool(wasHidden), fields[L"path"], fields[L"class"], (UINT)callback};
     const auto& guid = fields[L"guid"];
@@ -50,33 +34,27 @@ static bool ReadIcon(PortableIni::Entries& fields, int version, Hidden& icon) {
            (!icon.usesGuid || (SUCCEEDED(CLSIDFromString((L"{" + guid + L"}").c_str(), &icon.guid)) && !IsEqualGUID(icon.guid, GUID_NULL)));
 }
 static bool ParseRecovery(const std::wstring& text, std::vector<Hidden>& records) {
-    bool                 ini     = text.front() == L'[' || text.front() == L';';
-    int                  version = 0;
-    PortableIni::Entries fields;
-    bool                 inIcon = false;
-    auto                 finish = [&] { return !inIcon || ReadIcon(fields, version, records.emplace_back()); };
-    PortableIni::Reader  row{text};
-    while (row.Next()) {
-        if (row.Comment())
-            continue;
-        if (!ini) {
-            if (!ReadLegacyIcon(row.line, records.emplace_back()))
-                return false;
-        } else if (row.header) {
-            if (!finish())
-                return false;
-            inIcon = row.section.starts_with(L"[icon");
-            fields.clear();
-        } else if (!row.Field()) {
+    PortableIni::Reader row{text};
+    auto                next = [&] {
+        while (row.Next())
+            if (!row.Comment())
+                return true;
+        return false;
+    };
+    if (!next() || row.section != L"[recovery]" || !next() || !row.Field() || row.key != L"version" || row.value != L"3")
+        return false;
+    bool more = next();
+    while (more) {
+        if (!row.header || !row.section.starts_with(L"[icon"))
             return false;
-        } else if (row.section == L"[recovery]") {
-            if (row.key == L"version")
-                version = row.value == L"3" ? 3 : row.value == L"2" ? 2 : 0;
-        } else if (!inIcon || !fields.emplace(row.key, row.value).second) {
+        PortableIni::Entries fields;
+        while ((more = next()) && !row.header)
+            if (!row.Field() || !fields.emplace(row.key, row.value).second)
+                return false;
+        if (!ReadIcon(fields, records.emplace_back()))
             return false;
-        }
     }
-    return !ini || (version && finish());
+    return true;
 }
 bool ReadRecoveryFile(const std::wstring& path, std::vector<Hidden>& records, std::wstring* original) {
     if (GetFileAttributesW(path.c_str()) == INVALID_FILE_ATTRIBUTES)
@@ -84,10 +62,6 @@ bool ReadRecoveryFile(const std::wstring& path, std::vector<Hidden>& records, st
     auto text = ReadText(path);
     if (original)
         *original = text;
-    auto start = text.find_first_not_of(L"\ufeff \t\r\n");
-    if (start == text.npos)
-        return false;
-    text.erase(0, start);
     const auto initial = records.size();
     if (ParseRecovery(text, records))
         return true;
@@ -101,10 +75,9 @@ bool TraySession::RecoveryResult(bool ok, const wchar_t* error) {
     return ok;
 }
 bool TraySession::ImportRecovery(std::wstring* original) {
-    // 两份文件都通过校验后才合并，避免将不完整的恢复记录写回磁盘。
     auto&               journal = recovery;
     std::vector<Hidden> records;
-    if (!ReadRecoveryFile(journal.path, records, original) || (journal.HasLegacy() && !ReadRecoveryFile(journal.legacyPath, records)))
+    if (!ReadRecoveryFile(journal.path, records, original))
         return RecoveryResult(false, L"恢复记录无法完整读取，已保留文件并暂停新的隐藏操作");
     for (auto& entry : records)
         if (std::none_of(journal.records.begin(), journal.records.end(), [&](auto& r) { return r.runtime == entry.runtime; }))
@@ -114,9 +87,8 @@ bool TraySession::ImportRecovery(std::wstring* original) {
 }
 bool TraySession::WriteRecovery(bool reuseUnchanged, const std::wstring* original) {
     auto& journal = recovery;
-    auto  remove  = [](const std::wstring& path) { return DeleteFileW(path.c_str()) || GetLastError() == ERROR_FILE_NOT_FOUND; };
     if (journal.records.empty())
-        return RecoveryResult(remove(journal.path) && (!journal.HasLegacy() || remove(journal.legacyPath)), L"恢复记录无法清理，文件已保留");
+        return RecoveryResult(DeleteFileW(journal.path.c_str()) || GetLastError() == ERROR_FILE_NOT_FOUND, L"恢复记录无法清理，文件已保留");
     std::wstring text = L"; TrayGroups recovery ownership journal. Do not delete while icons are "
                         L"hidden.\r\n[Recovery]\r\nVersion=3\r\n";
     for (size_t n = 0; n < journal.records.size(); n++) {
@@ -128,10 +100,9 @@ bool TraySession::WriteRecovery(bool reuseUnchanged, const std::wstring* origina
                 (h.usesGuid ? GuidKey(h.guid) : L"") + L"\r\n";
     }
     // 例行刷新可复用已落盘的同一份记录。首次隐藏仍走完整的持久化流程。
-    bool legacy = journal.HasLegacy() && GetFileAttributesW(journal.legacyPath.c_str()) != INVALID_FILE_ATTRIBUTES;
-    if (reuseUnchanged && !legacy && (original ? *original == text : ReadText(journal.path) == text))
+    if (reuseUnchanged && (original ? *original == text : ReadText(journal.path) == text))
         return true;
-    return RecoveryResult(PortableIni::Save(journal.path, text) && (!legacy || remove(journal.legacyPath)), L"恢复记录落盘失败，已暂停新的隐藏操作");
+    return RecoveryResult(PortableIni::Save(journal.path, text), L"恢复记录落盘失败，已暂停新的隐藏操作");
 }
 bool TraySession::RecoveryStillHidden(const Hidden& record, const std::vector<TrayItem>& live) {
     bool found = false;
@@ -204,18 +175,6 @@ bool TraySession::RetryRestore() {
     }
     return false;
 }
-void TraySession::MigrateLegacyRecovery() {
-    // 分别合并两种旧记录，只有新记录完整落盘后才删除对应的旧文件。
-    for (auto name : {L"\\restore-icons.ini", L"\\restore-icons.tsv"}) {
-        recovery.legacyPath = root + name;
-        if (recovery.legacyPath == recovery.path || GetFileAttributesW(recovery.legacyPath.c_str()) == INVALID_FILE_ATTRIBUTES)
-            continue;
-        if (!ImportRecovery() || !WriteRecovery())
-            return;
-    }
-    recovery.legacyPath.clear();
-}
-
 static std::wstring GuardReadyName(DWORD pid, uint64_t started) {
     return L"Local\\Crli.TrayGroups.RecoveryReady." + std::to_wstring(pid) + L"." + std::to_wstring(started);
 }

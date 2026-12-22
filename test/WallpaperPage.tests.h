@@ -175,7 +175,7 @@ static bool WallpaperPageButtons(std::wstring& report) {
     wchar_t realCapture[2] = {};
     if (GetEnvironmentVariableW(L"TRAYGROUPS_TEST_REAL_CAPTURE", realCapture, 2)) {
         auto previousDpi = SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
-        bool captured    = CaptureTimer::Capture(CaptureTimer::settings);
+        bool captured    = !CaptureTimer::Capture(CaptureTimer::settings).empty();
         SetThreadDpiAwarenessContext(previousDpi);
         report += L"WallpaperOpenCapturePeakPrivateWorkingSetBytes=" + std::to_wstring(CaptureTimer::capturePeak.load()) + L"\n";
         check(captured && CaptureTimer::capturePeak.load() < 7 * 1048576,

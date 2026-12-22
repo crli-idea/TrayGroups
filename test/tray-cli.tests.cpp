@@ -252,14 +252,12 @@ void EditCases() {
 
 void EventCases() {
     using namespace AppEvents;
-    Check(Decode(1, WM_LBUTTONUP).action == Action::TogglePanel && Decode(1, WM_RBUTTONUP).action == Action::OpenMenu,
-          "legacy tray callbacks use the icon ID in wParam");
-    auto v4 = [](UINT event) { return Decode(MAKEWPARAM(-950, 20), MAKELPARAM(event, 1)).action; };
+    Check(Decode(WM_LBUTTONUP) == Action::Ignore && Decode(WM_RBUTTONUP) == Action::Ignore, "T rejects unversioned notifications");
+    auto v4 = [](UINT event) { return Decode(MAKELPARAM(event, 1)); };
     Check(v4(WM_LBUTTONUP) == Action::Ignore && v4(NIN_SELECT) == Action::TogglePanel && v4(NIN_KEYSELECT) == Action::TogglePanel,
           "v4 mouse and keyboard activate T once");
     Check(v4(WM_RBUTTONUP) == Action::Ignore && v4(WM_CONTEXTMENU) == Action::OpenMenu, "v4 right click opens one menu");
-    Check(Decode(7, WM_LBUTTONUP).action == Action::Ignore && Decode(1, MAKELPARAM(NIN_SELECT, 7)).action == Action::Ignore,
-          "foreign tray IDs are ignored");
+    Check(Decode(MAKELPARAM(NIN_SELECT, 7)) == Action::Ignore, "foreign tray IDs are ignored");
     static std::string calls;
     const Timers timers{[] { calls += 'C'; }, [] { calls += 'R'; }, [] { calls += 'F'; }, [] { calls += 'T'; }};
     auto tick = [&](bool running, bool editing) {
@@ -299,8 +297,10 @@ void ClickCases(Scenario scenario) {
     for (UINT version : {0U, 3U, 4U}) {
         UINT                           up       = version == 4 ? NIN_SELECT : WM_LBUTTONUP;
         std::vector<std::vector<UINT>> expected = {{WM_MOUSEMOVE, WM_LBUTTONDOWN, up},
-                                                   {WM_MOUSEMOVE, WM_LBUTTONDOWN, up, WM_LBUTTONDBLCLK, up},
+                                                   {WM_MOUSEMOVE, WM_LBUTTONDOWN, up, WM_LBUTTONDBLCLK},
                                                    {WM_MOUSEMOVE, WM_RBUTTONDOWN, WM_RBUTTONUP}};
+        if (version < 4)
+            expected[1].push_back(WM_LBUTTONUP);
         if (version >= 3)
             expected[2].push_back(WM_CONTEXTMENU);
         for (int action = 0; action < 3; ++action) {

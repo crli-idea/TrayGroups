@@ -273,7 +273,7 @@ static void JournalTests() {
     app.recovery.records.clear();
     DeleteFileW(app.recovery.path.c_str());
     app.recovery.healthy = true;
-    std::wstring corrupt = L"[Recovery]\nVersion=2\n[Icon1]\nIconId=8101\n";
+    std::wstring corrupt = L"[Recovery]\nVersion=3\n[Icon1]\nIconId=8101\n";
     WriteText(app.recovery.path, corrupt);
     app.recovery.records.clear();
     app.RestoreHidden();
@@ -387,7 +387,7 @@ static void PortableTests(HINSTANCE instance, const std::wstring& binary) {
               L"upgrade can replace executable after parent and guard exit");
     }
     std::wstring previous = app.recovery.path;
-    app.recovery.path     = folder + L"\\restore-icons.ini";
+    app.recovery.path     = AppPaths::Data(folder) + L"\\restore-icons.ini";
     app.recovery.records  = {Record(a)};
     app.WriteRecovery();
     app.recovery.records.clear();

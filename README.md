@@ -14,6 +14,8 @@ SSH 地址：`git@github.com:crli-idea/TrayGroups.git`
 
 ## 版本记录
 
+1.13.0 只读取程序目录的 `groups.ini` 和 `data/restore-icons.ini` 第 3 版。托盘 T 统一使用 v4 通知。双击面板图标时保留双击事件，对 v4 图标只发一次选中通知，防止菜单打开后立即关闭。
+
 1.12.12 统一退出和取消分组的恢复流程，旧恢复文件仍可读取。资源窗口改用系统对话框，壁纸页减少一次显示源查询，截图编码失败时立即停止写入。
 
 1.12.11 每次扫描只建立一份候选键索引，分组和冲突细分共用结果。多选时按路径或程序批量清理覆盖的规则。托盘点击转发独立编译，设置页直接显示分组状态。已有配置和恢复记录继续有效。
@@ -118,7 +120,7 @@ SSH 地址：`git@github.com:crli-idea/TrayGroups.git`
 
 程序旁 `groups.ini` 的 `[Panel]` 可设置 `Width`、`IconSize`、`Columns`、`ShowNames`、`ShowCapture`；这些选项也可以在设置的“外观”页修改。尺寸随 DPI 缩放。`[GroupOrder]` 按文件顺序写入 `1=效率工具`、`2=影音娱乐`、`3=连接服务`，只排序真实分组，未列出的分组接在后面。手工编辑后从 T 菜单重新加载。
 
-旧版自绘面板的 `Radius`、`Accent`、`LabelSize`、`Spacing` 不再生效；旧的 `[GroupLabelSizes]`、`[GroupLabelWidths]`、`[GroupLabelHeights]` 数据仍保留，系统组标题统一采用系统排版。
+组标题使用系统字体和排版。
 
 ## 设置界面
 
@@ -201,11 +203,11 @@ GUID 来自 Explorer 的注册信息。窗口类别中的随机地址会去除�
 | 定时截图 | `[Capture]` |
 | 壁纸显示方式、分辨率默认图、每台显示器的选择 | `[Wallpaper]`、`[ByResolution]`、`[Monitors]` |
 
-首次升级时，正常退出旧版，保留原配置，只替换 EXE。新版会把旧 `config.json`、`wallpapers.ini` 和可选的 `wallpaper-selection.ini` 合并到 `groups.ini` 的对应节。已有设置优先。成功后，原分组文件副本和已导入的旧文件保存在 `data/backup/pre-1.10-…/`。`--list` 和 `--panel` 只读取，不触发迁移。
+升级前先在原程序中恢复图标并正常退出。1.13 起只从 `groups.ini` 读取设置。仍使用 `config.json`、`wallpapers.ini` 或 `wallpaper-selection.ini` 的安装，可先运行 1.12.12 完成迁移。
 
 在设置中同时修改分组、截图和壁纸时，点击「应用」会生成一份草稿。Windows 成功应用壁纸后，程序才会一次替换 `groups.ini` 并更新截图计时器。保存期间如发现文件被外部修改，会保留外部版本并尝试撤销本次壁纸更改。没有修改时跳过写入。
 
-运行数据放在程序目录下的 `data/`。升级会迁移旧日志、最近截图记录和备份目录，目标重名时保留原件。程序会合并旧恢复记录，确认新记录写入成功后再清理旧文件。
+运行数据统一放在 `data/`。恢复时只读取 `data/restore-icons.ini` 的第 3 版记录。遇到格式错误或版本不符的文件，程序会保留原件并暂停新的隐藏操作。
 
 | 相对路径 | 用途 |
 | --- | --- |
@@ -213,7 +215,7 @@ GUID 来自 Explorer 的注册信息。窗口类别中的随机地址会去除�
 | `data/restore-icons.ini` | 主程序与看护进程共用的恢复记录 |
 | `data/last-capture.json` | 最近截图的文件路径、屏幕布局、耗时与内存采样峰值 |
 | `data/TrayGroups.debug.log` | 调试日志，保留一份 `.log.1` 历史日志 |
-| `data/backup/` | 旧版配置迁移备份 |
+| `data/backup/` | 程序更新备份及已有历史备份 |
 | `Captures/yyyy-MM-dd/HH-mm.png` | 默认截图路径，可在截图设置中修改 |
 
 ~~~ini
@@ -251,7 +253,7 @@ Left=100
 Top=100
 ~~~
 
-单图标规则优先于路径规则，路径规则优先于程序名规则；旧版“路径|ID”配置仍兼容。界面保存使用临时文件后原子替换。组名不宜包含 INI 保留字符（等号、换行）。
+单图标规则优先于路径规则，路径规则优先于程序名规则。界面保存使用临时文件后原子替换。组名不宜包含 INI 保留字符（等号、换行）。
 
 ## 资源、恢复与编译
 
@@ -265,7 +267,7 @@ Top=100
 
 强制关机、断电时进程无法执行恢复代码。已落盘的记录会保留；之后恢复时必须匹配原进程生命周期，原进程已退出的记录会被丢弃，不把旧记录套到重启后的新图标上。系统重启后图标由对应程序重新向新的 Explorer 注册。恢复文件无法重建已经退出的软件图标，也无法判断没有记录的历史隐藏图标是谁隐藏的。
 
-旧版未保存 GUID，且被隐藏的图标无法从新快照补取 GUID。升级到 1.2.0 前先在旧版恢复全部并正常退出，等待主程序和看护都结束，再替换 EXE；保留 `groups.ini`、`config.json` 和尚未清理的 `restore-icons.ini`。不要在仍有隐藏图标时删除恢复文件，也不要手动更改其中的进程身份字段。
+图标仍隐藏时，请保留 `data/restore-icons.ini`，避免丢失恢复记录。
 
 参数：`--settings` 打开设置；`--reload` 重载配置；`--stop` 正常退出并恢复；`--restore` 从 INI 恢复并暂停折叠（已有实例时通知它恢复，不退出）；`--background` 后台启动。内部 `--recovery-watch` 模式仅供看护使用。
 
@@ -308,7 +310,7 @@ flowchart TD
 
 ## 图标控制与权限
 
-显示/隐藏使用原图标的注册地址，默认无需以管理员身份运行。没有取得可信注册信息或操作被系统拒绝时，设置列表提示保持原状；不再回退直接隐藏工具栏按钮。左键、双击和右键仍沿用原程序的回调消息与协议，GUID 不替代点击协议。
+显示/隐藏使用原图标的注册地址，默认无需以管理员身份运行。没有取得可信注册信息或操作被系统拒绝时，设置列表提示保持原状；不再回退直接隐藏工具栏按钮。所有应用共用一次点击分派。发送时按图标注册的协议编码参数，普通图标用编号定位，v4 图标还会收到屏幕坐标。双击时 v4 图标收到一次 `NIN_SELECT` 和一次 `WM_LBUTTONDBLCLK`。由接收程序决定打开菜单还是主窗口。
 
 滚动内容不重建或移动弹窗；显示时将整个面板限制在当前屏幕工作区内。
 
@@ -357,7 +359,7 @@ IntervalMinutes=10
 
 运行 `build.ps1` 构建 TrayGroups 单一程序。截图源码在 `src/capture/`，截图测试在 `test/capture/`，所有新编译产物写入 `test/build/`。运行 `test/run-all.ps1` 执行全部测试。
 
-运行 `.\package.ps1 -Version v1.12.12` 生成 `.\TrayGroups-v1.12.12-windows-x64.zip`。便携包包含 `TrayGroups.exe`、干净的默认 `groups.ini`、README 和两张 `resources/` 壁纸。INI 模板位于 `defaults/`，不包含个人分组或恢复记录。升级时保留自己已有的配置和恢复文件。打包脚本检查文件是否齐全，并校验版本标签与 EXE 版本一致。
+运行 `.\package.ps1 -Version v1.13.0` 生成 `.\TrayGroups-v1.13.0-windows-x64.zip`。便携包包含 `TrayGroups.exe`、干净的默认 `groups.ini`、README 和两张 `resources/` 壁纸。INI 模板位于 `defaults/`，不包含个人分组或恢复记录。升级时保留自己已有的配置和恢复文件。打包脚本检查文件是否齐全，并校验版本标签与 EXE 版本一致。
 
 提交到 `main` 的 PR、推送到 `main` 和推送 `v*` 标签都会通过 GitHub Actions 先构建和测试，通过后才打包。在对应运行页面的 Artifacts 中可下载 Windows 便携包。推送 `v*` 标签时会额外自动创建 Release，上传便携包、同一次构建的 `TrayGroups.exe` 和 `TrayGroups-update.txt`。更新清单只有一行，格式为 `v主版本.次版本.修订号 SHA256小写十六进制`。Release 需要仓库允许 Actions 的 `GITHUB_TOKEN` 写入内容。
 
@@ -365,9 +367,9 @@ IntervalMinutes=10
 
 每次版本发布前，必须在本地 Windows 上以发布模式运行 `.\build.ps1`，再运行 `.\package.ps1 -Version v版本号`，生成 `.\TrayGroups-v版本号-windows-x64.zip`，方便本地自测，直接在项目根目录查找。ZIP 必须包含对应版本的 `TrayGroups.exe`、默认 `groups.ini`、README 和两张带原图分辨率的壁纸；生成后校验包内容与 EXE 版本，并在发布说明中给出本地 ZIP 路径。更新版本号或包内文件后，重新生成本地 ZIP。
 
-本机发布版构建并验证通过后，更新 `C:\Small Soft\Tiny\TrayGroups\`。先用旧版 `TrayGroups.exe --stop` 正常退出，等待托盘图标恢复及主进程、恢复看护进程退出，再用 `test\build\TrayGroups.exe` 替换安装目录里的 EXE，最后运行安装目录里的 `TrayGroups.exe --background` 并确认新版本已启动。沿用安装目录中的 `groups.ini`、恢复记录、截图及壁纸资源。首次迁移时核对原分组、截图参数、壁纸映射和备份文件，后续同格式升级核对配置文件哈希。
+本机发布版构建并验证通过后，更新 `C:\Small Soft\Tiny\TrayGroups\`。先用旧版 `TrayGroups.exe --stop` 正常退出，等待托盘图标恢复及主进程、恢复看护进程退出，再用 `test\build\TrayGroups.exe` 替换安装目录里的 EXE，最后运行安装目录里的 `TrayGroups.exe --background` 并确认新版本已启动。沿用安装目录中的 `groups.ini`、恢复记录、截图及壁纸资源。更新前后核对配置文件哈希。
 
-以本次版本为例，提交后执行 `git tag -a v1.12.12 -m "TrayGroups v1.12.12"`，再执行 `git push origin main v1.12.12`，最后确认 Actions 成功且 Release 的便携包可下载。
+以本次版本为例，提交后执行 `git tag -a v1.13.0 -m "TrayGroups v1.13.0"`，再执行 `git push origin main v1.13.0`，最后确认 Actions 成功且 Release 的便携包可下载。
 
 ## 本地调试日志
 

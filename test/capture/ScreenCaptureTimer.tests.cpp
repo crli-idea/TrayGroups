@@ -104,8 +104,7 @@ static int SelfTest() {
     ok &= FormatName(L"HH-mm", t) == L"16-10";
     ok &= FormatName(L"HH-mm-ss", t) == L"16-10-07";
     ok &= FormatName(L"HH:mm", t).empty();
-    ok &= JsonValue(L"{\"OutputDirectory\":\"C:\\\\图片\\\\days\"}", L"OutputDirectory") ==
-          L"C:\\图片\\days";
+    ok &= Json(L"C:\\图片\\days") == LR"("C:\\图片\\days")";
     auto stem = root + L"\\encoder-test";
     std::wstring file = stem + L".png";
     NativeHandles::Handle h(CreateFileW(file.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS,

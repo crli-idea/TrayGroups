@@ -163,12 +163,11 @@ template <class Check> static void CheckRecoveryJournal(Check check) {
     check(parsed.size() == 1 && parsed[0].usesGuid && IsEqualGUID(parsed[0].guid, record.guid),
           L"real GUID survives recovery serialization and memory loss");
     std::wstring complete = ReadText(session.recovery.path), broken = complete;
-    parsed.clear();
-    WriteText(session.recovery.path, complete + L"Toolbar=12345\r\n");
-    check(complete.find(L"Toolbar=") == complete.npos && ReadRecoveryFile(session.recovery.path, parsed) && parsed.size() == 1 &&
-              parsed[0].runtime == record.runtime && IsEqualGUID(parsed[0].guid, record.guid), L"legacy toolbar handles are optional and ignored");
-    WriteText(session.recovery.path, complete + L"Toolbar=bad\r\n");
-    check(!ReadRecoveryFile(session.recovery.path, parsed) && parsed.size() == 1, L"invalid legacy toolbar entries still reject the entire import");
+    auto older = complete;
+    older.replace(older.find(L"Version=3"), 9, L"Version=2");
+    WriteText(session.recovery.path, older);
+    session.RestoreHidden();
+    check(!session.recovery.healthy && ReadText(session.recovery.path) == older, L"unsupported journal remains untouched and blocks folding");
     size_t       guidAt = broken.find(L"Guid=");
     if (guidAt != std::wstring::npos) {
         size_t end = broken.find(L'\n', guidAt);
@@ -190,7 +189,7 @@ template <class Check> static void CheckRecoveryJournal(Check check) {
     WriteText(session.recovery.path, complete);
     session.recovery.records.clear();
     DeleteFileW(session.recovery.path.c_str());
-    std::wstring corrupt = L"[Recovery]\nVersion=2\n[Icon1]\nIconId=62100\n";
+    std::wstring corrupt = L"[Recovery]\nVersion=3\n[Icon1]\nIconId=62100\n";
     TraySession  other;
     other.recovery.path    = app.root + L"\\other-recovery.ini";
     other.recovery.records = {record};
@@ -208,13 +207,14 @@ template <class Check> static void CheckRecoveryJournal(Check check) {
                        std::to_wstring(record.runtime.started) + L"\n";
     WriteText(session.recovery.path, old);
     parsed.clear();
-    check(ReadRecoveryFile(session.recovery.path, parsed) && parsed.size() == 1 && parsed[0].runtime == record.runtime,
-          L"legacy TSV ownership journals remain readable");
+    check(!ReadRecoveryFile(session.recovery.path, parsed) && parsed.empty() && ReadText(session.recovery.path) == old,
+          L"TSV is not accepted as a current recovery journal");
     // 同一 HWND 的 Explorer 零扩展值和本机符号扩展值必须匹配，其他编号仍须区分。
     RemoteTrayData remote{};
     remote.owner = 0x80db119eULL;
     auto native  = (HWND)(ULONG_PTR)0xffffffff80db119eULL;
-    WriteText(session.recovery.path, std::to_wstring(remote.owner) + L"\t42\t83\t100\n");
+    WriteText(session.recovery.path, L"[Recovery]\nVersion=3\n[Icon1]\nPath=\nClass=\nProcessId=83\nProcessStarted=100\nOwnerWindow=" +
+              std::to_wstring(remote.owner) + L"\nIconId=42\nCallback=0\nWasHidden=0\nGuid=\n");
     parsed.clear();
     check(remote.Owner() == native && ReadRecoveryFile(session.recovery.path, parsed) && parsed.size() == 1 &&
               parsed[0].runtime == RuntimeIdentity{83, 100, native, 42} && !(parsed[0].runtime == RuntimeIdentity{83, 100, native, 43}) &&
@@ -310,8 +310,9 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, LPWSTR, int) {
     app.root += L"\\capture-integration";
     CaptureTimer::MakeDirectories(app.root);
     app.ini           = app.root + L"\\groups.ini";
-    app.recovery.path = app.root + L"\\restore-icons.tsv";
-    DebugLog::Initialize(AppPaths::Prepare(app.root));
+    app.recovery.path = app.root + L"\\restore-icons.ini";
+    AppPaths::EnsureData(app.root);
+    DebugLog::Initialize(AppPaths::Data(app.root));
     DebugLog::enabled = true;
     std::wstring report;
     bool         ok    = true;
@@ -325,17 +326,6 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, LPWSTR, int) {
     wc.lpszClassName = L"Crli.Capture.IntegrationTest";
     RegisterClassW(&wc);
     app.window   = CreateWindowW(wc.lpszClassName, L"", WS_POPUP, 0, 0, 0, 0, nullptr, nullptr, instance, nullptr);
-    auto fixture = app.root + L"\\upgrade-" + std::to_wstring(GetTickCount64());
-    CaptureTimer::MakeDirectories(fixture + L"\\backup");
-    WriteText(fixture + L"\\backup\\original.ini", L"backup");
-    WriteText(fixture + L"\\last-capture.json", L"previous");
-    WriteText(fixture + L"\\TrayGroups.debug.log", L"old log");
-    auto data = AppPaths::Prepare(fixture);
-    WriteText(fixture + L"\\last-capture.json", L"conflict");
-    check(data == AppPaths::Data(fixture) && AppPaths::Prepare(fixture) == data && ReadText(data + L"\\backup\\original.ini") == L"backup" &&
-              ReadText(data + L"\\TrayGroups.debug.log") == L"old log" && ReadText(data + L"\\last-capture.json") == L"previous" &&
-              ReadText(fixture + L"\\last-capture.json") == L"conflict",
-          L"runtime migration preserves originals and never overwrites a conflicting file");
     CheckTrayScanning(check, report);
     CheckRuleRefinement(check);
     CheckRecoveryJournal(check);
@@ -349,10 +339,11 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, LPWSTR, int) {
           L"shipped INI loads portable defaults without personal grouping rules");
     app.ini = originalConfig;
     check(NativeResources::ThreadCount() > 0, L"shared resource sampler reports this process's threads");
-    WriteText(app.ini, L"[Icons]\npath|fixture=工具\n[Settings]\nDebugLogging=1\n");
-    WriteText(app.root + L"\\config.json", LR"({"OutputDirectory":"C:\\测试","FileNameFormat":"HH-mm-ss","IntervalMinutes":30})");
-    WriteText(app.root + L"\\wallpapers.ini", L"[ByResolution]\n640x480=resources\\default.jpg\n");
-    WriteText(app.root + L"\\wallpaper-selection.ini", L"[Settings]\nPosition=3\n[Monitors]\ntest=chosen.jpg\n");
+    const std::wstring config = L"[Icons]\npath|fixture=工具\n[Settings]\nDebugLogging=1\n"
+                                L"[Capture]\nOutputDirectory=C:\\测试\nFileNameFormat=HH-mm-ss\nIntervalMinutes=30\n"
+                                L"[ByResolution]\n640x480=resources\\default.jpg\n[Wallpaper]\nPosition=3\n[Monitors]\ntest=chosen.jpg\n";
+    WriteText(app.ini, config);
+    WriteText(app.root + L"\\config.json", L"obsolete");
     CaptureTimer::Initialize(app.window, app.root, ReadText(app.ini));
     CaptureTimer::testCapture = FakeCapture;
     if (CaptureTimer::SessionLocked()) {
@@ -362,18 +353,15 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, LPWSTR, int) {
     }
     CaptureTimer::OnSessionChange(WTS_SESSION_UNLOCK);
     KillTimer(app.window, CaptureTimer::IntegratedTimer);
-    auto merged = ReadText(app.ini);
-    check(CaptureTimer::GetPreferences().intervalMinutes == 30 && CaptureTimer::GetPreferences().directory == L"C:\\测试" &&
-              CaptureTimer::GetPreferences().format == L"HH-mm-ss" && merged.find(L"[Wallpaper]\nPosition=3") != std::wstring::npos &&
-              merged.find(L"test=chosen.jpg") != std::wstring::npos && merged.find(L"640x480=resources") != std::wstring::npos &&
-              GetFileAttributesW((app.root + L"\\config.json").c_str()) == INVALID_FILE_ATTRIBUTES,
-          L"migrate legacy capture, defaults and monitor selection into one INI");
+    auto prefs = CaptureTimer::GetPreferences();
+    check(prefs.intervalMinutes == 30 && prefs.directory == L"C:\\测试" && prefs.format == L"HH-mm-ss" && ReadText(app.ini) == config &&
+              ReadText(app.root + L"\\config.json") == L"obsolete", L"startup reads the unified INI without modifying files");
     LoadSettings();
     bool saved = SaveSettings();
-    merged     = ReadText(app.ini);
-    check(app.rules.config.assignments[L"path|fixture"] == L"工具" && saved && PortableIni::Migrate(app.root, CaptureTimer::ConvertLegacy, merged) &&
-              PortableIni::Section(ReadText(app.ini), L"[capture]")[L"intervalminutes"] == L"30",
-          L"group save and a second migration preserve the imported sections");
+    auto merged = PortableIni::Sections(ReadText(app.ini));
+    check(app.rules.config.assignments[L"path|fixture"] == L"工具" && saved && merged[L"[capture]"].Get(L"intervalminutes") == L"30" &&
+              merged[L"[wallpaper]"].Get(L"position") == L"3" && merged[L"[monitors]"].Get(L"test") == L"chosen.jpg" &&
+              merged[L"[byresolution]"].Get(L"640x480") == L"resources\\default.jpg", L"saving groups preserves current capture and wallpaper sections");
     SetCurrentDirectoryW(app.root.c_str());
     CaptureTimer::settings.directory = app.root + L"\\Captures";
     auto draft                       = CaptureTimer::GetPreferences();
@@ -405,12 +393,12 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, LPWSTR, int) {
     check(WaitForCompletion() && captures == 1 && CaptureTimer::nextTime > CaptureTimer::Now(),
           L"duplicate, late, locked and paused timers do not take a second screenshot");
     app.registered = true;
-    for (bool legacy : {false, true}) {
-        MainProc(app.window, TrayCallback, 1, legacy ? WM_LBUTTONUP : MAKELPARAM(NIN_SELECT, 1));
-        MSG  click = {};
-        bool found = PeekMessageW(&click, app.window, WM_APP + 8, WM_APP + 8, PM_REMOVE) != 0;
-        check(found && click.wParam == 1 && click.lParam == 1, legacy ? L"legacy tray click opens T panel" : L"version 4 tray click opens T panel");
-    }
+    MainProc(app.window, TrayCallback, 1, WM_LBUTTONUP);
+    MainProc(app.window, TrayCallback, 0, MAKELPARAM(WM_LBUTTONUP, 1));
+    MainProc(app.window, TrayCallback, 0, MAKELPARAM(NIN_SELECT, 1));
+    MSG activation{};
+    check(PeekMessageW(&activation, app.window, TrayActionMessage, TrayActionMessage, PM_REMOVE) && activation.wParam == 1 &&
+              !PeekMessageW(&activation, app.window, TrayActionMessage, TrayActionMessage, PM_REMOVE), L"only v4 selection opens T and opens it once");
     app.registered = false;
     for (bool right : {false, true}) {
         MainProc(app.window, TrayCallback, 0, MAKELPARAM(right ? WM_CONTEXTMENU : NIN_SELECT, 1));

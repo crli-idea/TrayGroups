@@ -93,10 +93,6 @@ bool Settings::Save(const std::wstring& configPath) const {
 std::wstring Settings::Merge(const std::wstring& original) const {
     auto text = L"; TrayGroups UTF-8. Right-click T -> Reload after manual edits.\n[Settings]\nFoldOriginalIcons=" + std::to_wstring(foldIcons) +
                 L"\nDebugLogging=" + std::to_wstring(debugLogging) + L"\nIconMatch=" + iconMatch + L"\n";
-    // 系统面板不读取旧版标签尺寸，保存时保留已有值。
-    for (PortableIni::Reader row{original}; row.Next();)
-        if (row.section == L"[settings]" && row.Field() && row.key == L"defaultgrouplabelsize")
-            text += row.line + L"\n";
     text += PortableIni::Serialize(L"\n[Programs]", programAssignments);
     text += PortableIni::Serialize(L"\n[Paths]", pathAssignments);
     text += PortableIni::Serialize(L"\n[Icons]\n; Empty value means explicitly ungrouped.", assignments);

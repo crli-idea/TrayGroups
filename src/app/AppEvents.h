@@ -15,22 +15,19 @@ inline constexpr UINT CaptureNowCommand = 2101, PauseCommand = 2102, SettingsCom
 }
 namespace AppEvents {
 enum class Action : WPARAM { Ignore, TogglePanel, OpenMenu };
-struct Click {
-    UINT   id, event;
-    Action action;
-};
-// 只解码一次。v4 右键会先收到松键，再收到菜单通知，不能打开两次。
-inline Click Decode(WPARAM w, LPARAM l) {
-    bool   legacy = HIWORD(l) == 0;
-    UINT   id = legacy ? (UINT)w : HIWORD(l), event = LOWORD(l);
-    Action action = Action::Ignore;
-    if (id == TrayIconId) {
-        if (event == WM_CONTEXTMENU || (legacy && event == WM_RBUTTONUP))
-            action = Action::OpenMenu;
-        else if (event == NIN_SELECT || event == NIN_KEYSELECT || (legacy && event == WM_LBUTTONUP))
-            action = Action::TogglePanel;
+// T 固定注册为 v4，鼠标松开由系统紧接着的激活通知处理。
+inline Action Decode(LPARAM message) {
+    if (HIWORD(message) != TrayIconId)
+        return Action::Ignore;
+    switch (LOWORD(message)) {
+    case WM_CONTEXTMENU:
+        return Action::OpenMenu;
+    case NIN_SELECT:
+    case NIN_KEYSELECT:
+        return Action::TogglePanel;
+    default:
+        return Action::Ignore;
     }
-    return {id, event, action};
 }
 // 退出期间只允许恢复重试。打开设置或面板时暂停常规刷新，截图定时器继续工作。
 struct Timers {

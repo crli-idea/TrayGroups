@@ -6,7 +6,7 @@
 // 除后台截图工作线程外，这些函数均由主窗口消息线程调用；本头文件不创建线程。
 namespace CaptureTimer {
 // 使用宿主窗口接收计时和完成消息；配置、截图目录以 directory 为便携根目录。
-void Initialize(HWND owner, const std::wstring& directory, std::wstring text);
+void Initialize(HWND owner, const std::wstring& directory, const std::wstring& text);
 // 宿主必须把这两种消息分别交回 OnCompletion / OnTimer，保持截图状态与 UI 同步。
 inline constexpr UINT IntegratedTimer = WM_APP + 30, IntegratedDone = WM_APP + 31;
 bool                  IsBusy();

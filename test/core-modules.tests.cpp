@@ -67,8 +67,7 @@ int main() {
 
     TrayConfig::Settings config;
     config.assignments[key]   = L"工具";
-    const std::wstring legacy = L"[GroupLabelSizes]\n工具=18\n[GroupLabelWidths]\n工具=220\n[GroupLabelHeights]\n工具=32\n";
-    WriteText(path, L"[Settings]\nDefaultGroupLabelSize=17\n" + legacy);
+    WriteText(path, L"[Settings]\nDefaultGroupLabelSize=17\n[Capture]\nIntervalMinutes=7\n");
     bool                 saved = config.Save(path);
     TrayConfig::Settings loaded;
     loaded.Load(path);
@@ -76,9 +75,8 @@ int main() {
     Check(saved && loaded.assignments[key] == L"工具", "independent settings objects retain Unicode rules without shared globals");
 
     auto merged = ReadText(path);
-    Check(merged.find(legacy) != std::wstring::npos && merged.find(L"DefaultGroupLabelSize=17") != std::wstring::npos &&
-              loaded.Merge(merged) == merged,
-          "saving repeatedly preserves retired label settings without duplication");
+    Check(merged.find(L"DefaultGroupLabelSize") == std::wstring::npos && merged.find(L"IntervalMinutes=7") != std::wstring::npos &&
+              loaded.Merge(merged) == merged, "saving omits retired settings and preserves the capture section");
     WriteText(path, ReadText(path) + L"\n[Custom]\nValue=keep\n");
     bool positioned = config.SaveWindowPosition(path, -500, 80);
     loaded.Load(path);

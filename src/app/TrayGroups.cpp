@@ -79,14 +79,15 @@ void Application::SyncNotifications() {
         added       = Shell_NotifyIconW(NIM_MODIFY, &n);
         DebugLog::Write(L"TRAY add failed win32=" + std::to_wstring(error) + L" modify-existing=" + std::to_wstring(added));
     }
-    if (added) {
-        n.uVersion     = NOTIFYICON_VERSION_4;
-        BOOL versioned = Shell_NotifyIconW(NIM_SETVERSION, &n);
-        DebugLog::Write(L"TRAY registered id=" + std::to_wstring(TrayIconId) + L" version4=" + std::to_wstring(versioned));
-        registered = true;
-    } else {
-        LogError(L"添加 T 图标失败，Win32=" + std::to_wstring(GetLastError()));
+    n.uVersion = NOTIFYICON_VERSION_4;
+    registered = added && Shell_NotifyIconW(NIM_SETVERSION, &n);
+    if (registered) {
+        DebugLog::Write(L"TRAY registered id=" + std::to_wstring(TrayIconId) + L" version4=1");
+        return;
     }
+    LogError(L"注册 T 图标失败，Win32=" + std::to_wstring(GetLastError()));
+    if (added)
+        Shell_NotifyIconW(NIM_DELETE, &n);
 }
 
 void Application::Refresh(bool restore) {
@@ -164,14 +165,12 @@ static void RestoreAllOwnedIcons() {
 }
 #include "TrayCommands.inl"
 // 回调只负责投递动作，避免在 Explorer 的通知栈中打开菜单。
-static void QueueTrayAction(HWND h, WPARAM w, LPARAM l) {
-    auto click = AppEvents::Decode(w, l);
-    if (click.event != WM_MOUSEMOVE)
-        DebugLog::Write(L"TRAY callback id=" + std::to_wstring(click.id) + L" event=" + std::to_wstring(click.event) + L" known=" +
-                        std::to_wstring(app.registered && click.id == TrayIconId));
-    // Explorer 仍可能保留 T，不能因注册缓存丢失而禁用点击。
-    if (click.action != AppEvents::Action::Ignore)
-        PostMessageW(h, TrayActionMessage, (WPARAM)click.action, click.action == AppEvents::Action::TogglePanel ? click.id : 0);
+static void QueueTrayAction(HWND h, LPARAM message) {
+    auto action = AppEvents::Decode(message);
+    if (action == AppEvents::Action::Ignore)
+        return;
+    DebugLog::Write(L"TRAY callback event=" + std::to_wstring(LOWORD(message)));
+    PostMessageW(h, TrayActionMessage, (WPARAM)action, 0);
 }
 static constexpr AppEvents::Timers timers{[] { CaptureTimer::OnTimer(); }, ContinueRestoring, [] { app.CheckAfterClick(); }, [] { app.Refresh(); }};
 static LRESULT                     RequestUpdateExit(HWND h, WPARAM pid) {
@@ -218,14 +217,14 @@ static LRESULT CALLBACK MainProc(HWND h, UINT msg, WPARAM w, LPARAM l) {
     }
     switch (msg) {
     case TrayCallback:
-        QueueTrayAction(h, w, l);
+        QueueTrayAction(h, l);
         return 0;
     case TrayActionMessage:
         if (app.phase != TraySession::Phase::Running)
             return 0;
         if (w == (WPARAM)AppEvents::Action::OpenMenu)
             RootMenu();
-        else if (w == (WPARAM)AppEvents::Action::TogglePanel && l == TrayIconId)
+        else if (w == (WPARAM)AppEvents::Action::TogglePanel)
             app.panel.window ? ClosePopup() : ShowGroups();
         return 0;
     case WM_TIMER:
@@ -300,10 +299,8 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, LPWSTR cmd, int) {
     if (args == L"--list" || args == L"--panel") {
         // 独立只读快照：不调用 Refresh，避免注册 T、折叠、恢复或写入配置。
         app.rules.config.Load(app.ini);
-        if ((GetFileAttributesW(AppPaths::Data(app.root).c_str()) != INVALID_FILE_ATTRIBUTES &&
-             !ReadRecoveryFile(app.recovery.path, app.recovery.records)) ||
-            !ReadRecoveryFile(app.root + L"\\restore-icons.ini", app.recovery.records) ||
-            !ReadRecoveryFile(app.root + L"\\restore-icons.tsv", app.recovery.records)) {
+        if (GetFileAttributesW(AppPaths::Data(app.root).c_str()) != INVALID_FILE_ATTRIBUTES &&
+            !ReadRecoveryFile(app.recovery.path, app.recovery.records)) {
             TrayCli::Output("Cannot read restore-icons.ini\r\n", STD_ERROR_HANDLE);
             return 2;
         }
@@ -321,14 +318,12 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, LPWSTR cmd, int) {
     InstanceLock instanceLock(restore ? 10000 : 3000);
     if (!instanceLock.acquired)
         return restore ? 1 : 0;
-    auto directory    = AppPaths::Prepare(app.root);
-    app.recovery.path = directory + L"\\restore-icons.ini";
-    DebugLog::Initialize(directory);
+    AppPaths::EnsureData(app.root);
+    DebugLog::Initialize(AppPaths::Data(app.root));
     auto configText = LoadSettings();
     if (restore) {
         app.rules.config.foldIcons = false;
         TrayConfig::PauseFolding(app.ini);
-        app.MigrateLegacyRecovery();
         return app.RetryRestore() ? 0 : 1;
     }
     INITCOMMONCONTROLSEX common = {sizeof(common), ICC_LISTVIEW_CLASSES | ICC_TAB_CLASSES};
@@ -340,12 +335,11 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, LPWSTR cmd, int) {
     DebugLog::Write(L"START version=" TRAYGROUPS_VERSION_W L" exe=" + ExePath() + L" config=" + app.ini);
     if (GetFileAttributesW(app.ini.c_str()) == INVALID_FILE_ATTRIBUTES && SaveSettings())
         configText = ReadText(app.ini);
-    app.MigrateLegacyRecovery();
     app.RestoreHidden();
     app.window = CreateWindowExW(WS_EX_TOOLWINDOW, AppClass, L"TrayGroups 托盘分组器", WS_POPUP, 0, 0, 0, 0, nullptr, nullptr, instance, nullptr);
     if (!app.window)
         return 1;
-    CaptureTimer::Initialize(app.window, app.root, std::move(configText));
+    CaptureTimer::Initialize(app.window, app.root, configText);
     if (!app.recovery.records.empty()) {
         app.rules.config.foldIcons = false;
         app.EnsureRecoveryGuard();

@@ -88,7 +88,7 @@ static int SelfTest() {
             auto expected = CallbackSequence(i.id, version, action, p);
             if (!app.Dispatch(i, action, p) || !PumpUntil(expected.size()) || testEvents != expected)
                 pass = false;
-            UINT end = version >= 4 ? (action == 2 ? WM_CONTEXTMENU : NIN_SELECT) : (action == 2 ? WM_RBUTTONUP : WM_LBUTTONUP);
+            UINT end = version >= 4 ? (action == 2 ? WM_CONTEXTMENU : action == 1 ? WM_LBUTTONDBLCLK : NIN_SELECT) : (action == 2 ? WM_RBUTTONUP : WM_LBUTTONUP);
             if (testEvents.empty() || (version >= 4 ? LOWORD(testEvents.back().second) : (UINT)testEvents.back().second) != end)
                 pass = false;
             if (version >= 4 && !testEvents.empty() &&
@@ -517,7 +517,7 @@ static bool IdentityRegression(std::wstring& report) {
     app.rules.config.assignments[escaped] = L"转义";
     check(escaped.find(L'=') == std::wstring::npos && RulePath(escaped) == Lower(a.path),
           L"INI delimiters and multiline tooltip escaped without changing the saved path");
-    WriteText(app.ini, L"[GroupLabelSizes]\n连接=9\n音量=24\n");
+    WriteText(app.ini, L"[OtherSection]\n连接=9\n音量=24\n");
     app.rules.config.position                                            = TrayConfig::WindowPosition{-500, 80};
     app.rules.config.assignments[IconKey(c, app.rules.config.iconMatch)] = L"";
     bool saved                                                           = SaveSettings();
@@ -527,7 +527,7 @@ static bool IdentityRegression(std::wstring& report) {
     check(saved && app.rules.config.assignments.count(escaped) && PreviewGroup(app.rules, c).empty() &&
               ReadText(app.ini).find(L"连接=9\n音量=24") != std::wstring::npos && app.rules.config.position &&
               app.rules.config.position->left == -500 && app.rules.config.position->top == 80 && app.rules.config.iconMatch == L"path-class-tip",
-          L"INI round-trip: identities, explicit exclusions, paths, per-group sizes and negative window coordinates");
+          L"INI round-trip: identities, explicit exclusions, paths, other sections and negative window coordinates");
     WriteText(app.ini, ReadText(app.ini) + L"\n[Unknown]\nValue=keep\n");
     app.rules.config.assignments.clear();
     app.rules.config.programAssignments.clear();
@@ -628,7 +628,7 @@ static bool HiddenPopupRegression(std::wstring& report) {
     };
     std::wstring oldConfig = app.ini, oldRecovery = app.recovery.path;
     app.ini           = app.root + L"\\hidden-popup-config.ini";
-    app.recovery.path = app.root + L"\\hidden-popup-restore.tsv";
+    app.recovery.path = app.root + L"\\hidden-popup-restore.ini";
     app.rules.config.assignments.clear();
     app.rules.config.programAssignments.clear();
     app.rules.config.pathAssignments.clear();
@@ -740,6 +740,13 @@ static bool HiddenPopupRegression(std::wstring& report) {
                 for (size_t n = 0; n < expected.size(); n++)
                     if (testEvents[n].second != expected[n].second)
                         same = false;
+            if (action == 1) {
+                bool menuVisible = false;
+                for (const auto& event : testEvents)
+                    if (LOWORD(event.second) == NIN_SELECT)
+                        menuVisible = !menuVisible;
+                check(menuVisible, L"a v4 receiver that toggles its menu on selection stays open after double click");
+            }
             check(delivered && same && !app.panel.window, (L"hidden popup forwards original " +
                                                            std::wstring(action == 0   ? L"left click"
                                                                         : action == 1 ? L"double click"
@@ -877,7 +884,7 @@ static bool GuidRegression(std::wstring& report) {
             ok = false;
     };
     auto previousRecovery = app.recovery.path;
-    app.recovery.path     = app.root + L"\\guid-test-restore.tsv";
+    app.recovery.path     = app.root + L"\\guid-test-restore.ini";
     auto actual           = app.ReadTray();
     auto snapshot         = TrayGuid::ReadSnapshot();
     for (const auto& item : actual)
@@ -1244,11 +1251,12 @@ static int UiSelfTest(bool layoutOnly) {
     wchar_t realCapture[2] = {};
     if (GetEnvironmentVariableW(L"TRAYGROUPS_TEST_REAL_CAPTURE", realCapture, 2)) {
         auto captureContext = SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
-        bool captured       = CaptureTimer::Capture(CaptureTimer::settings);
-        check(captured, L"real desktop capture succeeds while the native settings sheet stays open");
+        auto file = CaptureTimer::Capture(CaptureTimer::settings);
+        check(!file.empty(), L"real desktop capture succeeds while the native settings sheet stays open");
         report += L"RealCapturePeakPrivateWorkingSetBytes=" + std::to_wstring(CaptureTimer::capturePeak.load()) + L"\n";
         check(CaptureTimer::capturePeak.load() < 7 * 1048576, L"capture sampled peak with settings open stays below 7 MiB");
-        auto                  file = CaptureTimer::JsonValue(ReadText(AppPaths::Data(CaptureTimer::root) + L"\\last-capture.json"), L"file");
+        auto metadata = ReadText(AppPaths::Data(CaptureTimer::root) + L"\\last-capture.json");
+        check(metadata.find(L"\"file\":" + Json(file)) != std::wstring::npos, L"capture metadata points to the new image");
         NativeHandles::Handle image(CreateFileW(file.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr));
         unsigned char         header[24] = {};
         DWORD                 count      = 0;
@@ -1315,7 +1323,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, LPWSTR command, int) {
     app.root = ExePath();
     app.root.resize(app.root.find_last_of(L'\\'));
     app.ini           = app.root + L"\\groups.ini";
-    app.recovery.path = app.root + L"\\restore-icons.tsv";
+    app.recovery.path = app.root + L"\\restore-icons.ini";
     SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
     std::wstring mode = Trim(command ? command : L"");
     if (mode == L"--ui96" || mode == L"--layout96")

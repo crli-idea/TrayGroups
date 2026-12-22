@@ -174,7 +174,7 @@ const TrayItem* ClickTarget(const TrayItem& selected, const std::vector<TrayItem
 std::vector<std::pair<WPARAM, LPARAM>> CallbackSequence(UINT id, UINT version, int action, POINT pos) {
     std::vector<std::pair<WPARAM, LPARAM>> result;
     auto                                   add = [&](UINT event) {
-        if (version >= 4)
+        if (version >= NOTIFYICON_VERSION_4)
             result.emplace_back(MAKEWPARAM((short)pos.x, (short)pos.y), MAKELPARAM(event, (WORD)id));
         else
             result.emplace_back(id, event);
@@ -187,9 +187,13 @@ std::vector<std::pair<WPARAM, LPARAM>> CallbackSequence(UINT id, UINT version, i
         if (version >= NOTIFYICON_VERSION)
             add(WM_CONTEXTMENU);
     } else {
-        for (int i = 0; i < (action == 1 ? 2 : 1); ++i) {
-            add(i ? WM_LBUTTONDBLCLK : WM_LBUTTONDOWN);
-            add(version >= 4 ? NIN_SELECT : WM_LBUTTONUP);
+        add(WM_LBUTTONDOWN);
+        add(version >= NOTIFYICON_VERSION_4 ? NIN_SELECT : WM_LBUTTONUP);
+        if (action == 1) {
+            add(WM_LBUTTONDBLCLK);
+            // 双击只激活一次。重复 NIN_SELECT 会立即收起刚弹出的菜单。
+            if (version < NOTIFYICON_VERSION_4)
+                add(WM_LBUTTONUP);
         }
     }
     return result;
