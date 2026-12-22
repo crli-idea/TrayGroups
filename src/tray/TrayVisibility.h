@@ -79,13 +79,13 @@ static void ResolveTrayGuids(std::vector<TrayItem> &list) {
         item.addressKnown = TrayGuid::FindLiveAddress(snapshot, item.owner, item.id, item.path, item.guid, item.usesGuid);
         if (item.addressKnown) continue;
         if (!(item.state & TBSTATE_HIDDEN)) {
-            item.addressKnown = VerifyWindowAddress(item, snapshot, hidden, probe);
+            item.addressKnown = VerifyWindowAddress(item, snapshot, app.recovery.records, probe);
             if (item.addressKnown && DebugLog::enabled)
                 DebugLog::Write(L"ADDRESS source=shell-window-id process=" + item.process + L" id=" + Number(item.id));
             continue;
         }
         // 原本就隐藏的图标不能通过普通地址推断所有权，仍只允许同一生命周期的恢复记录。
-        for (const auto &record : hidden)
+        for (const auto &record : app.recovery.records)
             if (RecoveryMatches(record, item)) {
                 item.usesGuid = record.usesGuid; item.guid = record.guid;
                 item.addressKnown = true;

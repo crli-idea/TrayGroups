@@ -21,14 +21,15 @@ INT_PTR CALLBACK DetailsProc(HWND window, UINT message, WPARAM w, LPARAM l) {
     return FALSE;
 }
 struct RuleEditor {
-    TrayConfig::Settings draft;
+    TrayIdentity::Grouping draft;
     std::vector<TrayDiagnostics::Rule> rules; std::vector<TrayItem> icons;
-    std::vector<std::wstring> changed; ReadIcons read;
+    ReadIcons read;
     bool modified = false;
 };
 void FillRules(HWND window, RuleEditor &editor) {
     HWND list = GetDlgItem(window, IDC_RULE_LIST); ListView_DeleteAllItems(list);
-    editor.rules = TrayDiagnostics::UnmatchedRules(editor.draft, editor.icons);
+    editor.draft.Preview(editor.icons);
+    editor.rules = TrayDiagnostics::UnmatchedRules(editor.draft.config, editor.icons);
     for (size_t n = 0; n < editor.rules.size(); ++n) {
         auto &rule = editor.rules[n]; UiStyle::Insert(list, (int)n, rule.reason);
         ListView_SetItemText(list, n, 1, const_cast<wchar_t *>(rule.group.empty() ? L"（取消分组）" : rule.group.c_str()));
@@ -40,7 +41,7 @@ void FillRules(HWND window, RuleEditor &editor) {
     if (!editor.rules.empty()) ListView_SetItemState(list, 0, LVIS_SELECTED | LVIS_FOCUSED, LVIS_SELECTED | LVIS_FOCUSED);
 }
 void RefreshIcons(HWND window, RuleEditor &editor) {
-    editor.icons = editor.read(false);
+    editor.icons = editor.read();
     HWND combo = GetDlgItem(window, IDC_RULE_TARGET); SendMessageW(combo, CB_RESETCONTENT, 0, 0);
     for (const auto &icon : editor.icons) {
         std::wstring label = icon.process + L" — " + icon.tip + L" [" + TraySupport::Number(icon.id) + L"] " + icon.path;
@@ -70,17 +71,19 @@ INT_PTR CALLBACK RulesProc(HWND window, UINT message, WPARAM w, LPARAM l) {
         SetDlgItemTextW(window, IDC_RULE_STATUS, L"请先选择一条规则。"); return TRUE;
     }
     auto rule = editor->rules[row];
-    if (command == IDC_RULE_DELETE) TrayDiagnostics::Remove(editor->draft, rule);
+    auto &draft = editor->draft;
+    if (command == IDC_RULE_DELETE) TrayDiagnostics::Remove(draft.config, rule);
     else {
         int target = (int)SendDlgItemMessageW(window, IDC_RULE_TARGET, CB_GETCURSEL, 0, 0);
         if (target < 0 || target >= (int)editor->icons.size()) return TRUE;
-        auto live = editor->read(false); std::wstring error;
-        if (!TrayDiagnostics::Rebind(editor->draft, rule, editor->icons[target], live, error)) {
+        auto live = editor->read(); std::wstring error;
+        if (!TrayDiagnostics::Rebind(draft.config, rule, editor->icons[target], live, error)) {
             SetDlgItemTextW(window, IDC_RULE_STATUS, error.c_str()); return TRUE;
         }
-        editor->changed.push_back(TrayIdentity::IconKey(editor->icons[target], editor->draft.iconMatch));
+        if (rule.scope == TrayIdentity::Scope::Icon)
+            draft.bindings.Forget(TrayIdentity::IconKey(editor->icons[target], draft.config.iconMatch));
     }
-    editor->changed.push_back(rule.key);
+    if (rule.scope == TrayIdentity::Scope::Icon) draft.bindings.Forget(rule.key);
     editor->modified = true;
     FillRules(window, *editor);
     SetDlgItemTextW(window, IDC_RULE_STATUS, L"修改已暂存。点确定返回，再在设置窗口点应用后生效。"); return TRUE;
@@ -90,13 +93,12 @@ void ShowIcon(HWND parent, const TrayItem &item, const std::wstring &mode, bool 
     auto text = TrayDiagnostics::IconDetails(item, mode, foldEnabled);
     DialogBoxParamW(GetModuleHandleW(nullptr), MAKEINTRESOURCEW(IDD_ICON_DETAILS), parent, DetailsProc, (LPARAM)text.c_str());
 }
-bool ManageRules(HWND parent, TrayConfig::Settings &settings, TrayIdentity::MatchState &state, ReadIcons read) {
+bool ManageRules(HWND parent, TrayIdentity::Grouping &rules, ReadIcons read) {
     RuleEditor editor;
-    editor.draft = settings; editor.read = read;
+    editor.draft = rules; editor.read = read;
     if (DialogBoxParamW(GetModuleHandleW(nullptr), MAKEINTRESOURCEW(IDD_RULES), parent, RulesProc, (LPARAM)&editor) != IDOK || !editor.modified)
         return false;
-    settings = std::move(editor.draft);
-    for (const auto &key : editor.changed) { state.ruleBindings.erase(key); state.pendingRules.erase(key); }
+    rules = std::move(editor.draft);
     return true;
 }
 } // namespace TrayInspector

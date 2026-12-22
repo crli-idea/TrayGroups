@@ -75,7 +75,11 @@ static std::vector<TrayItem> ReadTrayLocations(bool includeImages = false, const
     ResolveTrayGuids(result);
     return result;
 }
+static std::vector<TrayItem> ScanIcons(bool images, HWND exclude = nullptr) {
+    return TrayPanel::UniqueIcons(ReadTrayLocations(images), exclude);
+}
 static std::vector<TrayItem> ReadTray(bool includeImages = true) {
-    auto result = TrayPanel::UniqueIcons(ReadTrayLocations(includeImages)); matcher.ResolveGroups(result);
+    auto result = ScanIcons(includeImages);
+    app.rules.Match().ResolveGroups(result);
     return result;
 }

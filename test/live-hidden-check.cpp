@@ -33,12 +33,12 @@ static void CapturePopup() {
 int WINAPI wWinMain(HINSTANCE,HINSTANCE,LPWSTR argument,int) {
     SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
     if(Trim(argument?argument:L"")==L"popup"){CapturePopup();return 0;}
-    baseDir=L"C:\\work\\TrayGroups";configPath=baseDir+L"\\groups.ini";LoadSettings();
-    auto icons=ReadTray();std::wstring report=L"fold="+Number(settingsConfig.foldIcons)+L"\n";
-    for(const auto& item:icons)report+=item.process+L"\t"+FriendlyIconName(item)+L"\tgroup="+item.group+L"\thidden="+Number((item.state&TBSTATE_HIDDEN)!=0)+L"\teligible="+Number(TrayPanel::Decide(item,settingsConfig).Shown())+L"\towner="+Number((ULONG_PTR)item.owner)+L"\tid="+Number(item.id)+L"\tmatch="+item.matchStatus+L"\n";
+    app.root=L"C:\\work\\TrayGroups";app.ini=app.root+L"\\groups.ini";LoadSettings();
+    auto icons=ReadTray();std::wstring report=L"fold="+Number(app.rules.config.foldIcons)+L"\n";
+    for(const auto& item:icons)report+=item.process+L"\t"+FriendlyIconName(item)+L"\tgroup="+item.group+L"\thidden="+Number((item.state&TBSTATE_HIDDEN)!=0)+L"\teligible="+Number(TrayPanel::Decide(item,app.rules.config).Shown())+L"\towner="+Number((ULONG_PTR)item.owner)+L"\tid="+Number(item.id)+L"\tmatch="+item.matchStatus+L"\n";
     FreeItems(icons);
     std::wstring stage=Trim(argument?argument:L"");if(stage!=L"before"&&stage!=L"after"&&stage!=L"restored")stage=L"after";
-    WriteText(baseDir+L"\\test\\live-"+stage+L".tsv",report);
-    CaptureTaskbar(baseDir+L"\\test\\live-taskbar-"+stage+L".bmp");
+    WriteText(app.root+L"\\test\\live-"+stage+L".tsv",report);
+    CaptureTaskbar(app.root+L"\\test\\live-taskbar-"+stage+L".bmp");
     return 0;
 }

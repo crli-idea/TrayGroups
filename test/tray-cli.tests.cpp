@@ -1,5 +1,7 @@
 // 只链接托盘规则、配置和命令行输出。所有窗口、进程和 Shell 应答都是样例数据。
 #include "../src/app/TrayCli.h"
+#include "../src/app/AppEvents.h"
+#include "../src/app/SettingsDraft.h"
 #include "../src/common/TraySupport.h"
 #include <algorithm>
 #include <cstdio>
@@ -192,6 +194,72 @@ void RefreshCases(Scenario scenario) {
           "an empty desktop has no stale rows or empty headings");
 }
 
+void EditCases() {
+    using namespace TrayIdentity;
+    Icons shown{Icon(1, L"one"), Icon(2, L"two")};
+    Grouping running;
+    const auto key = IconKey(shown.front(), L"path");
+    running.config.assignments[key] = L"原分组";
+    running.Match().ResolveGroups(shown);
+    SettingsDraft session{running};
+    auto &draft = session.draft;
+    auto conflict = shown;
+    conflict.push_back(Icon(3, L"one"));
+    draft.Preview(conflict);
+    Check(conflict[0].pending && !draft.BindingsDiffer(running), "preview detects a conflict without recording it");
+    draft.Match().ResolveGroups(conflict);
+    Check(draft.bindings.pendingRules.count(key) && running.bindings.pendingRules.empty(),
+          "edits to the copied session cannot change the resident bindings");
+    auto changes = session.Prepare(running, true);
+    Check(changes.refreshTray && !changes.saveConfig, "binding-only changes need a refresh without rewriting the INI");
+    draft = running;
+    auto moved = shown;
+    ++moved[1].runtime.started;
+    auto result = draft.Match().Assign(Scope::Icon, L"新分组", {0,1}, shown, moved);
+    Check(result == EditResult::Changed && !draft.RulesDiffer(running) && !draft.BindingsDiffer(running),
+          "a stale second selection rejects the entire batch including the first valid row");
+    auto missing = shown;
+    missing[1].path.clear();
+    Check(draft.Match().Assign(Scope::Path, L"新分组", {0,1}, missing, {}) == EditResult::MissingPath &&
+              !draft.RulesDiffer(running), "missing paths reject the batch before removing narrower rules");
+    draft.Match().Assign(Scope::Path, L"路径", {0}, shown, {});
+    Check(draft.config.assignments.empty() && draft.bindings.ruleBindings.empty() &&
+              draft.Match().GroupFor(shown[0]) == L"路径", "path scope replaces narrower rules and their bindings");
+    draft.Match().Assign(Scope::Program, L"程序", {0}, shown, {});
+    Check(draft.config.pathAssignments.empty() && draft.Match().GroupFor(shown[0]) == L"程序",
+          "program scope replaces prior path rules");
+    draft.Match().Assign(Scope::Icon, L"", {0}, shown, shown);
+    Check(draft.config.assignments.count(key) && draft.Match().GroupFor(shown[0]).empty(),
+          "explicit ungroup overrides a program assignment");
+    changes = session.Prepare(running, true);
+    Check(changes.refreshTray && changes.saveConfig, "group edits require both saving and refreshing");
+    draft = running;
+    running.config.settingsX = -950;
+    running.config.haveSettingsPosition = true;
+    ++draft.config.panel.columns;
+    changes = session.Prepare(running, false);
+    Check(changes.saveConfig && !changes.refreshTray && draft.config.settingsX == -950 &&
+              draft.config.haveSettingsPosition && !draft.config.debugLogging,
+          "appearance changes keep the latest window position and log switch without touching the tray");
+}
+
+void EventCases() {
+    using namespace AppEvents;
+    Check(Decode(1, WM_LBUTTONUP).action == Action::TogglePanel && Decode(1, WM_RBUTTONUP).action == Action::OpenMenu,
+          "legacy tray callbacks use the icon ID in wParam");
+    auto v4 = [](UINT event) { return Decode(MAKEWPARAM(-950, 20), MAKELPARAM(event, 1)).action; };
+    Check(v4(WM_LBUTTONUP) == Action::Ignore && v4(NIN_SELECT) == Action::TogglePanel &&
+              v4(NIN_KEYSELECT) == Action::TogglePanel, "v4 mouse and keyboard activate T once");
+    Check(v4(WM_RBUTTONUP) == Action::Ignore && v4(WM_CONTEXTMENU) == Action::OpenMenu, "v4 right click opens one menu");
+    Check(Decode(7, WM_LBUTTONUP).action == Action::Ignore &&
+              Decode(1, MAKELPARAM(NIN_SELECT, 7)).action == Action::Ignore, "foreign tray IDs are ignored");
+    Check(RouteTimer(RefreshTimer, true, false) == Timer::Refresh && RouteTimer(RefreshTimer, true, true) == Timer::Ignore &&
+              RouteTimer(CaptureTimer::IntegratedTimer, true, true) == Timer::Capture, "editing suspends refresh but keeps capture scheduled");
+    Check(RouteTimer(RefreshTimer, false, false) == Timer::Ignore && RouteTimer(ReFoldTimer, false, false) == Timer::Ignore &&
+              RouteTimer(CaptureTimer::IntegratedTimer, false, false) == Timer::Ignore &&
+              RouteTimer(RestoreTimer, false, true) == Timer::Restore, "only restoration retries survive shutdown");
+}
+
 void ClickCases(Scenario scenario) {
     scenario.Scan(Desktop(), closed);
     auto selected = scenario.previous[12];
@@ -264,6 +332,8 @@ int wmain(int argc, wchar_t **argv) {
     }
     PanelCases(scenario);
     RefreshCases(scenario);
+    EditCases();
+    EventCases();
     ClickCases(scenario);
     std::printf("Tray CLI checks=%u failures=%u\n", checks, failures);
     return failures ? 1 : 0;

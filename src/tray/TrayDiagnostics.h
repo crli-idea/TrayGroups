@@ -2,7 +2,7 @@
 #include "TrayIdentity.h"
 // 诊断只读取配置和快照；失配不能直接证明软件已卸载，不自动删除任何规则。
 namespace TrayDiagnostics {
-enum class Scope { Icon, Path, Program };
+using TrayIdentity::Scope;
 struct Rule { Scope scope = Scope::Icon; std::wstring key, group, reason; unsigned matches = 0; };
 std::wstring IconDetails(const TrayItem &item, const std::wstring &mode, bool foldEnabled);
 std::vector<Rule> UnmatchedRules(const TrayConfig::Settings &settings, const std::vector<TrayItem> &icons);

@@ -121,8 +121,60 @@ void Matcher::ResolveGroups(std::vector<TrayItem> &list) {
 }
 void Matcher::ForgetRule(const std::wstring &key) {
     settings.assignments.erase(key);
-    state.pendingRules.erase(key);
-    state.ruleBindings.erase(key);
+    state.Forget(key);
+}
+bool Grouping::RulesDiffer(const Grouping &other) const {
+    const auto &b = other.config;
+    return config.iconMatch != b.iconMatch || config.foldIcons != b.foldIcons || config.assignments != b.assignments ||
+           config.pathAssignments != b.pathAssignments || config.programAssignments != b.programAssignments;
+}
+
+// 整批校验后再改规则。两份快照分别统计一次，避免多选时为每一行重算所有候选键。
+EditResult Matcher::Assign(Scope scope, const std::wstring &group, const std::vector<int> &selected,
+                           const std::vector<TrayItem> &shown, const std::vector<TrayItem> &live) {
+    const auto &mode = settings.iconMatch;
+    KeyCounts before, now;
+    if (scope == Scope::Icon && !selected.empty()) {
+        before = CountKeys(shown, mode);
+        now = CountKeys(live, mode);
+    }
+    std::vector<std::wstring> keys;
+    for (int row : selected) {
+        if (row < 0 || size_t(row) >= shown.size()) return EditResult::Changed;
+        const auto &icon = shown[row];
+        if (scope == Scope::Path && icon.path.empty()) return EditResult::MissingPath;
+        if (scope != Scope::Icon) continue;
+        auto key = UniqueKey(icon, mode, before);
+        if (icon.owner && (key != UniqueKey(icon, mode, now) || std::none_of(live.begin(), live.end(), [&](const TrayItem &current) {
+                return SameRuntime(icon, current) && IconKey(current, mode) == IconKey(icon, mode);
+            }))) return EditResult::Changed;
+        if (key.empty()) return EditResult::Ambiguous;
+        keys.push_back(std::move(key));
+    }
+    for (size_t i = 0; i < selected.size(); ++i) {
+        const auto &icon = shown[selected[i]];
+        if (scope == Scope::Icon) {
+            for (const auto &old : CandidateKeys(icon, mode)) ForgetRule(old);
+            settings.assignments[keys[i]] = group;
+            if (icon.runtime.Valid()) state.ruleBindings[keys[i]] = icon.runtime;
+            continue;
+        }
+        auto path = Lower(icon.path), program = Lower(icon.process);
+        // 作用范围扩大时，同时清掉覆盖该范围的旧规则及其运行时绑定。
+        for (auto it = settings.assignments.begin(); it != settings.assignments.end();) {
+            auto key = (it++)->first;
+            auto saved = RulePath(key);
+            if (scope == Scope::Path ? saved == path : FileName(saved) == program) ForgetRule(key);
+        }
+        if (scope == Scope::Path) settings.pathAssignments[path] = group;
+        else {
+            for (auto it = settings.pathAssignments.begin(); it != settings.pathAssignments.end();)
+                if (FileName(it->first) == program) it = settings.pathAssignments.erase(it);
+                else ++it;
+            settings.programAssignments[program] = group;
+        }
+    }
+    return EditResult::Applied;
 }
 bool SameRuntime(const TrayItem &a, const TrayItem &b) {
     // PID 和 HWND 都可能被系统复用；创建时间与回调信息一起核验，避免操作新图标。

@@ -3,9 +3,6 @@
 #pragma once
 #include <cerrno>
 #include <objbase.h>
-static bool recoveryHealthy = true;
-static NativeHandles::Handle recoveryGuard;
-static std::wstring legacyRecoveryPath;
 static bool RecoveryNumber(const std::wstring &text, uint64_t &value) {
     if (text.empty() || text[0] == L'-') return false;
     wchar_t *end = nullptr;
@@ -75,33 +72,33 @@ static bool ReadRecoveryFile(const std::wstring &path, std::vector<Hidden> &reco
 }
 static void MergeRecovery(const std::vector<Hidden> &records) {
     for (const auto &record : records) {
-        auto found = std::find_if(hidden.begin(), hidden.end(), [&](const Hidden &other) { return other.runtime == record.runtime; });
-        if (found == hidden.end()) hidden.push_back(record);
+        auto found = std::find_if(app.recovery.records.begin(), app.recovery.records.end(), [&](const Hidden &other) { return other.runtime == record.runtime; });
+        if (found == app.recovery.records.end()) app.recovery.records.push_back(record);
     }
 }
 static bool ImportRecovery(std::wstring *original = nullptr) {
     // 磁盘记录是恢复依据，刷新前也要合并；内存为空不能视为已经恢复成功。
     std::vector<Hidden> records;
-    recoveryHealthy = ReadRecoveryFile(recoveryPath, records, original);
-    if (recoveryHealthy && !legacyRecoveryPath.empty() && legacyRecoveryPath != recoveryPath)
-        recoveryHealthy = ReadRecoveryFile(legacyRecoveryPath, records);
-    if (!recoveryHealthy) { LogError(L"恢复记录无法完整读取，已保留文件并暂停新的隐藏操作"); return false; }
+    app.recovery.healthy = ReadRecoveryFile(app.recovery.path, records, original);
+    if (app.recovery.healthy && !app.recovery.legacyPath.empty() && app.recovery.legacyPath != app.recovery.path)
+        app.recovery.healthy = ReadRecoveryFile(app.recovery.legacyPath, records);
+    if (!app.recovery.healthy) { LogError(L"恢复记录无法完整读取，已保留文件并暂停新的隐藏操作"); return false; }
     MergeRecovery(records); return true;
 }
 static bool WriteRecovery(bool reuseUnchanged = false, const std::wstring *original = nullptr) {
     // 先落盘再隐藏；临时文件 + FlushFileBuffers + 原子替换避免留下半份正式记录。
-    if (hidden.empty()) {
-        bool ok = DeleteFileW(recoveryPath.c_str()) || GetLastError() == ERROR_FILE_NOT_FOUND;
-        if (ok && !legacyRecoveryPath.empty() && legacyRecoveryPath != recoveryPath)
-            ok = DeleteFileW(legacyRecoveryPath.c_str()) || GetLastError() == ERROR_FILE_NOT_FOUND;
-        recoveryHealthy = ok;
+    if (app.recovery.records.empty()) {
+        bool ok = DeleteFileW(app.recovery.path.c_str()) || GetLastError() == ERROR_FILE_NOT_FOUND;
+        if (ok && !app.recovery.legacyPath.empty() && app.recovery.legacyPath != app.recovery.path)
+            ok = DeleteFileW(app.recovery.legacyPath.c_str()) || GetLastError() == ERROR_FILE_NOT_FOUND;
+        app.recovery.healthy = ok;
         if (!ok) LogError(L"恢复记录无法清理，文件已保留");
         return ok;
     }
     std::wstring text = L"; TrayGroups recovery ownership journal. Do not delete while icons are "
                         L"hidden.\r\n[Recovery]\r\nVersion=3\r\n";
-    for (size_t n = 0; n < hidden.size(); n++) {
-        const auto &h = hidden[n];
+    for (size_t n = 0; n < app.recovery.records.size(); n++) {
+        const auto &h = app.recovery.records[n];
         text += L"\r\n[Icon" + Number(n + 1) + L"]\r\nPath=" + Escape(h.path) + L"\r\nClass=" + Escape(h.ownerClass) + L"\r\nProcessId=" +
                 Number(h.runtime.pid) + L"\r\nProcessStarted=" + Number(h.runtime.started) + L"\r\nOwnerWindow=" + Number((ULONG_PTR)h.owner) +
                 L"\r\nIconId=" + Number(h.id) + L"\r\nCallback=" + Number(h.callback) + L"\r\nToolbar=" + Number((ULONG_PTR)h.toolbar) +
@@ -109,15 +106,15 @@ static bool WriteRecovery(bool reuseUnchanged = false, const std::wstring *origi
     }
     // 例行刷新可复用已落盘的同一份记录。首次隐藏仍走完整的持久化流程。
     if (reuseUnchanged &&
-        (legacyRecoveryPath.empty() || legacyRecoveryPath == recoveryPath ||
-         GetFileAttributesW(legacyRecoveryPath.c_str()) == INVALID_FILE_ATTRIBUTES) &&
-        (original ? *original == text : ReadText(recoveryPath) == text))
+        (app.recovery.legacyPath.empty() || app.recovery.legacyPath == app.recovery.path ||
+         GetFileAttributesW(app.recovery.legacyPath.c_str()) == INVALID_FILE_ATTRIBUTES) &&
+        (original ? *original == text : ReadText(app.recovery.path) == text))
         return true;
-    bool ok = PortableIni::Save(recoveryPath, text);
-    if (ok && !legacyRecoveryPath.empty() && legacyRecoveryPath != recoveryPath &&
-        GetFileAttributesW(legacyRecoveryPath.c_str()) != INVALID_FILE_ATTRIBUTES)
-        ok = DeleteFileW(legacyRecoveryPath.c_str()) != FALSE;
-    recoveryHealthy = ok;
+    bool ok = PortableIni::Save(app.recovery.path, text);
+    if (ok && !app.recovery.legacyPath.empty() && app.recovery.legacyPath != app.recovery.path &&
+        GetFileAttributesW(app.recovery.legacyPath.c_str()) != INVALID_FILE_ATTRIBUTES)
+        ok = DeleteFileW(app.recovery.legacyPath.c_str()) != FALSE;
+    app.recovery.healthy = ok;
     if (!ok) LogError(L"恢复记录落盘失败，已暂停新的隐藏操作");
     return ok;
 }
@@ -157,18 +154,18 @@ static std::vector<Hidden> RestoreBatch(const std::vector<Hidden> &records) {
     for (const auto &record : records) {
         if (!record.originalHidden && RecoveryStillHidden(record, current)) pending.push_back(record);
         else {
-            for (auto &item : items)
+            for (auto &item : app.icons)
                 if (RecoveryMatches(record, item) && !record.originalHidden) item.state &= ~TBSTATE_HIDDEN;
         }
     }
     return pending;
 }
 static void RestoreHidden() {
-    if (!ImportRecovery() || hidden.empty()) return;
-    auto pending = RestoreBatch(hidden); const auto resolved = hidden.size() - pending.size();
-    hidden = std::move(pending);
+    if (!ImportRecovery() || app.recovery.records.empty()) return;
+    auto pending = RestoreBatch(app.recovery.records); const auto resolved = app.recovery.records.size() - pending.size();
+    app.recovery.records = std::move(pending);
     WriteRecovery();
-    DebugLog::Write(L"RESTORE verified resolved=" + Number(resolved) + L" pending=" + Number(hidden.size()));
+    DebugLog::Write(L"RESTORE verified resolved=" + Number(resolved) + L" pending=" + Number(app.recovery.records.size()));
 }
 // 常驻实例、独立恢复和看护共用同一把锁，防止交接时并发改写恢复文件。
 class InstanceLock {
@@ -184,24 +181,24 @@ class InstanceLock {
 static bool RetryRestore() {
     for (unsigned attempt = 0; attempt < 15; ++attempt) {
         RestoreHidden();
-        if (!recoveryHealthy || hidden.empty()) return recoveryHealthy && hidden.empty();
+        if (!app.recovery.healthy || app.recovery.records.empty()) return app.recovery.healthy && app.recovery.records.empty();
         Sleep(150);
     }
     return false;
 }
 static void PrepareRuntimeFiles() {
-    auto directory = AppPaths::Prepare(baseDir);
-    recoveryPath = directory + L"\\restore-icons.ini";
+    auto directory = AppPaths::Prepare(app.root);
+    app.recovery.path = directory + L"\\restore-icons.ini";
     DebugLog::Initialize(directory);
 }
 static void MigrateLegacyRecovery() {
     // 分别合并两种旧记录，只有新记录完整落盘后才删除对应的旧文件。
     for (auto name : {L"\\restore-icons.ini", L"\\restore-icons.tsv"}) {
-        legacyRecoveryPath = baseDir + name;
-        if (legacyRecoveryPath == recoveryPath || GetFileAttributesW(legacyRecoveryPath.c_str()) == INVALID_FILE_ATTRIBUTES) continue;
+        app.recovery.legacyPath = app.root + name;
+        if (app.recovery.legacyPath == app.recovery.path || GetFileAttributesW(app.recovery.legacyPath.c_str()) == INVALID_FILE_ATTRIBUTES) continue;
         if (!ImportRecovery() || !WriteRecovery()) return;
     }
-    legacyRecoveryPath.clear();
+    app.recovery.legacyPath.clear();
 }
 
 static std::wstring GuardReadyName(DWORD pid, uint64_t started) {
@@ -212,16 +209,16 @@ static bool EnsureRecoveryGuard() {
 #ifdef NATIVE_TEST_BUILD
     return true; // Production process supervision is exercised separately.
 #else
-    if (recoveryGuard && WaitForSingleObject(recoveryGuard, 0) == WAIT_TIMEOUT) return true;
-    recoveryGuard = nullptr;
+    if (app.recovery.guard && WaitForSingleObject(app.recovery.guard, 0) == WAIT_TIMEOUT) return true;
+    app.recovery.guard = nullptr;
     DWORD pid = GetCurrentProcessId();
     uint64_t started = ProcessStart(GetCurrentProcess());
     std::wstring readyName = GuardReadyName(pid, started);
     NativeHandles::Handle ready(CreateEventW(nullptr, TRUE, FALSE, readyName.c_str()));
     if (!ready) return false;
-    auto args = L"--recovery-watch " + Number(pid) + L" " + Number(started) + L" \"" + recoveryPath + L"\"";
-    recoveryGuard = LaunchProcess(ExePath(), args, baseDir, true);
-    bool ok = recoveryGuard && WaitForSingleObject(ready, 3000) == WAIT_OBJECT_0 && WaitForSingleObject(recoveryGuard, 0) == WAIT_TIMEOUT;
+    auto args = L"--recovery-watch " + Number(pid) + L" " + Number(started) + L" \"" + app.recovery.path + L"\"";
+    app.recovery.guard = LaunchProcess(ExePath(), args, app.root, true);
+    bool ok = app.recovery.guard && WaitForSingleObject(ready, 3000) == WAIT_OBJECT_0 && WaitForSingleObject(app.recovery.guard, 0) == WAIT_TIMEOUT;
     DebugLog::Write(L"RECOVERY guard ready=" + Number(ok));
     if (!ok) LogError(L"恢复看护未就绪，本次不会隐藏图标");
     return ok;
@@ -237,9 +234,9 @@ static int RunRecoveryWatch(const std::wstring &arguments) {
         return 2;
     std::wstring quoted = Trim(arguments.substr(second + 1));
     if (quoted.size() < 3 || quoted.front() != L'"' || quoted.back() != L'"') return 2;
-    recoveryPath = quoted.substr(1, quoted.size() - 2); baseDir = recoveryPath.substr(0, recoveryPath.find_last_of(L'\\'));
-    DebugLog::Initialize(baseDir);
-    DWORD pid = (DWORD)pidValue; DebugLog::Write(L"RECOVERY guard started owner=" + Number(pid) + L" journal=" + recoveryPath);
+    app.recovery.path = quoted.substr(1, quoted.size() - 2); app.root = app.recovery.path.substr(0, app.recovery.path.find_last_of(L'\\'));
+    DebugLog::Initialize(app.root);
+    DWORD pid = (DWORD)pidValue; DebugLog::Write(L"RECOVERY guard started owner=" + Number(pid) + L" journal=" + app.recovery.path);
     NativeHandles::Handle parent(OpenProcess(SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid));
     if (!parent || ProcessStart(parent) != started) return 2;
     NativeHandles::Handle ready(OpenEventW(EVENT_MODIFY_STATE, FALSE, GuardReadyName(pid, started).c_str()));
@@ -252,6 +249,6 @@ static int RunRecoveryWatch(const std::wstring &arguments) {
     InstanceLock gate(10000); if (!gate.acquired) return 3;
     DebugLog::Write(L"RECOVERY guard observed parent exit pid=" + Number(pid));
     bool ok = RetryRestore();
-    DebugLog::Write(L"RECOVERY guard finished pending=" + Number(hidden.size()));
+    DebugLog::Write(L"RECOVERY guard finished pending=" + Number(app.recovery.records.size()));
     return ok ? 0 : 1;
 }

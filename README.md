@@ -12,6 +12,8 @@ SSH 地址：`git@github.com:crli-idea/TrayGroups.git`
 
 ## 版本记录
 
+1.12.4 将分组编辑、托盘回调和定时器判断从窗口中分离。打开详情或取消设置不会改动常驻绑定。批量分组时，如果有一个选中的图标已失效，整批都不会套用。
+
 1.12.3 精简托盘、设置页和截图模块，统一句柄管理、配置与恢复文件写入、进程启动及壁纸预览。继续使用原有分组、截图、壁纸和恢复记录。
 
 1.12.2 修复 Explorer 与程序对同一窗口句柄的高位表示不同时可能漏认图标的问题。简化单个 T 图标的注册和释放，合并独立恢复与崩溃看护的重试逻辑。新配置省略失效的标签尺寸选项，已有配置保留这些数据。
@@ -55,6 +57,9 @@ SSH 地址：`git@github.com:crli-idea/TrayGroups.git`
 | 重排工具栏，重复显示同一项，应用自行恢复图标 | 分组跟随身份，Windows 仍显示的图标不在 T 重复出现 |
 | 同路径冲突、取消分组、回调失效 | 不扩大规则，不把无法操作的图标藏起来 |
 | 窗口复用、进程重启、回调改变 | 旧点击不能转给新图标 |
+| 批量修改分组时第二个图标已重建 | 整批拒绝，原分组和运行时绑定都保留 |
+| 查看同路径冲突，单独修改面板外观 | 预览不会改变原绑定，仅改外观不触发托盘刷新 |
+| 退出期间收到旧的定时器消息 | 只处理恢复重试，不再折叠或启动新截图 |
 | 传统、v3 和 v4 托盘协议 | 检查单击、双击、右键顺序和副屏负坐标。用依赖真实位置的旧协议图标和只监听右键松开的 v4 图标验证菜单打开一次，操作后恢复折叠 |
 
 可在测试后直接查看样例输出。
@@ -250,7 +255,10 @@ Top=100
 
 | 文件 | 职责 |
 | --- | --- |
-| `src/app/` | 主窗口消息调度、启动退出、版本号；`AppLifecycle.h` 集中管理运行/退出/销毁状态 |
+| `src/app/TrayGroups.cpp`、`AppLifecycle.h` | 主窗口分派消息，协调启动、停止和销毁 |
+| `src/app/AppState.h`、`SettingsDraft.h` | 分开管理常驻规则、恢复记录和各个窗口的状态。草稿负责判断保存与刷新范围 |
+| `src/app/AppEvents.h`、`TrayCommands.h` | 识别托盘通知和定时器，执行菜单命令 |
+| `src/ui/ResourceWindow.h` | 显示进程资源和恢复状态，关闭时清理采样记录 |
 | `src/config/TrayConfig.h` / `.cpp` | 独立配置对象及 INI 读写，窗口位置和暂停开关采用局部合并 |
 | `src/tray/TrayIdentity.h` / `.cpp` | 独立身份与分组匹配模块，显式接收配置和本次运行的确认状态 |
 | `src/tray/TrayPanel.h` / `.cpp` | 托盘去重、显示候选、分组排序、折叠条件和点击回调判断 |
@@ -338,7 +346,7 @@ IntervalMinutes=10
 
 运行 `build.ps1` 构建 TrayGroups 单一程序。截图源码在 `src/capture/`，截图测试在 `test/capture/`，所有新编译产物写入 `test/build/`。运行 `test/run-all.ps1` 执行全部测试。
 
-运行 `.\package.ps1 -Version v1.12.3` 生成 `.\TrayGroups-v1.12.3-windows-x64.zip`。便携包包含 `TrayGroups.exe`、干净的默认 `groups.ini`、README 和两张 `resources/` 壁纸。INI 模板位于 `defaults/`，不包含个人分组或恢复记录。升级时保留自己已有的配置和恢复文件。打包脚本检查文件是否齐全，并校验版本标签与 EXE 版本一致。
+运行 `.\package.ps1 -Version v1.12.4` 生成 `.\TrayGroups-v1.12.4-windows-x64.zip`。便携包包含 `TrayGroups.exe`、干净的默认 `groups.ini`、README 和两张 `resources/` 壁纸。INI 模板位于 `defaults/`，不包含个人分组或恢复记录。升级时保留自己已有的配置和恢复文件。打包脚本检查文件是否齐全，并校验版本标签与 EXE 版本一致。
 
 提交到 `main` 的 PR、推送到 `main` 和推送 `v*` 标签都会通过 GitHub Actions 先构建和测试，通过后才打包。在对应运行页面的 Artifacts 中可下载 Windows 便携包。推送 `v*` 标签时会额外自动创建 Release，上传便携包、同一次构建的 `TrayGroups.exe` 和 `TrayGroups-update.txt`。更新清单只有一行，格式为 `v主版本.次版本.修订号 SHA256小写十六进制`。Release 需要仓库允许 Actions 的 `GITHUB_TOKEN` 写入内容。
 
@@ -348,7 +356,7 @@ IntervalMinutes=10
 
 本机发布版构建并验证通过后，更新 `C:\Small Soft\Tiny\TrayGroups\`。先用旧版 `TrayGroups.exe --stop` 正常退出，等待托盘图标恢复及主进程、恢复看护进程退出，再用 `test\build\TrayGroups.exe` 替换安装目录里的 EXE，最后运行安装目录里的 `TrayGroups.exe --background` 并确认新版本已启动。沿用安装目录中的 `groups.ini`、恢复记录、截图及壁纸资源。首次迁移时核对原分组、截图参数、壁纸映射和备份文件，后续同格式升级核对配置文件哈希。
 
-以本次版本为例，提交后执行 `git tag -a v1.12.3 -m "TrayGroups v1.12.3"`，再执行 `git push origin main v1.12.3`，最后确认 Actions 成功且 Release 的便携包可下载。
+以本次版本为例，提交后执行 `git tag -a v1.12.4 -m "TrayGroups v1.12.4"`，再执行 `git push origin main v1.12.4`，最后确认 Actions 成功且 Release 的便携包可下载。
 
 ## 本地调试日志
 

@@ -20,21 +20,21 @@ static std::vector<HWND> WallpaperMarkers() {
     return windows;
 }
 static bool WallpaperPageButtons(std::wstring &report) {
-    auto previousConfigPath = configPath;
-    configPath = PortableIni::Path(baseDir);
-    auto originalConfig = ReadText(configPath);
-    WriteText(configPath, ReadText(previousConfigPath));
+    auto previousConfigPath = app.ini;
+    app.ini = PortableIni::Path(app.root);
+    auto originalConfig = ReadText(app.ini);
+    WriteText(app.ini, ReadText(previousConfigPath));
     bool ok = true;
     auto check = [&](bool condition, const wchar_t *name) {
         report += (condition ? L"PASS: " : L"FAIL: ") + std::wstring(name) + L"\n";
         ok &= condition;
     };
-    for (HWND current : settingsPages)
-        PropSheet_UnChanged(settingsWindow, current);
-    HWND page = settingsPages[4];
+    for (HWND current : app.sheet.pages)
+        PropSheet_UnChanged(app.sheet.window, current);
+    HWND page = app.sheet.pages[4];
     SelectSettingsPage(4);
     SendMessageW(GetDlgItem(page, IDC_WALL_REFRESH), BM_CLICK, 0, 0);
-    check(!IsWindowEnabled(GetDlgItem(settingsWindow, IDC_APPLY)),
+    check(!IsWindowEnabled(GetDlgItem(app.sheet.window, IDC_APPLY)),
           L"opening and refreshing wallpaper settings does not invent an unapplied edit");
     Wallpaper::Snapshot live;
     std::wstring error;
@@ -72,7 +72,7 @@ static bool WallpaperPageButtons(std::wstring &report) {
     check(correct && WallpaperMarkers().empty(),
           L"Identify button marks each connected screen, excludes offline records and releases "
           L"timed overlays");
-    std::wstring first = baseDir + L"\\wall-ui-a.bmp", second = baseDir + L"\\wall-ui-b.bmp";
+    std::wstring first = app.root + L"\\wall-ui-a.bmp", second = app.root + L"\\wall-ui-b.bmp";
     check(WallpaperTest::MakeImage(first) && WallpaperTest::MakeImage(second),
           L"wallpaper UI images are isolated test fixtures");
     {
@@ -90,7 +90,7 @@ static bool WallpaperPageButtons(std::wstring &report) {
                   !IsWindowEnabled(GetDlgItem(page, IDC_WALL_IMAGE)),
               L"offline monitor cannot accept a wallpaper edit or open the file picker");
         select(0);
-        auto defaults = PortableIni::Path(baseDir);
+        auto defaults = PortableIni::Path(app.root);
         auto savedDefaults = ReadText(defaults);
         WriteText(defaults, L"[ByResolution]\n640x480=wall-ui-b.bmp\n");
         SendMessageW(GetDlgItem(page, IDC_WALL_DEFAULT), BM_CLICK, 0, 0);
@@ -138,15 +138,15 @@ static bool WallpaperPageButtons(std::wstring &report) {
         select(1);
         SetDlgItemTextW(page, IDC_WALL_IMAGE, second.c_str());
         auto reads = WallpaperTest::reads;
-        auto images = settingsImages;
-        SendMessageW(GetDlgItem(settingsWindow, IDC_APPLY), BM_CLICK, 0, 0);
+        auto images = app.sheet.images;
+        SendMessageW(GetDlgItem(app.sheet.window, IDC_APPLY), BM_CLICK, 0, 0);
         check(WallpaperTest::writes.size() == 2 &&
                   WallpaperTest::writes.back().first ==
                       WallpaperTest::snapshot.monitors[1].devicePath &&
                   WallpaperTest::snapshot.monitors[0].image == second,
               L"standard property-sheet Apply commits the second monitor without rewriting the "
               L"first");
-        check(WallpaperTest::reads == reads + 1 && settingsImages == images,
+        check(WallpaperTest::reads == reads + 1 && app.sheet.images == images,
               L"wallpaper-only Apply reads monitor topology once and keeps the tray image list");
         select(0);
         DWORD baseline = GetGuiResources(GetCurrentProcess(), GR_GDIOBJECTS);
@@ -169,11 +169,11 @@ static bool WallpaperPageButtons(std::wstring &report) {
         select(0);
         SetDlgItemTextW(page, IDC_WALL_IMAGE, first.c_str());
         size_t written = WallpaperTest::writes.size();
-        SendMessageW(settingsWindow, WM_SYSCOMMAND, SC_CLOSE, 0);
-        check(!settingsWindow && WallpaperTest::writes.size() == written,
+        SendMessageW(app.sheet.window, WM_SYSCOMMAND, SC_CLOSE, 0);
+        check(!app.sheet.window && WallpaperTest::writes.size() == written,
               L"closing wallpaper settings discards a pending picture without calling Windows");
         ShowSettings(4);
-        page = settingsPages[4];
+        page = app.sheet.pages[4];
         check(ControlText(GetDlgItem(page, IDC_WALL_IMAGE)) == second &&
                   WallpaperTest::writes.size() == written,
               L"reopening wallpaper settings reads the applied state instead of the cancelled "
@@ -183,14 +183,14 @@ static bool WallpaperPageButtons(std::wstring &report) {
         WallpaperTest::snapshot.monitors[0].image = first;
         WallpaperTest::snapshot.monitors[1].image = first;
         WallpaperTest::snapshot.position = DWPOS_TILE;
-        MainProc(mainWindow, WM_COMMAND, ReapplyWallpaperCommand, 0);
+        MainProc(app.window, WM_COMMAND, ReapplyWallpaperCommand, 0);
         check(WallpaperTest::snapshot.monitors[0].image == second &&
                   WallpaperTest::snapshot.monitors[1].image == second &&
                   WallpaperTest::snapshot.position == DWPOS_FIT,
               L"tray command restores both saved wallpapers after Windows replaces them");
     }
     WallpaperPage::Refresh(page);
-    SaveTestWindow(settingsWindow, baseDir + L"\\wallpaper-settings-preview.bmp");
+    SaveTestWindow(app.sheet.window, app.root + L"\\wallpaper-settings-preview.bmp");
     auto memory = NativeResources::Read();
     report += L"WallpaperPagePrivateWorkingSetBytes=" + Number(memory.privateWorking) + L"\n";
     check(memory.privateWorking < 7 * 1048576,
@@ -207,7 +207,7 @@ static bool WallpaperPageButtons(std::wstring &report) {
     }
     DeleteFileW(first.c_str());
     DeleteFileW(second.c_str());
-    WriteText(configPath, originalConfig);
-    configPath = previousConfigPath;
+    WriteText(app.ini, originalConfig);
+    app.ini = previousConfigPath;
     return ok;
 }

@@ -1,15 +1,15 @@
 #pragma once
 // 分组折叠与取消分组。恢复日志负责持久化，本模块决定要处理哪些图标。
 static bool OwnsHidden(const TrayItem &i) {
-    return std::any_of(hidden.begin(), hidden.end(), [&](const Hidden &h) { return RecoveryMatches(h, i); });
+    return std::any_of(app.recovery.records.begin(), app.recovery.records.end(), [&](const Hidden &h) { return RecoveryMatches(h, i); });
 }
 static bool RestoreUnassigned() {
     std::wstring original; if (!ImportRecovery(&original)) return false;
     std::vector<Hidden> keep, restore;
-    for (const auto &record : hidden) {
+    for (const auto &record : app.recovery.records) {
         if (record.originalHidden) continue;
-        auto current = std::find_if(items.begin(), items.end(), [&](const TrayItem &item) { return RecoveryMatches(record, item); });
-        if (current == items.end()) {
+        auto current = std::find_if(app.icons.begin(), app.icons.end(), [&](const TrayItem &item) { return RecoveryMatches(record, item); });
+        if (current == app.icons.end()) {
             if (RuntimeAlive(record.runtime)) keep.push_back(record);
             continue;
         }
@@ -17,37 +17,37 @@ static bool RestoreUnassigned() {
         restore.push_back(record);
     }
     for (auto &pending : RestoreBatch(restore)) keep.push_back(std::move(pending));
-    hidden = std::move(keep);
+    app.recovery.records = std::move(keep);
     return WriteRecovery(true, &original);
 }
 static void FoldAssigned(bool recoveryLoaded = false) {
     // 退出/销毁阶段绝不重新折叠；写入恢复日志和看护握手必须发生在实际隐藏之前。
-    if (!settingsConfig.foldIcons || !lifecycle.CanFold() || (!recoveryLoaded && !ImportRecovery())) return;
+    if (!app.rules.config.foldIcons || !app.lifecycle.CanFold() || (!recoveryLoaded && !ImportRecovery())) return;
     std::vector<size_t> todo;
-    for (size_t n = 0; n < items.size(); ++n)
-        if (TrayPanel::CanFold(items[n]) && CommandMatches(items[n])) todo.push_back(n);
+    for (size_t n = 0; n < app.icons.size(); ++n)
+        if (TrayPanel::CanFold(app.icons[n]) && CommandMatches(app.icons[n])) todo.push_back(n);
     if (todo.empty()) return;
     // 仅在需要折叠时复制一份恢复记录，便于落盘失败时回滚。
-    const auto previous = hidden;
+    const auto previous = app.recovery.records;
     for (size_t n : todo) {
-        const auto &item = items[n];
+        const auto &item = app.icons[n];
         // Applications can reveal their icon again after a click or state update.
         // Reapply the fold even when this runtime already has a recovery record.
         if (!OwnsHidden(item)) {
             // 同一窗口/编号可以重新注册另一个 GUID；当前已确认可见时，不能沿用旧地址。
-            hidden.erase(std::remove_if(hidden.begin(), hidden.end(), [&](const Hidden &record) { return record.runtime == item.runtime; }),
-                         hidden.end());
-            hidden.push_back({item.toolbar, item.owner, item.id, item.command, item.runtime, false, item.path, item.ownerClass, item.callback,
+            app.recovery.records.erase(std::remove_if(app.recovery.records.begin(), app.recovery.records.end(), [&](const Hidden &record) { return record.runtime == item.runtime; }),
+                         app.recovery.records.end());
+            app.recovery.records.push_back({item.toolbar, item.owner, item.id, item.command, item.runtime, false, item.path, item.ownerClass, item.callback,
                               item.guid, item.usesGuid});
         }
     }
-    if (!WriteRecovery()) { hidden = previous; return; }
+    if (!WriteRecovery()) { app.recovery.records = previous; return; }
     if (!EnsureRecoveryGuard()) return;
     std::vector<RuntimeIdentity> rejected;
     // 落盘和看护握手期间图标可能被重建，重新取得一次整批地址。
     auto before = ReadTrayLocations();
     for (size_t n : todo) {
-        const auto &item = items[n];
+        const auto &item = app.icons[n];
         auto live = std::find_if(before.begin(), before.end(),
                                  [&](const TrayItem &candidate) { return !(candidate.state & TBSTATE_HIDDEN) && SameRuntime(item, candidate); });
         bool accepted = live != before.end() && RequestVisibility(*live, true);
@@ -58,7 +58,7 @@ static void FoldAssigned(bool recoveryLoaded = false) {
     // 以 Explorer 再次枚举的实际状态为准。
     {
         auto live = ReadTrayLocations();
-        for (auto &item : items) {
+        for (auto &item : app.icons) {
             bool found = false, visible = false;
             for (const auto &current : live)
                 if (current.runtime == item.runtime) {
@@ -73,12 +73,12 @@ static void FoldAssigned(bool recoveryLoaded = false) {
                 else item.state |= TBSTATE_HIDDEN;
             }
         }
-        hidden.erase(std::remove_if(hidden.begin(), hidden.end(),
+        app.recovery.records.erase(std::remove_if(app.recovery.records.begin(), app.recovery.records.end(),
                                     [&](const Hidden &record) {
                                         return std::find(rejected.begin(), rejected.end(), record.runtime) != rejected.end() &&
                                                !RecoveryStillHidden(record, live);
                                     }),
-                     hidden.end());
+                     app.recovery.records.end());
     }
     // 成功的隐藏请求在执行前已落盘，仅在拒绝导致记录变化时重写。
     if (!rejected.empty()) WriteRecovery(true);
@@ -86,7 +86,7 @@ static void FoldAssigned(bool recoveryLoaded = false) {
 // 点击后有些程序会延迟重新显示图标。中间几次仅查看工具栏状态，
 // 旧命令号只用于提示需要重扫，绝不据此直接隐藏或恢复图标。
 static bool NeedsReFoldScan() {
-    for (const auto &icon : items) {
+    for (const auto &icon : app.icons) {
         if (icon.group.empty() || icon.pending) continue;
         DWORD_PTR state = 0;
         if (!(icon.state & TBSTATE_HIDDEN) || !Send(icon.toolbar, TB_GETSTATE, icon.command, 0, state) || state > 0xff || !(state & TBSTATE_HIDDEN))

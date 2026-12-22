@@ -14,7 +14,7 @@ static bool Dispatch(const TrayItem &item, int action, POINT pos) {
         if (!PostMessageW(item.owner, item.callback, w, l) && ok) {
             DWORD error = GetLastError();
             ok = false;
-            forwardingFailures++;
+            app.forwardingFailures++;
             LogError(item.process + (error == ERROR_ACCESS_DENIED ? L" 转发被拒绝，请检查程序权限" : L" 图标消息投递失败") + L" Win32=" +
                      Number(error) + L" event=" + Number(LOWORD(l)));
         }
@@ -23,7 +23,6 @@ static bool Dispatch(const TrayItem &item, int action, POINT pos) {
 }
 // 一些旧协议应用会自行查询原图标坐标，查到折叠箭头的位置就直接忽略右键。
 // 只借用本程序折叠的图标。恢复记录保留到正常退出，转发后由原有定时器重新折叠。
-static HWND openedOverflow = nullptr;
 static HWND OverflowButton(HWND overflow) {
     HWND bar = FindWindowW(L"Shell_TrayWnd", nullptr);
     HWND notify = FindWindowExW(bar, nullptr, L"TrayNotifyWnd", nullptr);
@@ -34,13 +33,13 @@ static HWND OverflowButton(HWND overflow) {
                : nullptr;
 }
 static void CloseMenuOverflow() {
-    auto window = std::exchange(openedOverflow, nullptr);
+    auto window = std::exchange(app.openedOverflow, nullptr);
     if (!window || window != FindWindowW(L"NotifyIconOverflowWindow", nullptr)) return;
     // Esc 只收起，不会在 Explorer 正自行收起时反向打开。
     if (IsWindowVisible(window)) PostMessageW(window, WM_KEYDOWN, VK_ESCAPE, 1);
 }
 static bool PrepareMenuAnchor(const TrayItem &item) {
-    if (!mainWindow || !settingsConfig.foldIcons || !lifecycle.CanFold() || item.version != 0 || item.usesGuid || !item.addressKnown ||
+    if (!app.window || !app.rules.config.foldIcons || !app.lifecycle.CanFold() || item.version != 0 || item.usesGuid || !item.addressKnown ||
         !(item.state & TBSTATE_HIDDEN) || item.pending || item.group.empty() || !OwnsHidden(item))
         return false;
     HWND overflow = FindWindowW(L"NotifyIconOverflowWindow", nullptr);
@@ -49,7 +48,7 @@ static bool PrepareMenuAnchor(const TrayItem &item) {
     if ((!probe.overflowOpen && !button) || probe.lookup(item.owner, item.id, {}) == S_OK || !RequestVisibility(item, false)) return false;
     if (!IsWindowVisible(overflow) && button && probe.lookup(item.owner, item.id, {}) == S_FALSE) {
         DWORD_PTR result = 0; Send(button, BM_CLICK, 0, 0, result);
-        if (IsWindowVisible(overflow)) openedOverflow = overflow;
+        if (IsWindowVisible(overflow)) app.openedOverflow = overflow;
     }
     return true;
 }
@@ -68,7 +67,8 @@ static bool Forward(const TrayItem &identity, int action, POINT pos) {
     // 点击前重找同一生命周期的原图标，沿用它最新的回调和协议版本。
     // 旧协议右键临时显示之前仍要全量判定分组冲突，其他点击只读目标图标。
     bool needsGroup = action == 2 && identity.version == 0 && !identity.usesGuid && OwnsHidden(identity);
-    auto current = needsGroup ? ReadTray(false) : ReadClickTarget(identity);
+    auto current = needsGroup ? ScanIcons(false) : ReadClickTarget(identity);
+    if (needsGroup) app.rules.Preview(current);
     auto match = TrayPanel::ClickTarget(identity, current); bool ok = false;
     bool valid = match && CommandMatches(*match);
     bool anchored = valid && action == 2 && PrepareMenuAnchor(*match);
@@ -79,9 +79,9 @@ static bool Forward(const TrayItem &identity, int action, POINT pos) {
     }
     if (valid) ok = Dispatch(*match, action, pos);
     else LogError(L"原图标已退出或回调已变化，请刷新");
-    if (ok && settingsConfig.foldIcons && mainWindow) {
-        reFoldAttempts = ReFoldChecks;
-        if (!SetTimer(mainWindow, ReFoldTimer, openedOverflow ? 80 : 250, nullptr)) { CloseMenuOverflow(); Refresh(); }
+    if (ok && app.rules.config.foldIcons && app.window) {
+        app.refoldAttempts = ReFoldChecks;
+        if (!SetTimer(app.window, ReFoldTimer, app.openedOverflow ? 80 : 250, nullptr)) { CloseMenuOverflow(); Refresh(); }
     } else if (anchored) {
         CloseMenuOverflow();
         Refresh();
@@ -93,9 +93,9 @@ static bool Forward(const TrayItem &identity, int action, POINT pos) {
     return ok;
 }
 static void CheckAfterClick(HWND h) {
-    if (reFoldAttempts <= 0) return;
-    if (openedOverflow) { CloseMenuOverflow(); SetTimer(h, ReFoldTimer, 250, nullptr); }
+    if (app.refoldAttempts <= 0) return;
+    if (app.openedOverflow) { CloseMenuOverflow(); SetTimer(h, ReFoldTimer, 250, nullptr); }
     // 首次收回借给菜单的图标，最后一次核对重建、迁移或换了命令号的图标。
-    if (!popupWindow && !settingsWindow && (reFoldAttempts == ReFoldChecks || reFoldAttempts == 1 || NeedsReFoldScan())) Refresh();
-    if (--reFoldAttempts <= 0) KillTimer(h, ReFoldTimer);
+    if (!app.panel.window && !app.sheet.window && (app.refoldAttempts == ReFoldChecks || app.refoldAttempts == 1 || NeedsReFoldScan())) Refresh();
+    if (--app.refoldAttempts <= 0) KillTimer(h, ReFoldTimer);
 }
