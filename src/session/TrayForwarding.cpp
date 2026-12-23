@@ -7,7 +7,7 @@
 
 using namespace Explorer;
 using namespace TraySupport;
-// 托盘回调、右键菜单的临时显示以及操作后的折叠检查。
+// 点击只投递一次，窗口与进程生命周期在派发前再次核验。
 bool TraySession::Dispatch(const TrayItem& item, int action, POINT pos) {
     if (!item.runtime.Valid() || !CurrentOwner(item)) {
         LogError(L"图标已重建，请刷新后重试");
@@ -26,7 +26,7 @@ bool TraySession::Dispatch(const TrayItem& item, int action, POINT pos) {
     }
     return ok;
 }
-// 一些旧协议应用会自行查询原图标坐标，查到折叠箭头的位置就直接忽略右键。
+// 一些旧协议应用在处理任意鼠标事件前都会自行查询原图标坐标。
 // 只借用本程序折叠的图标。恢复记录保留到正常退出，转发后由原有定时器重新折叠。
 static HWND OverflowButton(HWND overflow) {
     HWND  bar      = FindWindowW(L"Shell_TrayWnd", nullptr);
@@ -37,7 +37,7 @@ static HWND OverflowButton(HWND overflow) {
                ? button
                : nullptr;
 }
-void TraySession::CloseMenuOverflow() {
+void TraySession::CloseClickOverflow() {
     auto overflow = std::exchange(openedOverflow, nullptr);
     if (!overflow || overflow != FindWindowW(L"NotifyIconOverflowWindow", nullptr))
         return;
@@ -45,16 +45,19 @@ void TraySession::CloseMenuOverflow() {
     if (IsWindowVisible(overflow))
         PostMessageW(overflow, WM_KEYDOWN, VK_ESCAPE, 1);
 }
-bool TraySession::PrepareMenuAnchor(const TrayItem& item) {
-    if (!rules.config.foldIcons || phase != TraySession::Phase::Running || item.version != 0 || item.usesGuid || !item.addressKnown ||
-        !(item.state & TBSTATE_HIDDEN) || item.pending || item.group.empty() || !OwnsHidden(item))
+bool TraySession::NeedsClickAnchor(const TrayItem& item, const TrayPanel::Probe& probe) const {
+    return phase == Phase::Running && rules.config.foldIcons && recovery.healthy && item.version == 0 && !item.usesGuid && item.addressKnown &&
+           (item.state & TBSTATE_HIDDEN) && !item.pending && !item.group.empty() && OwnsHidden(item) && probe.lookup(item.owner, item.id, {}) != S_OK;
+}
+bool TraySession::PrepareClickAnchor(const TrayItem& item) {
+    auto probe = ExplorerProbe();
+    if (!NeedsClickAnchor(item, probe))
         return false;
     HWND overflow = FindWindowW(L"NotifyIconOverflowWindow", nullptr);
     if (!overflow || !IsChild(overflow, item.toolbar))
         return false;
-    auto probe  = ExplorerProbe();
     HWND button = OverflowButton(overflow);
-    if ((!probe.overflowOpen && !button) || probe.lookup(item.owner, item.id, {}) == S_OK || !RequestVisibility(item, false))
+    if ((!probe.overflowOpen && !button) || !RequestVisibility(item, false))
         return false;
     if (!IsWindowVisible(overflow) && button && probe.lookup(item.owner, item.id, {}) == S_FALSE) {
         DWORD_PTR result = 0;
@@ -66,15 +69,15 @@ bool TraySession::PrepareMenuAnchor(const TrayItem& item) {
 }
 TraySession::ClickResult TraySession::SendClick(const TrayItem& identity, int action, POINT pos) {
     // 点击前重找同一生命周期的原图标，沿用它最新的回调和协议版本。
-    // 旧协议右键临时显示之前仍要全量判定分组冲突，其他点击只读目标图标。
-    bool needsGroup = action == 2 && identity.version == 0 && !identity.usesGuid && OwnsHidden(identity);
+    // 旧协议的三种点击共用位置检查。临时显示前必须重新排除分组冲突。
+    bool needsGroup = identity.version == 0 && !identity.usesGuid && OwnsHidden(identity);
     auto current    = needsGroup ? ScanIcons(false) : ReadClickTarget(identity, recovery.records);
     if (needsGroup)
         rules.Preview(current);
     auto match    = TrayPanel::ClickTarget(identity, current);
     bool ok       = false;
     bool valid    = match && CommandMatches(*match);
-    bool anchored = valid && action == 2 && PrepareMenuAnchor(*match);
+    bool anchored = valid && needsGroup && PrepareClickAnchor(*match);
     if (anchored) {
         // 显隐操作会让 Explorer 重排工具栏，旧命令编号不能继续使用。
         current = ReadClickTarget(identity, recovery.records);

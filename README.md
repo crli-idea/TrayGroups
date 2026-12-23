@@ -14,6 +14,8 @@ SSH 地址：`git@github.com:crli-idea/TrayGroups.git`
 
 ## 版本记录
 
+1.13.5 修复部分旧协议托盘图标在 T 面板里单击、双击无反应的问题。三种点击共用位置检查，无需配置应用名单。
+
 1.13.4 图标变化、无法读取路径或无法唯一区分时，在分组页顶部显示原因，取消“请重新选择”弹窗。选择其他图标后恢复统计。自动构建会检查失效图标提示以及下一行的组名。
 
 1.13.3 取消分组时先核对图标，成功后才清空组名。图标已退出或重建时，选择下一行仍会显示它原来的分组。设置窗口统一处理按钮与键盘关闭。托盘菜单和命令行共用暂停折叠逻辑，退出、关机和恢复看护使用一致的恢复完成判断。
@@ -324,6 +326,8 @@ flowchart TD
 
 显示/隐藏使用原图标的注册地址，默认无需以管理员身份运行。没有取得可信注册信息或操作被系统拒绝时，设置列表提示保持原状；不再回退直接隐藏工具栏按钮。所有应用共用一次点击分派。发送时按图标注册的协议编码参数，普通图标用编号定位，v4 图标还会收到屏幕坐标。双击时 v4 图标收到一次 `NIN_SELECT` 和一次 `WM_LBUTTONDBLCLK`。由接收程序决定打开菜单还是主窗口。
 
+部分 v0 图标会在接收点击时查询原位置。单击、双击和右键都按同一规则处理。对于 TrayGroups 折叠且仍有明确分组的窗口编号图标，如果原图标位于溢出区且 Windows 无法返回实际位置，程序会短暂显示该图标，必要时展开托盘箭头，转发后自动折回。原本隐藏的图标不由此操作展开。
+
 滚动内容不重建或移动弹窗；显示时将整个面板限制在当前屏幕工作区内。
 
 ## 显示器壁纸
@@ -371,7 +375,7 @@ IntervalMinutes=10
 
 运行 `build.ps1` 构建 TrayGroups 单一程序。截图源码在 `src/capture/`，截图测试在 `test/capture/`，所有新编译产物写入 `test/build/`。运行 `test/run-all.ps1` 执行全部测试。
 
-运行 `.\package.ps1 -Version v1.13.4` 生成 `.\TrayGroups-v1.13.4-windows-x64.zip`。便携包包含 `TrayGroups.exe`、干净的默认 `groups.ini`、README 和两张 `resources/` 壁纸。INI 模板位于 `defaults/`，不包含个人分组或恢复记录。升级时保留自己已有的配置和恢复文件。打包脚本检查文件是否齐全，并校验版本标签与 EXE 版本一致。
+运行 `.\package.ps1 -Version v1.13.5` 生成 `.\TrayGroups-v1.13.5-windows-x64.zip`。便携包包含 `TrayGroups.exe`、干净的默认 `groups.ini`、README 和两张 `resources/` 壁纸。INI 模板位于 `defaults/`，不包含个人分组或恢复记录。升级时保留自己已有的配置和恢复文件。打包脚本检查文件是否齐全，并校验版本标签与 EXE 版本一致。
 
 提交到 `main` 的 PR、推送到 `main` 和推送 `v*` 标签都会通过 GitHub Actions 先构建和测试，通过后才打包。在对应运行页面的 Artifacts 中可下载 Windows 便携包。推送 `v*` 标签时会额外自动创建 Release，上传便携包、同一次构建的 `TrayGroups.exe` 和 `TrayGroups-update.txt`。更新清单只有一行，格式为 `v主版本.次版本.修订号 SHA256小写十六进制`。Release 需要仓库允许 Actions 的 `GITHUB_TOKEN` 写入内容。
 
@@ -381,7 +385,7 @@ IntervalMinutes=10
 
 本机发布版构建并验证通过后，更新 `C:\Small Soft\Tiny\TrayGroups\`。先用旧版 `TrayGroups.exe --stop` 正常退出，等待托盘图标恢复及主进程、恢复看护进程退出，再用 `test\build\TrayGroups.exe` 替换安装目录里的 EXE，最后运行安装目录里的 `TrayGroups.exe --background` 并确认新版本已启动。沿用安装目录中的 `groups.ini`、恢复记录、截图及壁纸资源。更新前后核对配置文件哈希。
 
-以本次版本为例，提交后执行 `git tag -a v1.13.4 -m "TrayGroups v1.13.4"`，再执行 `git push origin main v1.13.4`，最后确认 Actions 成功且 Release 的便携包可下载。
+以本次版本为例，提交后执行 `git tag -a v1.13.5 -m "TrayGroups v1.13.5"`，再执行 `git push origin main v1.13.5`，最后确认 Actions 成功且 Release 的便携包可下载。
 
 ## 本地调试日志
 

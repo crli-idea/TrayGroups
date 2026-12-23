@@ -71,7 +71,7 @@ bool Application::Forward(const TrayItem& identity, int action, POINT pos) {
     if (refold && SetTimer(window, ReFoldTimer, tray.openedOverflow ? 80 : 250, nullptr))
         refoldAttempts = ReFoldChecks;
     else if (refold || anchored) {
-        tray.CloseMenuOverflow();
+        tray.CloseClickOverflow();
         tray.Refresh();
     }
     return ok;
@@ -80,11 +80,11 @@ void Application::CheckAfterClick() {
     if (refoldAttempts <= 0)
         return;
     if (tray.openedOverflow) {
-        tray.CloseMenuOverflow();
+        tray.CloseClickOverflow();
         SetTimer(window, ReFoldTimer, 250, nullptr);
     }
-    // 首次收回借给菜单的图标，最后一次核对重建、迁移或换了命令号的图标。
-    if (!panel.window && !sheet.window && (refoldAttempts == ReFoldChecks || refoldAttempts == 1 || tray.NeedsReFoldScan()))
+    // 首次收回临时显示的图标，即使设置窗口仍开着。后续检查避开正在编辑的窗口。
+    if (refoldAttempts == ReFoldChecks || (!panel.window && !sheet.window && (refoldAttempts == 1 || tray.NeedsReFoldScan())))
         tray.Refresh();
     if (--refoldAttempts <= 0)
         KillTimer(window, ReFoldTimer);
@@ -124,7 +124,7 @@ void Application::ContinueRestoring() {
 }
 void Application::CancelRefold() {
     panel.Close();
-    tray.CloseMenuOverflow();
+    tray.CloseClickOverflow();
     KillTimer(window, ReFoldTimer);
     refoldAttempts = 0;
 }

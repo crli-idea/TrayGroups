@@ -32,7 +32,7 @@ struct TraySession {
     };
     ClickResult           SendClick(const TrayItem& identity, int action, POINT pos);
     bool                  Dispatch(const TrayItem& item, int action, POINT pos);
-    void                  CloseMenuOverflow();
+    void                  CloseClickOverflow();
     void                  Refresh(bool restore = false);
     TrayPanel::Model      PreparePanel();
     void                  Match(TrayIdentity::Grouping& draft, std::vector<TrayItem>& items) const;
@@ -41,6 +41,7 @@ struct TraySession {
     std::vector<TrayItem> ReadTray(bool images = true, HWND exclude = nullptr);
     void                  ResolveAndRefine(const std::vector<TrayItem>& previous, std::vector<TrayItem>& current);
     bool                  OwnsHidden(const TrayItem& item) const;
+    bool                  NeedsClickAnchor(const TrayItem& item, const TrayPanel::Probe& probe) const;
     enum class RestoreScope { All, Unassigned };
     void FoldAssigned(bool recoveryLoaded = false);
     bool NeedsReFoldScan() const;
@@ -52,7 +53,7 @@ struct TraySession {
     int  RunRecoveryWatch(const std::wstring& arguments);
 
   private:
-    bool        PrepareMenuAnchor(const TrayItem& item);
+    bool        PrepareClickAnchor(const TrayItem& item);
     bool        RecoveryResult(bool ok, const wchar_t* error);
     bool        ImportRecovery(std::wstring* original = nullptr);
     static bool RecoveryStillHidden(const Hidden& record, const std::vector<TrayItem>& live);

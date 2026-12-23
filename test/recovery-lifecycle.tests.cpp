@@ -84,6 +84,30 @@ static Hidden Record(const TrayItem& item) {
     r.usesGuid   = item.usesGuid;
     return r;
 }
+// 只操作测试进程自己注册的图标。接收方要求在取出消息时能查到真实坐标。
+static void CheckLegacyClicks(const TrayItem& icon) {
+    for (int action : {0, 1, 2}) {
+        const bool overflowWasOpen = ExplorerProbe().overflowOpen;
+        const bool sent = app.Forward(icon, action, {});
+        MSG msg{};
+        std::vector<UINT> events;
+        while (PeekMessageW(&msg, owner, icon.callback, icon.callback, PM_REMOVE))
+            if (msg.wParam == icon.id && ExplorerProbe().lookup(owner, icon.id, {}) == S_OK)
+                events.push_back((UINT)msg.lParam);
+        const UINT expected = action == 0 ? WM_LBUTTONDOWN : action == 1 ? WM_LBUTTONDBLCLK : WM_RBUTTONUP;
+        Check(sent && std::count(events.begin(), events.end(), expected) == 1,
+              action == 0 ? L"legacy left click has a real icon position exactly once"
+              : action == 1 ? L"legacy double click has a real icon position exactly once"
+                            : L"legacy right click has a real icon position exactly once");
+        app.Handle(owner, WM_TIMER, ReFoldTimer, 0);
+        Check(PresentHidden(icon.id) && PresentHidden(8102) && app.tray.recovery.records.size() == 1 &&
+                  app.tray.OwnsHidden(icon) && !app.tray.openedOverflow &&
+                  (overflowWasOpen || Until([] { return !ExplorerProbe().overflowOpen; }, 1000)),
+              L"after click only the borrowed icon is refolded and the journal still owns it");
+    }
+    KillTimer(owner, ReFoldTimer);
+    app.refoldAttempts = 0;
+}
 static void RecreatedIconTest(HINSTANCE instance) {
     HWND            previous = CreateWindowW(ClassOf(owner).c_str(), L"", WS_POPUP, 0, 0, 0, 0, nullptr, nullptr, instance, nullptr);
     NOTIFYICONDATAW icon     = {};
@@ -127,6 +151,10 @@ static void RecreatedIconTest(HINSTANCE instance) {
                   !SameRuntime(first, current) && app.tray.rules.bindings.ruleBindings.count(key) &&
                   app.tray.rules.bindings.ruleBindings.at(key) == current.runtime,
               L"refresh rebinds one verified replacement after the previous window exits");
+        if (current.owner == owner && current.id == 8103 && current.callback == icon.uCallbackMessage)
+            CheckLegacyClicks(current);
+        else
+            Check(false, L"the click fixture must belong to the test receiver");
         app.tray.RestoreHidden();
         Check(!PresentHidden(8103) && PresentHidden(8102) && app.tray.recovery.records.empty(),
               L"restore uses the new registration and leaves the originally hidden icon alone");

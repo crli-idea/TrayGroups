@@ -99,7 +99,7 @@ void TraySession::ResolveAndRefine(const std::vector<TrayItem>& previous, std::v
 }
 // 分组折叠与取消分组。恢复日志负责持久化，本模块决定要处理哪些图标。
 bool TraySession::OwnsHidden(const TrayItem& i) const {
-    return std::any_of(recovery.records.begin(), recovery.records.end(), [&](const Hidden& h) { return RecoveryMatches(h, i); });
+    return std::any_of(recovery.records.begin(), recovery.records.end(), [&](const Hidden& h) { return !h.originalHidden && RecoveryMatches(h, i); });
 }
 void TraySession::FoldAssigned(bool recoveryLoaded) {
     // 退出/销毁阶段绝不重新折叠；写入恢复日志和看护握手必须发生在实际隐藏之前。

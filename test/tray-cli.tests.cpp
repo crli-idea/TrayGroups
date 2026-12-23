@@ -316,6 +316,30 @@ void ClickCases(Scenario scenario) {
     live.front().tip     = L"new dynamic title";
     live.front().version = 4;
     Check(ClickTarget(selected, live) == &live.front(), "dynamic tip and protocol updates keep the same callback target");
+    // 需要位置的条件只来自协议、可见性、分组和恢复记录，程序名任意。
+    TraySession session;
+    auto icon = Icon(91, L"arbitrary");
+    icon.group = L"Tools";
+    const Probe arrow{false, [](HWND, UINT, const GUID&) { return S_FALSE; }, Valid};
+    const Probe visible{true, [](HWND, UINT, const GUID&) { return S_OK; }, Valid};
+    Check(!session.NeedsClickAnchor(icon, arrow), "never reveal an icon without ownership");
+    session.recovery.records.push_back({icon.runtime, true, icon.path, icon.ownerClass, icon.callback});
+    Check(!session.NeedsClickAnchor(icon, arrow), "an originally hidden record does not grant ownership");
+    session.recovery.records.front().originalHidden = false;
+    Check(session.NeedsClickAnchor(icon, arrow) && session.NeedsClickAnchor(icon, opened) && !session.NeedsClickAnchor(icon, visible),
+          "only a missing real position requires a temporary reveal");
+    auto direct = [&](auto change) {
+        auto other = icon;
+        change(other);
+        return !session.NeedsClickAnchor(other, arrow);
+    };
+    Check(direct([](auto& i) { i.version = 4; }) && direct([](auto& i) { i.version = 3; }) && direct([](auto& i) { i.usesGuid = true; }),
+          "v3, v4 and GUID clicks stay direct");
+    Check(direct([](auto& i) { i.state = 0; }) && direct([](auto& i) { i.pending = true; }) && direct([](auto& i) { i.group.clear(); }) &&
+              direct([](auto& i) { i.addressKnown = false; }) && direct([](auto& i) { ++i.runtime.started; }),
+          "visible, ambiguous, ungrouped and stale targets never change visibility");
+    session.SetPhase(TraySession::Phase::Stopping);
+    Check(!session.NeedsClickAnchor(icon, arrow), "shutdown forbids temporary reveals");
     // 期望值来自鼠标事件语义，不调用生成函数计算期望序列。
     for (UINT version : {0U, 3U, 4U}) {
         UINT                           up       = version == 4 ? NIN_SELECT : WM_LBUTTONUP;
