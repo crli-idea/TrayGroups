@@ -1,0 +1,55 @@
+#include "../src/common/Win32.h"
+
+#include "../src/app/SshfsWatch.h"
+#include "../src/common/DebugLog.h"
+#include <cassert>
+#include <cstdio>
+
+using namespace TraySupport;
+
+int wmain(int argc, wchar_t** argv) {
+    auto path   = ExePath();
+    auto root   = path.substr(0, path.find_last_of(L'\\'));
+    auto config = root + L"\\groups.ini";
+    if (argc == 3) {
+        std::wstring cmd = argv[1];
+        if (cmd == L"--sshfs-probe" && GetFileAttributesW((root + L"\\stall").c_str()) != INVALID_FILE_ATTRIBUTES)
+            Sleep(30000);
+        return SshfsWatch::Helper(cmd + L" " + argv[2], config);
+    }
+    if (argc == 2 && std::wstring(argv[1]) == L"--fixture") {
+        DebugLog::Initialize(root);
+        SshfsWatch watch;
+        watch.Configure(ReadText(config));
+        if (!watch.Active())
+            return 1;
+        for (int i = 0; i < 600 && GetFileAttributesW((root + L"\\stop").c_str()) == INVALID_FILE_ATTRIBUTES; ++i)
+            Sleep(100);
+        watch.Stop();
+        return 0;
+    }
+    const std::wstring configText = L"[SSHFS]\nEnabled=1\nDrive=r:\nRemote=";
+    const std::wstring remote     = L"\\\\sshfs.k\\user@host";
+    auto               target     = SshfsTarget::Parse(configText + remote);
+    assert(target.drive == L"R:" && target.login == L"user@host" && target.port == L"22");
+    auto custom = SshfsTarget::Parse(configText + remote + L"!2222");
+    assert(custom.port == L"2222" && custom.login == target.login);
+    assert(target.Matches(L"\\Device\\Volume{123}\\sshfs.k\\user@host"));
+    assert(!target.Matches(L"\\Device\\Volume{123}\\sshfs.k\\user@other"));
+    assert(!target.Matches(L"\\Device\\HarddiskVolume1"));
+    assert(!target.Matches(L"\\Device\\Volume{123}\\sshfs\\user@host"));
+    assert(SshfsTarget::Parse(L"[HangWatch]\nEnabled=1\nForceRestart=1").drive.empty());
+    assert(SshfsTarget::Parse(L"[SSHFS]\nEnabled=0\nDrive=R:\nRemote=" + remote).drive.empty());
+    for (auto invalid : {L"\\\\sshfs\\user@host", L"\\\\sshfs.k\\user@host\\folder", L"\\\\sshfs.k\\-option@host", L"\\\\sshfs.k\\user@host!65536",
+                         L"\\\\sshfs.k\\a@b!0", L"\\\\sshfs.k\\user@host -o", L"\\\\sshfs.k\\user@a@b", L"\\\\other\\user@host"})
+        assert(SshfsTarget::Parse(configText + invalid).drive.empty());
+    SshfsWatch watch;
+    watch.Configure(L"[HangWatch]\nEnabled=1");
+    assert(!watch.Configured() && !watch.Active());
+    watch.Configure(configText + remote);
+    assert(watch.Configured() && watch.Active());
+    watch.Configure(L"");
+    assert(!watch.Configured() && !watch.Active());
+    puts("PASS key mapping, identity, invalid settings, legacy settings, start/reload/stop");
+    return 0;
+}

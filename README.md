@@ -6,24 +6,22 @@
 
 SSH 地址：`git@github.com:crli-idea/TrayGroups.git`
 
-## Q-Dir 卡死恢复
+## SSHFS 自动恢复
 
-从 1.14.0 起，可用独立后台线程监测 Q-Dir。默认关闭。在便携目录的 `groups.ini` 填入实际路径，右键 T 选择重新加载配置。`Layout` 可留空，填写时建议使用只打开本地文件夹的 `.qdr`，以免启动时立即访问失联的网络盘。
+从 1.15.0 起，右键 T 可以暂停或继续 SSHFS 自动恢复。原有 `[HangWatch]` 配置已停用，Q-Dir 和资源管理器由用户管理。功能默认关闭，启用时先用 SSHFS-Win 建立登录时重新连接的密钥映射，并确认系统 OpenSSH 的 `sftp` 可以用密钥免交互连接同一账号，主机密钥已验证。把下列示例改成实际盘符和完整网络路径，保存到便携目录的 `groups.ini` 后重新加载配置。
 
 ```ini
-[HangWatch]
+[SSHFS]
 Enabled=1
-HangSeconds=5
-Executable=C:\Tools\Q-Dir\Q-Dir_x64.exe
-Layout=C:\Tools\Q-Dir\local.qdr
-ForceRestart=0
+Drive=Y:
+Remote=\\sshfs.k\user@host
 ```
 
-每次探测结束后最多等待 0.5 秒，只监测当前桌面中指定程序的唯一可见主窗口。从第一次超时探测发起时开始计时，任何一次响应都会清零。连续无响应达到 `HangSeconds`（默认 5 秒，允许 5 到 3600 的整数）后，复查同一窗口仍超时且 Windows 判定挂起，才请求正常关闭。
+支持一个用户主目录映射，可在主机名后加 `!端口号`。密钥由 SSHFS-Win 和 OpenSSH 管理。当前用户保存的网络路径、盘符和 WinFsp 卷须匹配。用户手动断开、锁屏或盘符被占用时暂停处理。
 
-`ForceRestart=1` 允许在请求关闭 5 秒后复查仍挂起时强制结束该进程，可能中断该进程正在执行的文件操作或丢失未保存的布局。确认旧进程退出且同一会话没有其他相同路径实例后才重新启动。正常手动退出、锁屏、出现其他可见对话框或多个实例时不会触发自动重启。
+独立进程每隔 10 秒读一次根目录，3 秒超时。连续两次失败后复查同一卷和直连 SFTP，并观察后台 SSHFS 与 SSH 进程活动。检测到持续传输时推迟恢复。空闲采样只能反映观察期间的活动，挂起的文件操作仍可能失败。恢复使用 Windows 非强制断开，保留持久映射，等待旧卷释放后再挂载并检查目录。每次恢复尝试后冷却 10 分钟，同一进程每小时最多尝试两次。
 
-每次恢复尝试后冷却 10 分钟，同一 TrayGroups 进程内每小时最多尝试两次。右键 T 可临时暂停或继续恢复，重载配置后按 INI 设置运行。调试日志中搜索 `QDIR` 可核对时间和进程号。可在已解锁的 Windows 桌面运行 `.\test\hang-watch.ps1`，使用独立目录中的模拟窗口验证恢复。
+调试日志中搜索 `SSHFS`，`directory readable` 表示目录可读。如出现 `old volume still present`，需要检查 WinFsp 残留进程。运行 `.\test\sshfs-watch.ps1` 检查配置、卷匹配和监测生命周期。
 
 ## 检查更新
 
@@ -394,7 +392,7 @@ IntervalMinutes=10
 
 运行 `build.ps1` 构建 TrayGroups 单一程序。截图源码在 `src/capture/`，截图测试在 `test/capture/`，所有新编译产物写入 `test/build/`。运行 `test/run-all.ps1` 执行全部测试。
 
-运行 `.\package.ps1 -Version v1.14.1` 生成 `.\TrayGroups-v1.14.1-windows-x64.zip`。便携包包含 `TrayGroups.exe`、干净的默认 `groups.ini`、README 和两张 `resources/` 壁纸。INI 模板位于 `defaults/`，不包含个人分组或恢复记录。升级时保留自己已有的配置和恢复文件。打包脚本检查文件是否齐全，并校验版本标签与 EXE 版本一致。
+运行 `.\package.ps1 -Version v1.15.0` 生成 `.\TrayGroups-v1.15.0-windows-x64.zip`。便携包包含 `TrayGroups.exe`、干净的默认 `groups.ini`、README 和两张 `resources/` 壁纸。INI 模板位于 `defaults/`，不包含个人分组或恢复记录。升级时保留自己已有的配置和恢复文件。打包脚本检查文件是否齐全，并校验版本标签与 EXE 版本一致。
 
 提交到 `main` 的 PR、推送到 `main` 和推送 `v*` 标签都会通过 GitHub Actions 先构建和测试，通过后才打包。在对应运行页面的 Artifacts 中可下载 Windows 便携包。推送 `v*` 标签时会额外自动创建 Release，上传便携包、同一次构建的 `TrayGroups.exe` 和 `TrayGroups-update.txt`。更新清单只有一行，格式为 `v主版本.次版本.修订号 SHA256小写十六进制`。Release 需要仓库允许 Actions 的 `GITHUB_TOKEN` 写入内容。
 

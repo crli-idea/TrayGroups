@@ -268,6 +268,8 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, LPWSTR cmd, int) {
     tray.recovery.path = AppPaths::Data(tray.root) + L"\\restore-icons.ini";
     SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
     auto args = Trim(cmd ? cmd : L"");
+    if (args.starts_with(L"--sshfs-"))
+        return SshfsWatch::Helper(args, tray.ini);
     if (args.starts_with(L"--recovery-watch "))
         return tray.RunRecoveryWatch(args.substr(17));
     HWND existing = FindWindowW(Update::HostClass, nullptr);

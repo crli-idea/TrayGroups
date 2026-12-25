@@ -115,7 +115,7 @@ void Application::RootMenu() {
         return;
     if (watch.Configured())
         InsertMenuW(menu, ToggleLogCommand, MF_BYCOMMAND | MF_STRING, PauseWatchCommand,
-                    watch.Active() ? L"暂停 Q-Dir 卡死恢复" : L"继续 Q-Dir 卡死恢复");
+                    watch.Active() ? L"暂停 SSHFS 自动恢复" : L"继续 SSHFS 自动恢复");
     auto point = PanelAnchor();
     SetForegroundWindow(window);
     UINT command = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_RIGHTBUTTON, point.x, point.y, 0, window, nullptr);
