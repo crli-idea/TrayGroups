@@ -17,8 +17,10 @@ std::wstring Application::LoadSettings(bool reloadCapture) {
         return {};
     }
     tray.rules.config.Parse(text);
-    if (reloadCapture)
+    if (reloadCapture) {
         CaptureTimer::ReloadPreferences(text);
+        watch.Configure(text);
+    }
     DebugLog::enabled = tray.rules.config.debugLogging;
     return text;
 }
@@ -135,6 +137,7 @@ void Application::RestoreAllOwnedIcons() {
     sheet.Reload(true);
 }
 void Application::Shutdown(bool destroying) {
+    watch.Stop();
     tray.SetPhase(destroying ? TraySession::Phase::Destroying : TraySession::Phase::Stopping);
     KillTimer(window, RefreshTimer);
     CancelRefold();
@@ -228,12 +231,14 @@ LRESULT Application::Handle(HWND h, UINT msg, WPARAM w, LPARAM l) {
     case WM_QUERYENDSESSION:
         if (CaptureTimer::IsBusy())
             return FALSE;
+        watch.Stop();
         tray.SetPhase(TraySession::Phase::Stopping);
         tray.RestoreHidden();
         return tray.recovery.Complete();
     case WM_ENDSESSION:
         if (!w) {
             tray.SetPhase(TraySession::Phase::Running);
+            watch.Configure(ReadText(tray.ini));
             SetTimer(h, RefreshTimer, RefreshInterval, nullptr);
         }
         return 0;
@@ -308,6 +313,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, LPWSTR cmd, int) {
     if (!app.window)
         return 1;
     CaptureTimer::Initialize(app.window, tray.root, configText);
+    app.watch.Configure(configText);
     if (!tray.recovery.records.empty()) {
         tray.rules.config.foldIcons = false;
         tray.EnsureRecoveryGuard();

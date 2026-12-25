@@ -2,6 +2,7 @@
 #include "../ui/TrayPopup.h"
 #include "AppEvents.h"
 #include "Dialogs.h"
+#include "HangWatch.h"
 
 enum TrayMenuCommand : UINT {
     SettingsCommand = 1,
@@ -12,6 +13,7 @@ enum TrayMenuCommand : UINT {
     ToggleLogCommand,
     WallpaperCommand,
     ReapplyWallpaperCommand,
+    PauseWatchCommand,
     PauseCommand            = 2102,
     CaptureResourcesCommand = 2104
 };
@@ -23,6 +25,7 @@ HICON MakeAppIcon();
 // 宿主负责窗口和计时。托盘会话不依赖这些窗口的创建顺序。
 struct Application {
     TraySession         tray;
+    HangWatch           watch;
     SettingsWindow      sheet;
     PanelWindow         panel;
     ResourceWindow      resources;

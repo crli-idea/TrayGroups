@@ -4,6 +4,7 @@ param([switch]$Production)
 $modules = @(
     'app\TrayMenu.cpp'
     'app\TrayGroups.cpp'
+    'app\HangWatch.cpp'
     'app\SettingsWindow.cpp'
     'app\ResourceWindow.cpp'
     'session\TraySession.cpp'
