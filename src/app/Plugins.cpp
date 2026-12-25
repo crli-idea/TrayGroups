@@ -2,7 +2,6 @@
 
 #include "../common/DebugLog.h"
 #include "Application.h"
-#include "SshfsWatch.h"
 
 namespace {
 using TraySupport::Lower;
@@ -10,10 +9,11 @@ struct Feature {
     PluginId       id;
     const wchar_t* key;
     const wchar_t* title;
+    const wchar_t* helperPrefix{};
 };
 constexpr Feature catalog[]{
     {PluginId::Resources, L"Resources", L"资源占用"},   {PluginId::Capture, L"Capture", L"定时截图"},
-    {PluginId::Wallpaper, L"Wallpaper", L"显示器壁纸"}, {PluginId::Sshfs, L"SSHFS", L"SSHFS 自动恢复"},
+    {PluginId::Wallpaper, L"Wallpaper", L"显示器壁纸"}, {PluginId::Sshfs, L"SSHFS", L"SSHFS 自动恢复", L"--sshfs-"},
     {PluginId::Update, L"Update", L"检查更新"},         {PluginId::Groups, L"Groups", L"图标分组与隐藏"},
 };
 static_assert(std::size(catalog) == PluginCount);
@@ -25,11 +25,10 @@ constexpr size_t Index(PluginId id) {
 bool Plugins::Reserved(const std::wstring& key) {
     return std::ranges::any_of(catalog, [&](const auto& item) { return Lower(item.key) == key; });
 }
-static PluginSet ReadFeatures(const PortableIni::SectionRows& switches, const PortableIni::SectionRows& sshfs) {
+static PluginSet ReadFeatures(const PortableIni::SectionRows& switches, const PortableIni::SectionRows& legacy) {
     PluginSet result;
     for (auto& item : catalog)
-        result.flags[Index(item.id)] = switches.Get(Lower(item.key), L"1") == L"1";
-    result.flags[Index(PluginId::Sshfs)] = !SshfsTarget::Parse(sshfs, switches).drive.empty();
+        result.flags[Index(item.id)] = switches.Get(Lower(item.key), item.id == PluginId::Sshfs ? legacy.Get(L"enabled") : L"1") == L"1";
     return result;
 }
 PluginSet Plugins::Read(const std::wstring& text) {
@@ -61,8 +60,8 @@ bool Plugins::Load(PluginId id, const std::wstring& root) {
         return false;
     }
     using Query  = const Plugin*(WINAPI*)(DWORD, size_t, size_t, void (*)(const std::wstring&));
-    auto query   = reinterpret_cast<Query>(GetProcAddress(dll, "TrayGroupsFeatureV1"));
-    auto feature = query ? query(__GNUC__ * 100 + __GNUC_MINOR__, sizeof(Application), sizeof(Plugin), DebugLog::Write) : nullptr;
+    auto query   = reinterpret_cast<Query>(GetProcAddress(dll, "TrayGroupsFeatureV2"));
+    auto feature = query ? query(__GNUC__ * 100 + __GNUC_MINOR__, sizeof(FeatureHost), sizeof(Plugin), DebugLog::Write) : nullptr;
     if (!feature || feature->id != id || (id == PluginId::Capture && !feature->capture) || (id == PluginId::Wallpaper && !feature->wallpaper) ||
         (id == PluginId::Groups && !feature->groups)) {
         DebugLog::Write(L"PLUGIN incompatible " + path);
@@ -77,7 +76,7 @@ bool Plugins::Load(PluginId id, const std::wstring& root) {
 void Plugins::Unload(PluginId id) {
     auto i = Index(id);
     if (libraries[i]) {
-        DebugLog::Write(std::wstring(L"PLUGIN unloaded ") + features[i]->key);
+        DebugLog::Write(std::wstring(L"PLUGIN unloaded ") + std::ranges::find(catalog, id, &Feature::id)->key);
         features[i] = nullptr;
         libraries[i].Reset();
     }
@@ -95,12 +94,12 @@ const GroupApi* Plugins::Groups() const {
     return Has(PluginId::Groups) ? features[Index(PluginId::Groups)]->groups : nullptr;
 }
 std::optional<int> Plugins::Helper(const std::wstring& args, const std::wstring& config) {
-    if (!args.starts_with(L"--sshfs-"))
+    auto item = std::ranges::find_if(catalog, [&](auto& entry) { return entry.helperPrefix && args.starts_with(entry.helperPrefix); });
+    if (item == std::end(catalog))
         return {};
-    auto root = config.substr(0, config.find_last_of(L'\\'));
-    if (SshfsTarget::Parse(TraySupport::ReadText(config)).drive.empty() || !Load(PluginId::Sshfs, root))
+    if (!Read(TraySupport::ReadText(config)).Has(item->id) || !Load(item->id, config.substr(0, config.find_last_of(L'\\'))))
         return ERROR_INVALID_PARAMETER;
-    auto helper = features[Index(PluginId::Sshfs)]->helper;
+    auto helper = features[Index(item->id)]->helper;
     return helper ? helper(args, config) : ERROR_PROC_NOT_FOUND;
 }
 
@@ -112,9 +111,13 @@ void Plugins::Configure(Application& app, const std::wstring& text, bool reload)
     const auto& switches = ini[L"[plugins]"];
     extensions.Configure(app, switches);
     auto next = ReadFeatures(switches, ini[L"[sshfs]"]);
-    for (auto& item : catalog)
-        if (next.Has(item.id) && !Load(item.id, app.tray.root))
-            next.flags[Index(item.id)] = false;
+    for (auto& item : catalog) {
+        if (!next.Has(item.id))
+            continue;
+        auto i = Index(item.id);
+        if (!Load(item.id, app.tray.root) || (features[i]->validate && features[i]->validate(text)))
+            next.flags[i] = false;
+    }
     bool changed = next != enabled;
     bool reopen  = changed && app.sheet.window;
     // Destroy controls before freeing their window procedures and footer callbacks.
@@ -129,11 +132,17 @@ void Plugins::Configure(Application& app, const std::wstring& text, bool reload)
         auto plugin = features[Index(item.id)];
         bool was    = started && previous.Has(item.id);
         if (!Has(item.id)) {
-            if (was && plugin && plugin->stop)
-                plugin->stop(app);
+            if (was && plugin->stop)
+                plugin->stop();
+            if (was && item.id == PluginId::Groups && app.Running())
+                app.DisableGroups();
             Unload(item.id);
-        } else if (plugin->configure && (!was || reload))
-            plugin->configure(app, text, !was);
+        } else if (!was || reload) {
+            if (plugin->configure)
+                plugin->configure(app, text, !was);
+            if (item.id == PluginId::Groups)
+                plugin->groups->configure(app.tray, !was);
+        }
     }
     started = true;
     if (reopen)
@@ -141,14 +150,18 @@ void Plugins::Configure(Application& app, const std::wstring& text, bool reload)
     changing = false;
 }
 
-void Plugins::AppendCommands(const Application& app, HMENU menu) const {
+void Plugins::AppendCommands(HMENU menu) const {
     for (auto& entry : catalog) {
+        if (!Has(entry.id))
+            continue;
         auto item = features[Index(entry.id)];
-        if (Has(entry.id) && item->menu)
-            item->menu(app, menu);
+        if (item->menu)
+            item->menu(menu);
+        else
+            for (auto& action : item->actions)
+                AppendMenuW(menu, MF_STRING, action.id, action.title);
     }
 }
-
 void Plugins::AppendSwitches(HMENU menu) const {
     NativeHandles::Unique<HMENU, DestroyMenu> switches(CreatePopupMenu());
     if (!switches)
@@ -162,20 +175,31 @@ void Plugins::AppendSwitches(HMENU menu) const {
 
 void Plugins::PopulatePanel(PanelWindow& panel) const {
     panel.buttons.clear();
-    panel.status = nullptr;
+    auto capture = Apis().capture;
+    panel.status = capture ? capture->status : nullptr;
+    if (!panel.status)
+        return;
     for (auto& entry : catalog) {
-        auto item = features[Index(entry.id)];
-        if (Has(entry.id) && item->panel)
-            item->panel(panel, enabled);
+        if (!Has(entry.id))
+            continue;
+        for (auto& action : features[Index(entry.id)]->actions)
+            if (action.button)
+                panel.buttons.emplace_back(action.id, action.button);
     }
 }
 
 bool Plugins::Command(Application& app, UINT command) {
     if (command < PluginToggleBase || command > 0xffff) {
         Call guard(*this);
-        for (auto item : features)
-            if (item && Has(item->id) && item->command && item->command(app, command))
+        for (auto item : features) {
+            if (!item || !Has(item->id))
+                continue;
+            auto action = std::ranges::find(item->actions, command, &MenuAction::id);
+            if (action != item->actions.end()) {
+                action->run(app);
                 return true;
+            }
+        }
         return false;
     }
     if (InCallback() || extensions.Command(app, command))
@@ -193,16 +217,20 @@ bool Plugins::Command(Application& app, UINT command) {
     bool                     on = !Has(item->id);
     PortableIni::SetFlag(change.text, L"[Plugins]", item->key, on);
     std::wstring error;
-    if (on && item->id == PluginId::Sshfs && SshfsTarget::Parse(change.text).drive.empty())
-        MessageBoxW(owner, L"请先在 groups.ini 的 [SSHFS] 中填写 Drive 盘符和 Remote 密钥映射路径。", item->title, MB_ICONINFORMATION);
-    else if (on && !Load(item->id, app.tray.root))
+    if (on && !Load(item->id, app.tray.root)) {
         MessageBoxW(owner, L"请检查 plugins 文件夹中的 DLL 和接口版本。", item->title, MB_ICONERROR);
-    else if (change.Save(error))
+        return true;
+    }
+    auto plugin = features[Index(item->id)];
+    if (on && plugin->validate)
+        if (auto reason = plugin->validate(change.text))
+            error = reason;
+    if (error.empty() && change.Save(error))
         Configure(app, change.text, false);
     else {
         if (on)
             Unload(item->id);
-        MessageBoxW(owner, error.c_str(), L"无法保存插件设置", MB_ICONERROR);
+        MessageBoxW(owner, error.c_str(), item->title, MB_ICONERROR);
     }
     return true;
 }
@@ -231,19 +259,19 @@ bool Plugins::CanReconfigure(const Application& app) const {
     return true;
 }
 
-void Plugins::PrepareStop(Application& app) {
+void Plugins::PrepareStop() {
     for (auto item : features)
         if (item && Has(item->id) && item->prepareStop)
-            item->prepareStop(app);
+            item->prepareStop();
 }
 
-void Plugins::Shutdown(Application& app) {
+void Plugins::Shutdown() {
     changing = true;
     extensions.Shutdown();
     for (auto it = std::rbegin(catalog); it != std::rend(catalog); ++it) {
         auto item = features[Index(it->id)];
         if (item && Has(it->id) && item->stop)
-            item->stop(app);
+            item->stop();
         Unload(it->id);
     }
     enabled.flags.fill(false);

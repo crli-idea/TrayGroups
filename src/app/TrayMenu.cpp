@@ -30,7 +30,7 @@ HMENU CreateRootMenu(const Application& app) {
     if (!menu)
         return nullptr;
     AppendMenuW(menu, MF_STRING, SettingsCommand, L"设置…");
-    app.plugins.AppendCommands(app, menu);
+    app.plugins.AppendCommands(menu);
     if (!app.plugins.extensions.TrayActive() && app.plugins.Has(PluginId::Groups))
         AppendMenuW(menu, MF_STRING, OpenPanelCommand, L"打开分组面板");
     AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);

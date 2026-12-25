@@ -2,7 +2,6 @@ param([switch]$Production, [switch]$All, [string]$Plugin)
 # The host keeps the read-only CLI and emergency recovery even with no DLLs.
 $shared = @(
     'session\TraySession.cpp'
-    'session\TrayForwarding.cpp'
     'session\TrayRecovery.cpp'
     'config\TrayConfig.cpp'
     'tray\TrayIdentity.cpp'
@@ -16,15 +15,14 @@ $modules = $shared + @(
     'app\DynamicPlugins.cpp'
     'app\TrayMenu.cpp'
     'app\TrayGroups.cpp'
-    'app\SshfsTarget.cpp'
     'app\SettingsWindow.cpp'
     'ui\TrayPopup.cpp'
     'ui\TrayInspector.cpp'
 )
 $features = [ordered]@{
-    Groups = $shared
+    Groups = $shared + @('session\TrayForwarding.cpp')
     Capture = @('capture\ScreenCaptureTimer.cpp')
-    Resources = @('app\ResourceWindow.cpp','config\TrayConfig.cpp')
+    Resources = @()
     Wallpaper = @('ui\WallpaperPage.cpp','wallpaper\DesktopWallpaper.cpp')
     Sshfs = @('app\SshfsTarget.cpp','app\SshfsWatch.cpp')
     Update = @()

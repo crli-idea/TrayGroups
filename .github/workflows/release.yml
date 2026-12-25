@@ -56,6 +56,10 @@ jobs:
         shell: pwsh
         run: .\test\wallpaper.ps1
 
+      - name: Test SSHFS discovery and watch lifecycle
+        shell: pwsh
+        run: .\test\sshfs-watch.ps1
+
       - name: Test capture and tray callback integration
         shell: pwsh
         run: .\test\capture-integration.ps1

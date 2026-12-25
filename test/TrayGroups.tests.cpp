@@ -1305,7 +1305,7 @@ static int UiSelfTest(bool layoutOnly) {
     if (!NativePanelRegression(report))
         ok = false;
     app.panel.Close();
-    app.plugins.Shutdown(app);
+    app.plugins.Shutdown();
     DestroyWindow(app.window);
     app.window  = nullptr;
     auto memory = NativeResources::Read();

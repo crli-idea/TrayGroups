@@ -75,11 +75,7 @@ std::vector<Traffic> Transfers() {
 }
 
 bool Saved(const SshfsTarget& target) {
-    auto    key = L"Network\\" + target.drive.substr(0, 1);
-    wchar_t remote[512]{};
-    DWORD   size = sizeof(remote);
-    return RegGetValueW(HKEY_CURRENT_USER, key.c_str(), L"RemotePath", RRF_RT_REG_SZ, nullptr, remote, &size) == ERROR_SUCCESS &&
-           remote == target.remote;
+    return SshfsSelection::Saved(target.drive) == target.remote;
 }
 
 DWORD ReadDirectory(const SshfsTarget& target) {
@@ -180,22 +176,64 @@ bool SshfsTarget::Matches(const std::wstring& device) const {
 
 int SshfsWatch::Helper(const std::wstring& args, const std::wstring& config) {
     SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOOPENFILEERRORBOX);
-    auto target = SshfsTarget::Parse(ReadText(config));
-    if (target.drive.empty() || !Saved(target))
+    auto split = args.find(L' ');
+    if (split == args.npos || args.size() < split + 4)
         return ERROR_INVALID_PARAMETER;
+    // 子进程重新读取配置、盘符和卷。映射已变更时拒绝操作新目标。
+    auto drive = args.substr(split + 1, 2);
+    if (drive.front() < L'A' || drive.front() > L'Z' || drive[1] != L':')
+        return ERROR_INVALID_PARAMETER;
+    auto target   = SshfsSelection::Parse(ReadText(config)).Resolve(drive, SshfsSelection::Saved(drive));
+    auto original = args.substr(split + 3);
+    if (!target.Matches(original))
+        return ERROR_INVALID_PARAMETER;
+    auto       action = args.substr(0, split);
     const auto volume = Device(target.drive);
-    if (args == L"--sshfs-attach " + target.drive && volume.empty() && ActiveDesktop())
+    if (action == L"--sshfs-attach" && volume.empty() && ActiveDesktop())
         return Attach(target);
-    if (!target.Matches(volume))
+    if (volume != original)
         return ERROR_NOT_CONNECTED;
-    if (args == L"--sshfs-probe " + volume)
+    if (action == L"--sshfs-probe")
         return ReadDirectory(target);
-    if (args == L"--sshfs-remount " + volume)
+    if (action == L"--sshfs-remount")
         return Remount(target, volume);
     return ERROR_INVALID_PARAMETER;
 }
 
 void SshfsWatch::Stop() {
+    if (owner)
+        KillTimer(owner, ScanTimer);
+    owner = nullptr;
+    for (auto& [drive, watch] : drives)
+        watch.Stop();
+}
+void SshfsWatch::Configure(HWND window, const std::wstring& text) {
+    Stop();
+    selection = SshfsSelection::Parse(text);
+    if (!Configured())
+        return;
+    owner = window;
+    Scan();
+    if (!SetTimer(owner, ScanTimer, 15000, nullptr))
+        DebugLog::Write(L"SSHFS scan timer failed");
+}
+void SshfsWatch::Scan() {
+    if (!owner)
+        return;
+    for (std::wstring drive = L"A:"; drive.front() <= L'Z'; ++drive.front()) {
+        if (!selection.automatic && drive != selection.fixed.drive) {
+            drives.erase(drive);
+            continue;
+        }
+        auto target = selection.Resolve(drive, SshfsSelection::Saved(drive));
+        if (target.drive.empty())
+            drives.erase(drive);
+        else if (drives.contains(drive) || target.Matches(Device(drive)))
+            drives[drive].Start(target);
+    }
+}
+
+void DriveWatch::Stop() {
     if (!worker)
         return;
     SetEvent(cancel);
@@ -205,28 +243,30 @@ void SshfsWatch::Stop() {
     DebugLog::Write(L"SSHFS watch stopped");
 }
 
-void SshfsWatch::Configure(const std::wstring& text) {
+void DriveWatch::Start(const SshfsTarget& next) {
+    if (worker && target.remote == next.remote)
+        return;
     Stop();
-    auto next = SshfsTarget::Parse(text);
     if (next.drive != target.drive || next.remote != target.remote) {
+        repair.Reset();
+        repairVolume.clear();
+        probeVolume.clear();
         lastAttempt = previousAttempt = 0;
         restorePending                = false;
     }
     target = next;
-    if (!Configured())
-        return;
     cancel = CreateEventW(nullptr, TRUE, FALSE, nullptr);
     if (cancel)
         worker = CreateThread(nullptr, 0, Run, this, 0, nullptr);
     DebugLog::Write(worker ? L"SSHFS watch started " + target.drive : L"SSHFS watch start failed");
 }
 
-DWORD WINAPI SshfsWatch::Run(void* context) {
-    static_cast<SshfsWatch*>(context)->Monitor();
+DWORD WINAPI DriveWatch::Run(void* context) {
+    static_cast<DriveWatch*>(context)->Monitor();
     return 0;
 }
 
-void SshfsWatch::Monitor() {
+void DriveWatch::Monitor() {
     bool         healthy = false;
     std::wstring suspect;
     ULONGLONG    confirmAfter = 0;
@@ -263,7 +303,7 @@ void SshfsWatch::Monitor() {
             suspect.clear();
             healthy = false;
             if (restorePending && Reachable(target, cancel) && ActiveDesktop() && WaitForSingleObject(cancel, 0) == WAIT_TIMEOUT) {
-                repair = Child(L"attach", target.drive);
+                repair = Child(L"attach", target.drive + repairVolume);
                 delay  = 30000;
             }
             continue;
@@ -301,7 +341,7 @@ void SshfsWatch::Monitor() {
         DWORD      code    = ERROR_TIMEOUT;
         const auto started = GetTickCount64();
         if (!probe) {
-            probe = Child(L"probe", current);
+            probe = Child(L"probe", target.drive + current);
             if (!probe) {
                 suspect.clear();
                 continue;
@@ -356,7 +396,7 @@ void SshfsWatch::Monitor() {
             suspect.clear();
             continue;
         }
-        repair = Child(L"remount", current);
+        repair = Child(L"remount", target.drive + current);
         if (repair) {
             previousAttempt = lastAttempt;
             lastAttempt     = GetTickCount64();
@@ -370,7 +410,9 @@ void SshfsWatch::Monitor() {
         }
         suspect.clear();
     }
-    for (auto& probe : probes)
+    for (auto& probe : probes) {
         if (probe && WaitForSingleObject(probe, 0) == WAIT_TIMEOUT)
             TerminateProcess(probe, ERROR_CANCELLED);
+        probe.Reset();
+    }
 }

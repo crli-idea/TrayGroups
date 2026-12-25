@@ -1,16 +1,17 @@
 #include "../common/Win32.h"
 #include "SshfsWatch.h"
 
-constexpr wchar_t Prefix[] = L"\\\\sshfs.k\\";
-SshfsTarget       SshfsTarget::Parse(const PortableIni::SectionRows& settings, const PortableIni::SectionRows& switches) {
-    auto drive = settings.Get(L"drive"), remote = settings.Get(L"remote");
-    auto enabled = switches.Get(L"sshfs", settings.Get(L"enabled"));
-    if (enabled != L"1" || drive.size() != 2 || drive[1] != L':' || !remote.starts_with(Prefix) || remote.size() > 240)
+SshfsTarget SshfsTarget::Mapping(std::wstring drive, const std::wstring& remote) {
+    if (drive.size() != 2 || drive[1] != L':' || remote.size() > 240)
+        return {};
+    auto slash  = remote.find(L'\\', 2);
+    auto prefix = TraySupport::Lower(remote.substr(0, slash));
+    if (slash == remote.npos || (prefix != L"\\\\sshfs.k" && prefix != L"\\\\sshfs.kr"))
         return {};
     CharUpperBuffW(drive.data(), 1);
     if (drive[0] < L'A' || drive[0] > L'Z')
         return {};
-    auto         login = remote.substr(std::size(Prefix) - 1);
+    auto         login = remote.substr(slash + 1);
     std::wstring port  = L"22";
     const auto   sep   = login.find(L'!');
     if (sep != login.npos) {
@@ -25,4 +26,26 @@ SshfsTarget       SshfsTarget::Parse(const PortableIni::SectionRows& settings, c
         login.find_first_not_of(L"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._@-") != login.npos)
         return {};
     return {drive, remote, login, port};
+}
+
+SshfsSelection SshfsSelection::Parse(const std::wstring& text) {
+    auto  ini     = PortableIni::PluginSections(text);
+    auto& options = ini[L"[sshfs]"];
+    if (ini[L"[plugins]"].Get(L"sshfs", options.Get(L"enabled")) != L"1")
+        return {};
+    auto drive = options.Get(L"drive"), remote = options.Get(L"remote");
+    return {drive.empty() && remote.empty(), SshfsTarget::Mapping(drive, remote)};
+}
+
+std::wstring SshfsSelection::Saved(const std::wstring& drive) {
+    auto    key = L"Network\\" + drive.substr(0, 1);
+    wchar_t remote[512]{};
+    DWORD   size = sizeof(remote);
+    return RegGetValueW(HKEY_CURRENT_USER, key.c_str(), L"RemotePath", RRF_RT_REG_SZ, nullptr, remote, &size) == ERROR_SUCCESS ? remote : L"";
+}
+
+SshfsTarget SshfsSelection::Resolve(const std::wstring& drive, const std::wstring& remote) const {
+    if (automatic)
+        return SshfsTarget::Mapping(drive, remote);
+    return drive == fixed.drive && remote == fixed.remote ? fixed : SshfsTarget{};
 }

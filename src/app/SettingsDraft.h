@@ -2,7 +2,7 @@
 #include "../capture/CaptureTimer.h"
 #include "../config/PortableIni.h"
 #include "../session/TraySession.h"
-#include "../wallpaper/DesktopWallpaper.h"
+#include "../ui/WallpaperPage.h"
 #include "Plugins.h"
 
 // 编辑会话只拥有草稿。写盘和壁纸提交都成功后，宿主才发布新规则。

@@ -11,6 +11,19 @@ int wmain(int argc, wchar_t** argv) {
     auto path   = ExePath();
     auto root   = path.substr(0, path.find_last_of(L'\\'));
     auto config = root + L"\\groups.ini";
+    if (argc == 2 && std::wstring(argv[1]) == L"--discover") {
+        auto selection = SshfsSelection::Parse(L"[Plugins]\nSSHFS=1");
+        for (std::wstring drive = L"A:"; drive.front() <= L'Z'; ++drive.front()) {
+            auto remote = SshfsSelection::Saved(drive);
+            if (remote.empty())
+                continue;
+            auto target = selection.Resolve(drive, remote);
+            wchar_t device[2048]{};
+            bool active = QueryDosDeviceW(drive.c_str(), device, std::size(device)) && target.Matches(device);
+            wprintf(L"%ls %ls\n", drive.c_str(), active ? L"eligible" : L"skipped");
+        }
+        return 0;
+    }
     if (argc == 3) {
         std::wstring cmd = argv[1];
         if (cmd == L"--sshfs-probe") {
@@ -20,10 +33,12 @@ int wmain(int argc, wchar_t** argv) {
         }
         return SshfsWatch::Helper(cmd + L" " + argv[2], config);
     }
+    auto window = CreateWindowExW(0, L"STATIC", L"", 0, 0, 0, 0, 0, HWND_MESSAGE, nullptr, nullptr, nullptr);
+    assert(window);
     if (argc == 2 && std::wstring(argv[1]) == L"--fixture") {
         DebugLog::Initialize(root);
         SshfsWatch watch;
-        watch.Configure(ReadText(config));
+        watch.Configure(window, ReadText(config));
         if (!watch.Active())
             return 1;
         for (int i = 0; i < 600 && GetFileAttributesW((root + L"\\stop").c_str()) == INVALID_FILE_ATTRIBUTES; ++i)
@@ -33,28 +48,44 @@ int wmain(int argc, wchar_t** argv) {
     }
     const std::wstring configText = L"[SSHFS]\nEnabled=1\nDrive=r:\nRemote=";
     const std::wstring remote     = L"\\\\sshfs.k\\user@host";
-    auto               target     = SshfsTarget::Parse(configText + remote);
+    auto               fixed      = [](const std::wstring& text) { return SshfsSelection::Parse(text).fixed; };
+    auto               target     = fixed(configText + remote);
     assert(target.drive == L"R:" && target.login == L"user@host" && target.port == L"22");
-    assert(SshfsTarget::Parse(configText + remote + L"\n[Plugins]\nSSHFS=0").drive.empty());
-    assert(SshfsTarget::Parse(L"[Plugins]\nSSHFS=1\n[SSHFS]\nEnabled=0\nDrive=r:\nRemote=" + remote).drive == L"R:");
-    auto custom = SshfsTarget::Parse(configText + remote + L"!2222");
+    assert(fixed(configText + remote + L"\n[Plugins]\nSSHFS=0").drive.empty());
+    assert(fixed(L"[Plugins]\nSSHFS=1\n[SSHFS]\nEnabled=0\nDrive=r:\nRemote=" + remote).drive == L"R:");
+    auto custom = fixed(configText + remote + L"!2222");
     assert(custom.port == L"2222" && custom.login == target.login);
     assert(target.Matches(L"\\Device\\Volume{123}\\sshfs.k\\user@host"));
     assert(!target.Matches(L"\\Device\\Volume{123}\\sshfs.k\\user@other"));
     assert(!target.Matches(L"\\Device\\HarddiskVolume1"));
     assert(!target.Matches(L"\\Device\\Volume{123}\\sshfs\\user@host"));
-    assert(SshfsTarget::Parse(L"[HangWatch]\nEnabled=1\nForceRestart=1").drive.empty());
-    assert(SshfsTarget::Parse(L"[SSHFS]\nEnabled=0\nDrive=R:\nRemote=" + remote).drive.empty());
+    assert(fixed(L"[HangWatch]\nEnabled=1\nForceRestart=1").drive.empty());
+    assert(fixed(L"[SSHFS]\nEnabled=0\nDrive=R:\nRemote=" + remote).drive.empty());
     for (auto invalid : {L"\\\\sshfs\\user@host", L"\\\\sshfs.k\\user@host\\folder", L"\\\\sshfs.k\\-option@host", L"\\\\sshfs.k\\user@host!65536",
                          L"\\\\sshfs.k\\a@b!0", L"\\\\sshfs.k\\user@host -o", L"\\\\sshfs.k\\user@a@b", L"\\\\other\\user@host"})
-        assert(SshfsTarget::Parse(configText + invalid).drive.empty());
+        assert(fixed(configText + invalid).drive.empty());
+    const auto automatic = SshfsSelection::Parse(L"[Plugins]\nSSHFS=1\n[SSHFS]\nDrive=\nRemote=\n");
+    assert(automatic.automatic);
+    auto first  = automatic.Resolve(L"H:", remote);
+    auto second = automatic.Resolve(L"Z:", L"\\\\sshfs.kr\\other@machine!2222");
+    assert(first.drive == L"H:" && second.drive == L"Z:" && second.port == L"2222" && second.login == L"other@machine");
+    assert(!first.Matches(L"\\Device\\Volume{123}\\sshfs.k\\user@other"));
+    for (auto other : {L"", L"\\\\server\\share", L"\\\\web@SSL\\DavWWWRoot", L"\\\\sshfs\\user@host", L"\\\\sshfs.k\\-x@host"})
+        assert(automatic.Resolve(L"R:", other).drive.empty());
+    auto selected = SshfsSelection::Parse(configText + remote);
+    assert(!selected.automatic && selected.Resolve(L"R:", remote).drive == L"R:");
+    assert(selected.Resolve(L"X:", remote).drive.empty() && selected.Resolve(L"R:", second.remote).drive.empty());
+    assert(!SshfsSelection::Parse(configText) && !SshfsSelection::Parse(L"[SSHFS]\nEnabled=1\nRemote=" + remote));
+    assert(!SshfsSelection::Parse(L"[Plugins]\nSSHFS=0\n[SSHFS]\nEnabled=1"));
+    puts("PASS auto selection, distinct drives and ports, pinned identity, partial config, non-SSHFS exclusion");
     SshfsWatch watch;
-    watch.Configure(L"[HangWatch]\nEnabled=1");
+    watch.Configure(window, L"[HangWatch]\nEnabled=1");
     assert(!watch.Configured() && !watch.Active());
-    watch.Configure(configText + remote);
+    watch.Configure(window, configText + remote);
     assert(watch.Configured() && watch.Active());
-    watch.Configure(L"");
+    watch.Configure(window, L"");
     assert(!watch.Configured() && !watch.Active());
+    DestroyWindow(window);
     puts("PASS key mapping, identity, invalid settings, legacy settings, start/reload/stop");
     return 0;
 }

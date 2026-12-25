@@ -1,4 +1,4 @@
-$ErrorActionPreference = 'Stop'
+﻿$ErrorActionPreference = 'Stop'
 $build = Join-Path $PSScriptRoot 'build'
 $root = Join-Path $build ('plugins-test\' + [guid]::NewGuid().ToString('N'))
 $exe = Join-Path $root 'TrayGroups.exe'
@@ -12,6 +12,16 @@ using System.Runtime.InteropServices;
 public static class TrayGroupsDllTest {
     [DllImport("user32.dll",CharSet=CharSet.Unicode)] public static extern IntPtr FindWindow(string cls, IntPtr name);
     [DllImport("user32.dll",CharSet=CharSet.Unicode)] public static extern IntPtr GetProp(IntPtr window, string name);
+    [DllImport("user32.dll",CharSet=CharSet.Unicode)] public static extern IntPtr FindWindow(string cls, string title);
+    [DllImport("user32.dll")] public static extern IntPtr GetDlgItem(IntPtr hwnd, int id);
+    [DllImport("user32.dll",EntryPoint="SendMessageTimeoutW",CharSet=CharSet.Unicode)]
+    private static extern IntPtr ReadText(IntPtr window,uint message,IntPtr size,System.Text.StringBuilder text,uint flags,uint timeout,out IntPtr result);
+    public static string Details(IntPtr window) {
+        var text = new System.Text.StringBuilder(2048);
+        IntPtr length;
+        ReadText(GetDlgItem(window,122),13,(IntPtr)text.Capacity,text,2,1000,out length);
+        return text.ToString();
+    }
     [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr window,out uint pid);
     [DllImport("user32.dll",CharSet=CharSet.Unicode)] public static extern IntPtr SendMessageTimeout(IntPtr window,uint message,IntPtr w,IntPtr l,uint flags,uint timeout,out IntPtr result);
 }
@@ -68,6 +78,23 @@ try {
     Start-Fixture
     foreach ($name in $commands.Keys) { Check-Module $name $true }
     Send-HostCommand 103
+    $resources = [TrayGroupsDllTest]::FindWindow('#32770','TrayGroups · 资源占用')
+    [uint32]$ownerId = 0
+    [void][TrayGroupsDllTest]::GetWindowThreadProcessId($resources,[ref]$ownerId)
+    if ($ownerId -ne $app.Id) { throw 'Missing resource window' }
+    foreach ($expected in @($false, $true)) {
+        Send-HostCommand $commands.Capture
+        Check-Module Capture $expected
+        Check-Module Resources $true
+        $until = [DateTime]::UtcNow.AddSeconds(4)
+        do {
+            Start-Sleep -Milliseconds 150
+            $details = [TrayGroupsDllTest]::Details($resources)
+            $matchesPeak = $details.Length -gt 0 -and ($details.Contains('最近截图采样峰值') -eq $expected)
+        } until ($matchesPeak -or [DateTime]::UtcNow -gt $until)
+        if (!$matchesPeak) { throw "Resource window failed to track Capture=$expected" }
+    }
+    'PASS live resource window survives Capture unload and reacquires the peak on reload'
     Send-HostCommand 1
     foreach ($name in $commands.Keys) {
         Send-HostCommand $commands[$name]
@@ -80,6 +107,16 @@ try {
     Start-Fixture
     foreach ($name in $commands.Keys) { Check-Module $name $false }
     'PASS all seven disabled settings persist across restart'
+    # A wrong DLL under a trusted filename must not run its start hook.
+    $update = Join-Path $dir 'Update.dll'
+    Copy-Item -LiteralPath $fixture -Destination $update -Force
+    (Get-Content -LiteralPath $ini -Encoding UTF8 -Raw).Replace('Update=0','Update=1') | Set-Content -LiteralPath $ini -Encoding UTF8
+    Send-HostCommand 0 0x8004
+    Check-Module Update $false
+    if ([TrayGroupsDllTest]::GetProp($window,'TrayGroups.PluginFixture') -ne [IntPtr]::Zero) { throw 'Unexpected external start' }
+    (Get-Content -LiteralPath $ini -Encoding UTF8 -Raw).Replace('Update=1','Update=0') | Set-Content -LiteralPath $ini -Encoding UTF8
+    Copy-Item -LiteralPath (Join-Path $build 'plugins\Update.dll') -Destination $update -Force
+    'PASS incompatible DLL rejected without disabling the host'
     Send-HostCommand 1
     foreach ($name in $commands.Keys) {
         Send-HostCommand $commands[$name]

@@ -8,7 +8,7 @@ SSH 地址：`git@github.com:crli-idea/TrayGroups.git`
 
 ## 插件管理
 
-1.17.0 开发版将七项功能分别编译到 `plugins/` 下的 DLL 中。右键 **T → 插件**，勾选时加载，取消时停止并卸载。开关保存在程序目录内的 `groups.ini`。有未应用的设置时先应用或取消，正在截图时等本次任务完成。手动改文件后使用“重新加载配置并刷新”。
+1.18.0 将七项功能分别编译到 `plugins/` 下的 DLL 中。右键 **T → 插件**，勾选时加载，取消时停止并卸载。开关保存在程序目录内的 `groups.ini`。有未应用的设置时先应用或取消，正在截图时等本次任务完成。手动改文件后使用“重新加载配置并刷新”。
 
 | 插件 | 配置键 | 启用后的入口 |
 | --- | --- | --- |
@@ -17,7 +17,7 @@ SSH 地址：`git@github.com:crli-idea/TrayGroups.git`
 | 定时截图 | `Capture` | 定时截图菜单、截图页及分组面板底部截图区 |
 | 显示器壁纸 | `Wallpaper` | 壁纸页和重新应用壁纸命令 |
 | 资源占用 | `Resources` | 资源窗口，启用截图时附带截图内存采样 |
-| SSHFS 自动恢复 | `SSHFS` | 已配置密钥映射后可暂停、继续监测 |
+| SSHFS 自动恢复 | `SSHFS` | 自动发现本机持久密钥映射，可暂停或继续监测 |
 | 检查更新 | `Update` | 托盘菜单和关于页的检查更新按钮 |
 
 开关位于 `[Plugins]`，值为 `1` 表示启用，`0` 表示关闭。旧配置沿用原来的功能。SSHFS 默认读取 `[SSHFS]` 的 `Enabled`，显式设置 `[Plugins]` 中的 `SSHFS` 后以插件开关为准，盘符和网络路径仍从 `[SSHFS]` 读取。
@@ -28,20 +28,22 @@ SSH 地址：`git@github.com:crli-idea/TrayGroups.git`
 
 ## SSHFS 自动恢复
 
-从 1.15.0 起，右键 T 可以暂停或继续 SSHFS 自动恢复。原有 `[HangWatch]` 配置已停用，Q-Dir 和资源管理器由用户管理。功能默认关闭，启用时先用 SSHFS-Win 建立登录时重新连接的密钥映射，并确认系统 OpenSSH 的 `sftp` 可以用密钥免交互连接同一账号，主机密钥已验证。把下列示例改成实际盘符和完整网络路径，保存到便携目录的 `groups.ini` 后重新加载配置。
+右键 **T → 插件 → SSHFS 自动恢复** 即可开启。默认关闭。每次启动、重新加载以及运行中每 15 秒检查当前 Windows 用户保存的映射。`Drive` 和 `Remote` 同时留空时，插件按盘符分别监测本机的 SSHFS-Win 密钥映射，不会把发现的主机名或用户写进配置。换电脑后只需在新电脑建立持久映射，并确认系统 OpenSSH 的 `sftp` 可以免交互连接、主机密钥已验证。
 
 ```ini
+[Plugins]
+SSHFS=1
+
 [SSHFS]
-Enabled=1
-Drive=Y:
-Remote=\\sshfs.k\user@host
+Drive=
+Remote=
 ```
 
-支持一个用户主目录映射，可在主机名后加 `!端口号`。密钥由 SSHFS-Win 和 OpenSSH 管理。当前用户保存的网络路径、盘符和 WinFsp 卷须匹配。用户手动断开、锁屏或盘符被占用时暂停处理。
+要只监测一个盘，请同时填写 `Drive` 和 `Remote`，例如 `Drive=R:`、`Remote=\\sshfs.k\user@host!2222`。原有的指定映射仍然生效；只填一项或格式错误时不启用。支持 `\\sshfs.k\用户@主机` 和 `\\sshfs.kr\用户@主机`，可带 `!端口`，暂不支持附带子目录的映射。普通共享、WebDAV、密码映射和无持久记录的盘会被跳过。程序只对已匹配的挂载进行故障恢复，不主动连接未挂载的盘。手动断开、锁屏或盘符被占用时暂停处理。
 
-独立进程每隔 3 秒读一次根目录，单次超时 2.5 秒。首次失败立即复查，连续失败满 5 秒后复核同一卷和直连 SFTP，并观察后台 SSHFS 与 SSH 进程活动。检测到持续传输时推迟恢复。空闲采样只能反映观察期间的活动，挂起的文件操作仍可能失败。恢复使用 Windows 非强制断开，保留持久映射，等待旧卷释放后再挂载，完成后立即检查目录。每次恢复尝试后冷却 10 分钟，同一进程每小时最多尝试两次。
+独立进程每隔 3 秒读一次根目录，单次超时 2.5 秒。首次失败立即复查，连续失败满 5 秒后复核同一卷和直连 SFTP，并观察后台 SSHFS 与 SSH 进程活动。检测到持续传输时推迟恢复。空闲采样只能反映观察期间的活动，挂起的文件操作仍可能失败。恢复使用 Windows 非强制断开，保留持久映射，等待旧卷释放后再挂载，完成后立即检查目录。每次恢复尝试后冷却 10 分钟，每个受监测的映射每小时最多尝试两次。
 
-调试日志中搜索 `SSHFS`，`directory readable` 表示目录可读。如出现 `old volume still present`，需要检查 WinFsp 残留进程。运行 `.\test\sshfs-watch.ps1` 检查配置、卷匹配和监测生命周期。
+调试日志中搜索 `SSHFS`，`directory readable` 表示目录可读。如出现 `old volume still present`，需要检查 WinFsp 残留进程。运行 `.\test\sshfs-watch.ps1` 检查配置、卷匹配和监测生命周期。随后可运行 `.\test\build\sshfs-watch.tests.exe --discover` 只读查看本机自动模式下的候选盘符，不显示用户名或主机地址。
 
 ## 检查更新
 
@@ -50,6 +52,8 @@ Remote=\\sshfs.k\user@host
 更新器会核对下载的 SHA-256 和程序版本。安装前请应用或取消编辑中的设置。程序会等待截图写完、还原图标、退出恢复看护，然后只替换 `TrayGroups.exe` 并在后台重新启动。`groups.ini`、已有截图和壁纸沿用原文件。单独运行新版 EXE 且程序旁缺少 `plugins/` 目录时，首次启动会从内嵌资源初始化七个 DLL。已有目录沿用当前插件版本，升级整套程序时请同时复制便携包内的 DLL。更新器运行文件位于 `data/TrayGroups.Update.exe`，旧版备份为 `data/backup/TrayGroups-previous.exe`。如果新版启动失败或在最初 2.5 秒内退出，更新器会尝试回退并启动旧版。
 
 ## 版本记录
+
+1.18.0 SSHFS 自动发现本机多个持久密钥映射。内部插件通过受限宿主接口访问窗口、命令和状态，资源窗口可以在截图插件卸载后继续刷新。由 1.17 开发版升级时需同时替换 EXE 和项目 DLL。
 
 1.13.5 修复部分旧协议托盘图标在 T 面板里单击、双击无反应的问题。三种点击共用位置检查，无需配置应用名单。
 
@@ -341,7 +345,7 @@ flowchart TD
 | 图标分组、唯一性、面板顺序、回调协议、失效规则 | `src/tray/`。`TrayIdentity` 按快照建立候选键索引，`TrayPanel` 和 `TrayDiagnostics` 处理分组显示和规则诊断 |
 | 读取 Explorer、核对 GUID、显隐和点击前复验 | `src/explorer/`。`Toolbar` 读取工具栏，`TrayGuid` 读取注册快照，`TrayAccess` 结合调用者提供的恢复记录核验地址 |
 | T 面板和原程序点击 | `src/ui/TrayPopup.cpp` 显示快照并上报所选图标和操作。`src/session/TrayForwarding.cpp` 重新核验图标身份并转发点击。分组插件负责安排点击后的折叠检查 |
-| 设置窗口、资源窗口 | `src/app/SettingsWindow.cpp`、`ResourceWindow.cpp` 和 `Dialogs.h`。窗口按需使用传入的托盘会话，编辑草稿由设置窗口持有 |
+| 设置窗口、资源窗口 | `src/app/SettingsWindow.cpp` 持有编辑草稿。`src/app/plugins/Resources.cpp` 自行管理资源窗口，按需读取宿主返回的统计值 |
 | 托盘菜单和共用命令 | `src/app/TrayMenu.cpp`。窗口通过 `WM_COMMAND` 请求宿主执行菜单操作，命令编号与同名按钮共用 |
 | 共用控件、图标详情和壁纸属性页 | `src/ui/`。`UiStyle.h` 管理通用控件，`TrayList.h` 供设置列表和 T 面板绘制图标、提供提示。窗口接收数据或草稿引用 |
 | 设置应用与文件格式 | `src/app/SettingsDraft.h` 管理图标列表、编辑预览和各页提交，`src/config/PortableIni.h` 提供逐行读取和文件事务。`TrayConfig.cpp` 读写分组配置，`TrayRecovery.cpp` 单独校验恢复记录 |
@@ -354,7 +358,7 @@ flowchart TD
 Win32 宿主负责消息循环、插件菜单、共享设置窗口和退出恢复。只读命令行和紧急图标恢复可在插件缺失时使用。
 
 - 独立扩展采用 `src/common/PluginApi.h` 的 C 接口。参考 `plugins/TrayIcon.cpp` 或最小样例 `test/PluginFixture.cpp`。导出 `TrayGroupsPluginV1`，提供 `start`、`stop` 及可选的 `notify`。回调运行在宿主 UI 线程，启动失败应清理已申请的资源。停止回调返回前要释放窗口、定时器、钩子并结束工作线程。
-- 分组、资源、截图、壁纸、SSHFS 和更新使用项目内部的 `TrayGroupsFeatureV1` 接口，复用设置草稿和托盘会话。每个 DLL 使用同一版本的项目头文件及 MinGW 工具链。宿主检查接口版本、编译器版本、结构大小和插件身份。更改共享接口布局时同步升级接口和相关模块。
+- 分组、资源、截图、壁纸、SSHFS 和更新使用项目内部的 `TrayGroupsFeatureV2` 接口。项目插件只依赖 `src/app/FeatureApi.h` 和自身模块，不得包含宿主或其他插件的实现头。只有分组插件的专用回调接收托盘会话。各 DLL 在同一个进程运行，接口隔离不提供进程级故障隔离。每个 DLL 使用同一版本的项目头文件及 MinGW 工具链。宿主检查接口版本、编译器版本、结构大小和插件身份。更改共享接口布局时同步升级接口和相关模块。
 - 既有 DLL 可单独构建。项目源码只改一个功能时，用 `-Name` 指定对应插件。自定义扩展用 `-Source` 指定源文件，文件名可使用英文字母、数字、下划线和短横线。默认输出目录为 `test/build/plugins/`。
 
 ```powershell
@@ -429,7 +433,7 @@ IntervalMinutes=10
 
 运行 `build.ps1` 构建宿主及七个插件 DLL。截图源码在 `src/capture/`，截图测试在 `test/capture/`，所有新编译产物写入 `test/build/`。运行 `test/run-all.ps1` 执行全部测试。
 
-运行 `.\package.ps1 -Version v1.17.0` 生成 `.\TrayGroups-v1.17.0-windows-x64.zip`。便携包包含 `TrayGroups.exe`、`plugins/` 下的七个 DLL、干净的默认 `groups.ini`、README 和两张 `resources/` 壁纸。INI 模板位于 `defaults/`，不包含个人分组或恢复记录。升级时保留自己已有的配置和恢复文件。打包脚本检查文件是否齐全，并校验版本标签与 EXE 版本一致。
+运行 `.\package.ps1 -Version v1.18.0` 生成 `.\TrayGroups-v1.18.0-windows-x64.zip`。便携包包含 `TrayGroups.exe`、`plugins/` 下的七个 DLL、干净的默认 `groups.ini`、README 和两张 `resources/` 壁纸。INI 模板位于 `defaults/`，不包含个人分组或恢复记录。升级时保留自己已有的配置和恢复文件。打包脚本检查文件是否齐全，并校验版本标签与 EXE 版本一致。
 
 提交到 `main` 的 PR、推送到 `main` 和推送 `v*` 标签都会通过 GitHub Actions 先构建和测试，通过后才打包。在对应运行页面的 Artifacts 中可下载 Windows 便携包。推送 `v*` 标签时会额外自动创建 Release，上传便携包、同一次构建的 `TrayGroups.exe` 和 `TrayGroups-update.txt`。更新清单只有一行，格式为 `v主版本.次版本.修订号 SHA256小写十六进制`。Release 需要仓库允许 Actions 的 `GITHUB_TOKEN` 写入内容。
 

@@ -1,46 +1,43 @@
-#include "../../common/Win32.h"
-
-#include "../Application.h"
+#include "../FeatureApi.h"
 #include "../SshfsWatch.h"
 
 namespace {
 SshfsWatch watch;
 bool       resumeWatch{};
-void       Stop(Application&) {
+void       Stop() {
     watch.Stop();
 }
+void Reload(FeatureHost& app) {
+    watch.Configure(app.Window(), TraySupport::ReadText(PortableIni::Path(app.Root())));
+}
+constexpr MenuAction commands[]{
+    {PauseWatchCommand, L"暂停 SSHFS 自动恢复", [](FeatureHost& app) { watch.Active() ? Stop() : Reload(app); }},
+};
 } // namespace
-const Plugin SshfsPlugin{
-    .id  = PluginId::Sshfs,
-    .key = L"SSHFS",
-    .menu =
-        [](const Application& app, HMENU menu) {
-            if (watch.Configured())
-                AppendMenuW(menu, MF_STRING, PauseWatchCommand, watch.Active() ? L"暂停 SSHFS 自动恢复" : L"继续 SSHFS 自动恢复");
-        },
-    .command =
-        [](Application& app, UINT id) {
-            if (id != PauseWatchCommand || !watch.Configured())
-                return false;
-            if (watch.Active())
-                watch.Stop();
-            else
-                watch.Configure(TraySupport::ReadText(app.tray.ini));
-            return true;
-        },
-    .configure = [](Application& app, const std::wstring& text, bool) { watch.Configure(text); },
+extern const Plugin SshfsPlugin{
+    .id       = PluginId::Sshfs,
+    .validate = [](const std::wstring& text) -> const wchar_t* {
+        return SshfsSelection::Parse(text) ? nullptr : L"Drive 和 Remote 均留空可自动发现，或同时填写盘符与 SSHFS 密钥映射。";
+    },
+    .actions   = commands,
+    .menu      = [](HMENU menu) { AppendMenuW(menu, MF_STRING, PauseWatchCommand, watch.Active() ? commands[0].title : L"继续 SSHFS 自动恢复"); },
+    .configure = [](FeatureHost& app, const std::wstring& text, bool) { watch.Configure(app.Window(), text); },
     .stop      = Stop,
-    .message   = [](Application& app, UINT msg, WPARAM w, LPARAM) -> std::optional<LRESULT> {
+    .message   = [](FeatureHost& app, UINT msg, WPARAM w, LPARAM) -> std::optional<LRESULT> {
+        if (msg == WM_TIMER && w == SshfsWatch::ScanTimer) {
+            watch.Scan();
+            return 0;
+        }
         if (msg == WM_QUERYENDSESSION && !app.PluginBusy()) {
             resumeWatch = watch.Active();
             watch.Stop();
         }
         if (msg == WM_ENDSESSION && !w && resumeWatch) {
             resumeWatch = false;
-            watch.Configure(TraySupport::ReadText(app.tray.ini));
+            Reload(app);
         }
         return {};
     },
     .prepareStop = Stop,
-    .helper      = [](const std::wstring& args, const std::wstring& config) -> std::optional<int> { return SshfsWatch::Helper(args, config); },
+    .helper      = SshfsWatch::Helper,
 };

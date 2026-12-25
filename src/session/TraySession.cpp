@@ -10,6 +10,14 @@ using namespace TraySupport;
 using namespace TrayIdentity;
 using namespace Explorer;
 
+void TraySession::CloseClickOverflow() {
+    auto overflow = std::exchange(openedOverflow, nullptr);
+    if (!overflow || overflow != FindWindowW(L"NotifyIconOverflowWindow", nullptr))
+        return;
+    // Esc 只收起，不会在 Explorer 正自行收起时反向打开。
+    if (IsWindowVisible(overflow))
+        PostMessageW(overflow, WM_KEYDOWN, VK_ESCAPE, 1);
+}
 void TraySession::LogError(const std::wstring& s) {
     lastError = s;
     DebugLog::Write(L"ERROR " + s);

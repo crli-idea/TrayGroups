@@ -37,14 +37,6 @@ static HWND OverflowButton(HWND overflow) {
                ? button
                : nullptr;
 }
-void TraySession::CloseClickOverflow() {
-    auto overflow = std::exchange(openedOverflow, nullptr);
-    if (!overflow || overflow != FindWindowW(L"NotifyIconOverflowWindow", nullptr))
-        return;
-    // Esc 只收起，不会在 Explorer 正自行收起时反向打开。
-    if (IsWindowVisible(overflow))
-        PostMessageW(overflow, WM_KEYDOWN, VK_ESCAPE, 1);
-}
 bool TraySession::NeedsClickAnchor(const TrayItem& item, const TrayPanel::Probe& probe) const {
     return phase == Phase::Running && rules.config.foldIcons && recovery.healthy && item.version == 0 && !item.usesGuid && item.addressKnown &&
            (item.state & TBSTATE_HIDDEN) && !item.pending && !item.group.empty() && OwnsHidden(item) && probe.lookup(item.owner, item.id, {}) != S_OK;

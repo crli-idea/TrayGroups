@@ -4,7 +4,6 @@
 #include "../ui/TraySettingsIds.h"
 #include "SettingsDraft.h"
 
-enum SettingsPage { GroupsPage, AppearancePage, CapturePage, AdvancedPage, MonitorsPage, AboutPage, SettingsPageCount };
 // 每个窗口只借用所属会话。关闭时释放控件、图像和未提交的草稿。
 struct SettingsWindow {
     TraySession*                                         session{};
@@ -35,13 +34,4 @@ struct SettingsWindow {
     bool                    Apply(bool closing);
     static INT_PTR CALLBACK PageProc(HWND, UINT, WPARAM, LPARAM);
     static LRESULT CALLBACK SheetProc(HWND, UINT, WPARAM, LPARAM, UINT_PTR, DWORD_PTR);
-};
-struct ResourceWindow {
-    HWND               window{};
-    const TraySession* session{};
-    double             lastCpu{};
-    ULONGLONG          lastTick{};
-    SIZE_T (*capturePeak)(){};
-    void         Show(const TraySession& tray, HICON icon);
-    std::wstring Report();
 };

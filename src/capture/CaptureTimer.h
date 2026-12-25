@@ -37,3 +37,11 @@ void         TogglePause();
 void         OpenFolder();
 void         Shutdown();
 } // namespace CaptureTimer
+
+struct CaptureApi {
+    decltype(&CaptureTimer::GetPreferences)        preferences;
+    decltype(&CaptureTimer::StagePreferences)      stage;
+    decltype(&CaptureTimer::ApplyPreferences)      apply;
+    decltype(&CaptureTimer::StatusText)            status;
+    decltype(&CaptureTimer::PeakPrivateWorkingSet) peak;
+};

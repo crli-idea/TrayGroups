@@ -10,3 +10,11 @@ INT_PTR Command(HWND page, WPARAM command);
 extern std::wstring (*testBrowse)(HWND, const std::wstring&);
 #endif
 } // namespace WallpaperPage
+
+struct WallpaperApi {
+    decltype(&WallpaperPage::Initialize) initialize;
+    decltype(&WallpaperPage::Refresh)    refresh;
+    decltype(&WallpaperPage::Destroy)    destroy;
+    decltype(&WallpaperPage::Command)    command;
+    bool (*apply)(Wallpaper::Draft&, const std::wstring&, std::wstring&, PortableIni::Transaction*);
+};

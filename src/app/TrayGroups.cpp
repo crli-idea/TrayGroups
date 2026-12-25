@@ -43,28 +43,42 @@ void Application::ShowSettings(int page) {
     sheet.edit.apis = plugins.Apis();
     sheet.Show(tray, window, icon, page, plugins.Enabled());
 }
-void Application::LogError(const std::wstring& message) {
-    tray.LogError(message);
+ResourceStats Application::Stats() const {
+    auto capture = plugins.Apis().capture;
+    return {tray.rules.config.GroupNames().size(),
+            tray.icons.size(),
+            tray.recovery.records.size(),
+            tray.forwardingFailures,
+            capture ? std::optional{capture->peak()} : std::nullopt,
+            tray.lastError};
 }
-bool Application::PluginBusy() const {
-    return plugins.Busy();
+LRESULT Application::RequestExit() {
+    if (!Running() || sheet.HasChanges() || !PostMessageW(window, StopApp, 0, 0))
+        return 0;
+    auto guard = tray.recovery.guard ? GetProcessId(tray.recovery.guard) : 0;
+    return guard ? guard : Update::NoGuard;
+}
+void Application::RefreshStatus() {
+    if (panel.window && panel.status)
+        SetDlgItemTextW(panel.window, CaptureStatusControl, panel.status(true).c_str());
 }
 bool Application::Forward(const TrayItem& identity, int action, POINT pos) {
     Plugins::Call guard(plugins);
     auto          groups = plugins.Groups();
-    return groups && groups->forward(*this, identity, action, pos);
+    return groups && groups->forward(GroupState(), identity, action, pos);
 }
 void Application::CheckAfterClick() {
     Plugins::Call guard(plugins);
     if (auto groups = plugins.Groups())
-        groups->checkAfterClick(*this);
+        groups->checkAfterClick(GroupState());
 }
 void Application::ShowGroups() {
+    if (!plugins.Groups())
+        return ShowSettings();
     Plugins::Call guard(plugins);
-    if (auto groups = plugins.Groups())
-        groups->show(*this);
-    else
-        ShowSettings();
+    panel.Close();
+    tray.Refresh();
+    OpenTrayPanel();
 }
 void Application::OpenTrayPanel(POINT position) {
     if (!plugins.Has(PluginId::Groups))
@@ -102,6 +116,12 @@ void Application::CancelRefold() {
     KillTimer(window, ReFoldTimer);
     refoldAttempts = 0;
 }
+void Application::DisableGroups() {
+    CancelRefold();
+    tray.restoreAttempts = 0;
+    ContinueRestoring();
+    tray.icons.clear();
+}
 void Application::RestoreAllOwnedIcons() {
     CancelRefold();
     tray.PauseFolding();
@@ -114,13 +134,13 @@ void Application::Shutdown(bool destroying) {
     CancelRefold();
     if (!destroying) {
         DebugLog::Write(L"STOP requested busy=" + std::to_wstring(plugins.Busy()));
-        plugins.PrepareStop(*this);
+        plugins.PrepareStop();
         ContinueRestoring();
         return;
     }
     if (sheet.window)
         DestroyWindow(sheet.window);
-    plugins.Shutdown(*this);
+    plugins.Shutdown();
     tray.RestoreHidden();
     tray.icons.clear();
     PostQuitMessage(0);

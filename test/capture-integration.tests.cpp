@@ -488,7 +488,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, LPWSTR, int) {
               ReadText(DebugLog::path).find(L"ROTATED marker") != std::wstring::npos,
           L"debug log rotates at one MiB");
     CheckPlugins(check);
-    app.plugins.Shutdown(app);
+    app.plugins.Shutdown();
     DestroyWindow(app.window);
     app.window = nullptr;
     WriteText(app.tray.root + L"\\report.txt", report);

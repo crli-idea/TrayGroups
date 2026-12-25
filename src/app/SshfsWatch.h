@@ -5,15 +5,21 @@
 
 struct SshfsTarget {
     std::wstring       drive, remote, login, port;
-    static SshfsTarget Parse(const PortableIni::SectionRows& settings, const PortableIni::SectionRows& switches);
-    static SshfsTarget Parse(const std::wstring& text) {
-        auto ini = PortableIni::PluginSections(text);
-        return Parse(ini[L"[sshfs]"], ini[L"[plugins]"]);
-    }
-    bool Matches(const std::wstring& device) const;
+    static SshfsTarget Mapping(std::wstring drive, const std::wstring& remote);
+    bool               Matches(const std::wstring& device) const;
 };
 
-class SshfsWatch {
+// 空配置表示发现本机持久映射。只填一项时拒绝启用，不扩大监测范围。
+struct SshfsSelection {
+    bool                  automatic{};
+    SshfsTarget           fixed;
+    explicit              operator bool() const { return automatic || !fixed.drive.empty(); }
+    static SshfsSelection Parse(const std::wstring& text);
+    static std::wstring   Saved(const std::wstring& drive);
+    SshfsTarget           Resolve(const std::wstring& drive, const std::wstring& remote) const;
+};
+
+class DriveWatch {
     NativeHandles::Handle cancel, worker;
     NativeHandles::Handle probes[2], repair;
     bool                  restorePending{};
@@ -24,10 +30,23 @@ class SshfsWatch {
     void                  Monitor();
 
   public:
+    ~DriveWatch() { Stop(); }
+    void Start(const SshfsTarget& next);
+    void Stop();
+};
+
+class SshfsWatch {
+    SshfsSelection                     selection;
+    std::map<std::wstring, DriveWatch> drives;
+    HWND                               owner{};
+
+  public:
+    static constexpr UINT ScanTimer = WM_APP + 52;
     ~SshfsWatch() { Stop(); }
-    void       Configure(const std::wstring& text);
+    void       Configure(HWND window, const std::wstring& text);
+    void       Scan();
     void       Stop();
-    bool       Active() const { return !!worker; }
-    bool       Configured() const { return !target.drive.empty(); }
+    bool       Active() const { return owner != nullptr; }
+    bool       Configured() const { return bool(selection); }
     static int Helper(const std::wstring& args, const std::wstring& config);
 };

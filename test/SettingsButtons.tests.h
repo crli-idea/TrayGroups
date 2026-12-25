@@ -140,14 +140,14 @@ static bool TrayMenuRegression(std::wstring &report, const TrayItem &fixture, bo
           L"tray Capture Settings selects the screenshot page");
     check(choose(WallpaperCommand) && TabCtrl_GetCurSel(PropSheet_GetTabControl(app.sheet.window)) == 4,
           L"tray Wallpaper opens the wallpaper page");
-    check(choose(IDC_RESOURCES) && app.resources.window && IsWindowVisible(app.resources.window),
-          L"tray Resources shows the process information window");
-    auto previousResource = app.resources.window;
-    check(choose(CaptureResourcesCommand) && app.resources.window && app.resources.window == previousResource &&
-              IsWindowVisible(app.resources.window) && ControlText(GetDlgItem(app.resources.window, IDC_DETAIL_TEXT)).find(L"最近截图采样峰值") != std::wstring::npos,
+    auto resource = [] { return ButtonDialog(L"TrayGroups · 资源占用"); };
+    check(choose(IDC_RESOURCES) && IsWindowVisible(resource()), L"tray Resources shows the process information window");
+    auto previousResource = resource();
+    check(choose(CaptureResourcesCommand) && resource() == previousResource && IsWindowVisible(resource()) &&
+              ControlText(GetDlgItem(resource(), IDC_DETAIL_TEXT)).find(L"最近截图采样峰值") != std::wstring::npos,
           L"both menu entries share one resource window including screenshot memory");
-    if (app.resources.window)
-        SendMessageW(app.resources.window, WM_SYSCOMMAND, SC_CLOSE, 0);
+    if (auto dialog = resource())
+        SendMessageW(dialog, WM_SYSCOMMAND, SC_CLOSE, 0);
 
     auto previousLogging = DebugLog::enabled.load();
     check(choose(ToggleLogCommand) && DebugLog::enabled.load() != previousLogging,
@@ -383,12 +383,11 @@ static bool SettingsButtonsRegression(std::wstring &report) {
               (row < 0 || VisibleAtRuntime(fixture.runtime)) && !app.tray.rules.config.foldIcons &&
               IsDlgButtonChecked(app.sheet.pages[3], IDC_FOLD) == BST_UNCHECKED,
           L"Restore All button restores owned icons, pauses folding and unchecks the Fold control");
-    check(click(3, IDC_RESOURCES) && app.resources.window && IsWindowVisible(app.resources.window),
+    check(click(3, IDC_RESOURCES) && IsWindowVisible(ButtonDialog(L"TrayGroups · 资源占用")),
           L"Resources button opens the process resource window");
-    if (app.resources.window) {
-        HWND window = app.resources.window;
+    if (HWND window = ButtonDialog(L"TrayGroups · 资源占用")) {
         SendMessageW(window, WM_SYSCOMMAND, SC_CLOSE, 0);
-        check(!app.resources.window && !IsWindow(window),
+        check(!ButtonDialog(L"TrayGroups · 资源占用") && !IsWindow(window),
               L"Resources child window closes through its title-bar X");
     }
     auto encoder = CaptureTimer::testCapture;

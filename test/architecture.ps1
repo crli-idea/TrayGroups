@@ -13,6 +13,18 @@ $allowed = @{
     app = @('common','config','tray','session','ui','capture','wallpaper','update')
 }
 $units = @(& "$source\Sources.ps1" -All) + (Join-Path $source 'update\Updater.cpp')
+$hostSources = @(& "$source\Sources.ps1" -Production)
+if ($hostSources -match '\\(SshfsTarget|SshfsWatch|TrayForwarding|ResourceWindow|ScreenCaptureTimer|WallpaperPage|DesktopWallpaper)\.cpp$') {
+    throw 'A plugin implementation leaked into the production host.'
+}
+$featureHeaders = @{
+    Groups = 'GroupApi.h'
+    Capture = 'CaptureTimer.h'
+    Resources = 'NativeResources.h'
+    Sshfs = 'SshfsWatch.h'
+    Wallpaper = 'WallpaperPage.h'
+    Update = 'UpdateHost.h'
+}
 $files = Get-ChildItem -LiteralPath $source -File -Recurse | Where-Object Extension -in '.cpp','.h','.inl'
 foreach ($file in $files) {
     $relative = $file.FullName.Substring($source.Length + 1)
@@ -21,9 +33,13 @@ foreach ($file in $files) {
     if ($file.Extension -eq '.cpp' -and $file.FullName -notin $units) { throw "Missing build source $relative" }
     foreach ($match in Select-String -LiteralPath $file.FullName -Pattern '^\s*#\s*include\s*"([^"]+)"') {
         $include = $match.Matches[0].Groups[1].Value
+        if ($relative -like 'app\plugins\*' -or $file.Name -eq 'FeatureEntry.cpp') {
+            $headers = @('FeatureApi.h','Win32.h','NativeHandles.h','DebugLog.h',$featureHeaders[$file.BaseName])
+            if ([IO.Path]::GetFileName($include) -notin $headers) { throw "$relative must not depend on $include" }
+        }
         if ($include -like '*.cpp') { throw "$relative must link $include instead of including it" }
         if ($include -like '*.inl') { throw "$relative must link the window implementation" }
-        if ($file.Name -in 'SettingsWindow.cpp','ResourceWindow.cpp','Dialogs.h','SettingsDraft.h' -and
+        if ($file.Name -in 'SettingsWindow.cpp','Dialogs.h','SettingsDraft.h' -and
             [IO.Path]::GetFileName($include) -eq 'Application.h') { throw "$relative must not depend on the host" }
         $target = (Resolve-Path -LiteralPath (Join-Path $file.DirectoryName $include)).Path
         if (!$target.StartsWith("$source\", [StringComparison]::OrdinalIgnoreCase)) { throw "$relative includes outside src, $include" }
