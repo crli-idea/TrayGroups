@@ -1,20 +1,20 @@
 #pragma once
-#include "../common/Win32.h"
+#include "../../src/common/Win32.h"
 
-#include "../tray/TrayPanel.h"
-#include "TraySettingsIds.h"
+#include "../../src/ui/TraySettingsIds.h"
+#include "TrayPanel.h"
 
 #include <functional>
 
 inline constexpr auto PopupClass  = L"Crli.TrayGroups.Popup";
 inline constexpr UINT SingleTimer = 4, CaptureStatusControl = IDC_UI_SUBTITLE;
-inline POINT PanelAnchor() {
+inline POINT          PanelAnchor() {
     POINT point{};
     GetCursorPos(&point);
     return point;
 }
-RECT                  PanelWorkArea(POINT point);
-LRESULT CALLBACK      PopupProc(HWND, UINT, WPARAM, LPARAM);
+RECT             PanelWorkArea(POINT point);
+LRESULT CALLBACK PopupProc(HWND, UINT, WPARAM, LPARAM);
 using ImageListOwner = NativeHandles::Unique<HIMAGELIST, ImageList_Destroy>;
 struct PanelWindow {
     HWND                                             window{}, list{};

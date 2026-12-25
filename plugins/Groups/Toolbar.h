@@ -1,6 +1,6 @@
 #pragma once
-#include "../common/TraySupport.h"
-#include "../tray/TrayTypes.h"
+#include "../../src/common/TraySupport.h"
+#include "TrayTypes.h"
 #include <commctrl.h>
 
 namespace Explorer {

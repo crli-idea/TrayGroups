@@ -1,11 +1,10 @@
-#include "../common/Win32.h"
+#include "../../src/common/Win32.h"
 
-#include "../common/DebugLog.h"
-#include "../config/PortableIni.h"
-#include "../explorer/TrayAccess.h"
+#include "../../src/common/DebugLog.h"
+#include "../../src/config/PortableIni.h"
+#include "TrayAccess.h"
 #include "TraySession.h"
 #include <cerrno>
-#include <objbase.h>
 
 using namespace TraySupport;
 using namespace TrayIdentity;
@@ -30,8 +29,7 @@ static bool ReadIcon(PortableIni::Entries& fields, Hidden& icon) {
     icon             = {{(DWORD)pid, started, TrayOwner(owner), (UINT)id}, bool(wasHidden), fields[L"path"], fields[L"class"], (UINT)callback};
     const auto& guid = fields[L"guid"];
     icon.usesGuid    = !guid.empty();
-    return icon.runtime.Valid() &&
-           (!icon.usesGuid || (SUCCEEDED(CLSIDFromString((L"{" + guid + L"}").c_str(), &icon.guid)) && !IsEqualGUID(icon.guid, GUID_NULL)));
+    return icon.runtime.Valid() && (!icon.usesGuid || ParseGuid(guid, icon.guid));
 }
 static bool ParseRecovery(const std::wstring& text, std::vector<Hidden>& records) {
     PortableIni::Reader row{text};
@@ -75,14 +73,13 @@ bool TraySession::RecoveryResult(bool ok, const wchar_t* error) {
     return ok;
 }
 bool TraySession::ImportRecovery(std::wstring* original) {
-    auto&               journal = recovery;
     std::vector<Hidden> records;
-    if (!ReadRecoveryFile(journal.path, records, original))
+    if (!ReadRecoveryFile(recovery.path, records, original))
         return RecoveryResult(false, L"恢复记录无法完整读取，已保留文件并暂停新的隐藏操作");
     for (auto& entry : records)
-        if (std::none_of(journal.records.begin(), journal.records.end(), [&](auto& r) { return r.runtime == entry.runtime; }))
-            journal.records.push_back(std::move(entry));
-    journal.healthy = true;
+        if (std::ranges::find(recovery.records, entry.runtime, &Hidden::runtime) == recovery.records.end())
+            recovery.records.push_back(std::move(entry));
+    recovery.healthy = true;
     return true;
 }
 bool TraySession::WriteRecovery(bool reuseUnchanged, const std::wstring* original) {
@@ -115,32 +112,22 @@ bool TraySession::RecoveryStillHidden(const Hidden& record, const std::vector<Tr
     return !found && RuntimeAlive(record.runtime);
 }
 // 退出和取消分组共用同一批次。显隐操作会重排工具栏，必须从新的快照确认结果。
-static void RequestRestore(const Hidden& record, const std::vector<TrayItem>& current) {
-    for (const auto& item : current) {
-        if (!(item.state & TBSTATE_HIDDEN) || !RecoveryMatches(record, item))
-            continue;
-        bool restored = RequestVisibility(item, false);
-        DebugLog::Write(L"RESTORE requested owner=" + std::to_wstring((ULONG_PTR)item.owner) + L" id=" + std::to_wstring(item.id) + L" accepted=" +
-                        std::to_wstring(restored));
-        return;
-    }
-}
 bool TraySession::RestoreHidden(RestoreScope scope) {
     std::wstring original;
-    auto&        records = recovery.records;
-    const bool   all     = scope == RestoreScope::All;
     if (!ImportRecovery(&original))
         return false;
+    auto& records = recovery.records;
+    bool  all     = scope == RestoreScope::All;
     if (all && records.empty())
         return true;
-    const auto                 initial = records.size();
-    std::vector<Hidden>        keep;
+    // 保留已分组和暂时失联的存活图标；待恢复的记录只在复验后删除。
+    auto                       initial = records.size();
     std::vector<const Hidden*> targets;
-    for (const auto& record : records) {
+    std::vector<Hidden>        keep;
+    for (auto& record : records) {
         if (record.originalHidden)
             continue;
-        // 例行刷新保留仍在分组内的图标，以及暂时查不到位置的存活图标。
-        auto item = all ? icons.end() : std::ranges::find_if(icons, [&](const auto& icon) { return RecoveryMatches(record, icon); });
+        auto item = all ? icons.end() : std::ranges::find_if(icons, [&](auto& icon) { return RecoveryMatches(record, icon); });
         if (all || (item != icons.end() && (item->group.empty() || item->pending)))
             targets.push_back(&record);
         else if (item != icons.end() || RuntimeAlive(record.runtime))
@@ -148,29 +135,27 @@ bool TraySession::RestoreHidden(RestoreScope scope) {
     }
     if (!targets.empty()) {
         auto current = Explorer::ReadLocations(records);
-        for (const auto* record : targets)
-            RequestRestore(*record, current);
-        current = Explorer::ReadLocations(records);
-        for (const auto* record : targets) {
-            if (RecoveryStillHidden(*record, current)) {
-                keep.push_back(*record);
-                continue;
+        for (auto record : targets) {
+            auto item = std::ranges::find_if(current, [&](auto& i) { return (i.state & TBSTATE_HIDDEN) && RecoveryMatches(*record, i); });
+            if (item != current.end()) {
+                bool restored = RequestVisibility(*item, false);
+                DebugLog::Write(L"RESTORE requested owner=" + std::to_wstring((ULONG_PTR)item->owner) + L" id=" + std::to_wstring(item->id) +
+                                L" accepted=" + std::to_wstring(restored));
             }
-            for (auto& item : icons)
-                if (RecoveryMatches(*record, item))
-                    item.state &= ~TBSTATE_HIDDEN;
         }
+        current = Explorer::ReadLocations(records);
+        for (auto record : targets)
+            if (RecoveryStillHidden(*record, current))
+                keep.push_back(*record);
+            else
+                for (auto& item : icons)
+                    if (RecoveryMatches(*record, item))
+                        item.state &= ~TBSTATE_HIDDEN;
     }
     records = std::move(keep);
     if (all)
         DebugLog::Write(L"RESTORE verified resolved=" + std::to_wstring(initial - records.size()) + L" pending=" + std::to_wstring(records.size()));
     return WriteRecovery(!all, &original);
-}
-void TraySession::PauseFolding() {
-    restoreAttempts        = 0;
-    rules.config.foldIcons = false;
-    if (!TrayConfig::PauseFolding(profilePath))
-        LogError(L"折叠已暂停，但暂停设置未能保存");
 }
 bool TraySession::RetryRestore() {
     for (unsigned attempt = 0; attempt < 15; ++attempt) {

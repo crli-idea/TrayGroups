@@ -4,7 +4,7 @@
 #include "../src/app/AppEvents.h"
 #include "../plugins/TrayIconEvents.h"
 #include "../src/app/SettingsDraft.h"
-#include "../src/app/TrayCli.h"
+#include "../plugins/Groups/TrayCli.h"
 #include "../src/common/TraySupport.h"
 #include <algorithm>
 #include <cstdio>

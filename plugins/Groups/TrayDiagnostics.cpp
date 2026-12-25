@@ -1,5 +1,5 @@
 #include "TrayDiagnostics.h"
-#include "../common/TraySupport.h"
+#include "../../src/common/TraySupport.h"
 #include <algorithm>
 #include <commctrl.h>
 
@@ -39,20 +39,23 @@ std::wstring IconDetails(const TrayItem& item, const std::wstring& mode, bool fo
            L"\r\n回调消息：" + std::to_wstring(item.callback) + L"\r\n图标协议版本：" + std::to_wstring(item.version);
 }
 std::vector<Rule> UnmatchedRules(const TrayConfig::Settings& settings, const std::vector<TrayItem>& icons) {
-    std::vector<Rule> result;
-    auto              matches = IconIndex(icons, settings.iconMatch).rows;
+    std::vector<Rule>      result;
+    auto                   matches = IconIndex(icons, settings.iconMatch).rows;
+    std::set<std::wstring> paths, programs, hidden;
+    for (auto& icon : icons) {
+        auto path = Lower(icon.path);
+        paths.insert(path);
+        programs.insert(Lower(icon.process));
+        if (!icon.addressKnown && (icon.state & TBSTATE_HIDDEN))
+            hidden.insert(path);
+    }
     for (Scope scope : {Scope::Icon, Scope::Path, Scope::Program}) {
         const auto& rules = Rules(settings, scope);
-        if (rules.empty())
-            continue;
-        if (scope != Scope::Icon) {
-            matches.clear();
-            for (size_t n = 0; n < icons.size(); ++n)
-                matches[Lower(scope == Scope::Path ? icons[n].path : icons[n].process)].push_back(n);
-        }
         for (const auto& [key, group] : rules) {
+            if ((scope == Scope::Path && paths.contains(key)) || (scope == Scope::Program && programs.contains(key)))
+                continue;
             const auto& rows = matches[key];
-            Rule        rule{scope, key, group, L"", (unsigned)rows.size()};
+            Rule        rule{scope, key, group, L"", scope == Scope::Icon ? (unsigned)rows.size() : 0u};
             auto        mode     = rule.key.substr(0, rule.key.find(L'|'));
             bool        inactive = scope == Scope::Icon && mode != settings.iconMatch &&
                                    !(settings.iconMatch == L"path-guid" && (mode == L"path-class-id" || mode == L"path" || mode == L"path-class"));
@@ -66,18 +69,12 @@ std::vector<Rule> UnmatchedRules(const TrayConfig::Settings& settings, const std
                 continue;
             else {
                 std::wstring path = scope == Scope::Icon ? RulePath(rule.key) : scope == Scope::Path ? rule.key : L"";
-                if (mode == L"path-guid" && std::any_of(icons.begin(), icons.end(), [&](const TrayItem& icon) {
-                        return !icon.addressKnown && (icon.state & TBSTATE_HIDDEN) && Lower(icon.path) == path;
-                    })) {
+                if (mode == L"path-guid" && hidden.contains(path))
                     rule.reason = L"已隐藏，暂时无法核实 GUID";
-                    result.push_back(std::move(rule));
-                    continue;
-                }
-                DWORD attributes = path.empty() ? INVALID_FILE_ATTRIBUTES : GetFileAttributesW(path.c_str());
-                if (!path.empty() && attributes == INVALID_FILE_ATTRIBUTES &&
-                    (GetLastError() == ERROR_FILE_NOT_FOUND || GetLastError() == ERROR_PATH_NOT_FOUND))
+                else if (!path.empty() && GetFileAttributesW(path.c_str()) == INVALID_FILE_ATTRIBUTES &&
+                         (GetLastError() == ERROR_FILE_NOT_FOUND || GetLastError() == ERROR_PATH_NOT_FOUND))
                     rule.reason = L"程序路径不存在或已经变化";
-                else if (!path.empty() && std::any_of(icons.begin(), icons.end(), [&](const TrayItem& i) { return Lower(i.path) == path; }))
+                else if (!path.empty() && paths.contains(path))
                     rule.reason = L"程序仍在，GUID、窗口类别或编号已经变化";
                 else
                     rule.reason = L"当前未找到图标；程序可能未启动";
@@ -95,27 +92,16 @@ bool Rebind(TrayConfig::Settings& settings, const Rule& rule, const TrayItem& ta
     auto  previous = source.find(rule.key);
     if (previous == source.end() || previous->second != rule.group)
         return TraySupport::Fail(error, L"原规则已变化，请刷新。");
-    auto     key   = rule.scope == Scope::Icon   ? IconKey(target, settings.iconMatch)
-                     : rule.scope == Scope::Path ? Lower(target.path)
-                                                 : Lower(target.process);
-    unsigned count = 0;
-    bool     same  = false;
-    for (const auto& icon : live) {
-        if (rule.scope == Scope::Icon && IconKey(icon, settings.iconMatch) == key)
-            ++count;
-        if (SameRuntime(target, icon))
-            same = true;
-    }
-    if (key.empty() || !same || (rule.scope == Scope::Icon && count != 1))
+    const bool icon = rule.scope == Scope::Icon;
+    auto       keys = icon ? CandidateKeys(target, settings.iconMatch) : std::vector{Lower(rule.scope == Scope::Path ? target.path : target.process)};
+    if (keys.empty() || keys.front().empty() || !std::ranges::any_of(live, [&](const auto& i) { return SameRuntime(target, i); }) ||
+        (icon && std::ranges::count_if(live, [&](const auto& i) { return IconKey(i, settings.iconMatch) == keys.front(); }) != 1))
         return TraySupport::Fail(error, L"当前图标已变化或无法唯一区分，请刷新后重新选择。");
-    bool occupied = key != rule.key && source.count(key);
-    if (rule.scope == Scope::Icon)
-        for (const auto& candidate : CandidateKeys(target, settings.iconMatch))
-            occupied |= candidate != rule.key && source.count(candidate);
-    if (occupied)
-        return TraySupport::Fail(error, L"目标已有规则，请先处理已有规则，避免覆盖。");
+    for (const auto& key : keys)
+        if (key != rule.key && source.contains(key))
+            return TraySupport::Fail(error, L"目标已有规则，请先处理已有规则，避免覆盖。");
     source.erase(previous);
-    source[key] = rule.group;
+    source[keys.front()] = rule.group;
     error.clear();
     return true;
 }

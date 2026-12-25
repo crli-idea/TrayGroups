@@ -16,8 +16,7 @@ if (!$scope) {
     if ($LASTEXITCODE) { throw 'Cannot determine new files.' }
     $scope = @($paths | Where-Object { $_ -ne 'src/common/AppVersion.h' } | ForEach-Object {
         $area = Get-Area $_
-        if ($area -eq 'Tray core') { 'Groups' }
-        elseif ($area -in 'Configuration','Host and shared') {
+        if ($area -in 'Configuration','Host and shared') {
             'All'
         } else { $area }
     })
@@ -54,4 +53,5 @@ foreach ($name in $selected) {
         & "$PSScriptRoot\update.ps1" -Executable $smoke
     }
     elseif ($tests[$name]) { & "$PSScriptRoot\$($tests[$name]).ps1" }
+    if ($name -eq 'Groups') { & "$PSScriptRoot\core-modules.ps1" }
 }

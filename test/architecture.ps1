@@ -3,27 +3,27 @@ $source = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..\src')).Path
 $allowed = @{
     common = @()
     config = @('common')
-    tray = @('common','config')
-    explorer = @('common','tray')
-    session = @('common','config','tray','explorer')
+    Groups = @('common','config','ui','app')
     capture = @('common','config')
     wallpaper = @('common','config')
-    ui = @('common','tray','wallpaper')
+    ui = @('common','wallpaper')
     update = @('common')
-    app = @('common','config','tray','session','ui','capture','wallpaper','update')
+    app = @('common','config','Groups','ui','capture','wallpaper','update')
 }
 $units = @(& "$source\Sources.ps1" -All) + (Join-Path $source 'update\Updater.cpp')
 $hostSources = @(& "$source\Sources.ps1" -Production)
-if ($hostSources -match '\\(SshfsTarget|SshfsWatch|TrayForwarding|ResourceWindow|ScreenCaptureTimer|WallpaperPage|DesktopWallpaper)\.cpp$') {
+if ($hostSources -match '\\plugins\\Groups\\|\\(SshfsTarget|SshfsWatch|TrayForwarding|ResourceWindow|ScreenCaptureTimer|WallpaperPage|DesktopWallpaper)\.cpp$') {
     throw 'A plugin implementation leaked into the production host.'
 }
 foreach ($plugin in 'Groups','Capture','Wallpaper','Sshfs','Resources','Update') {
-    if (@(& "$source\Sources.ps1" -Plugin $plugin) -match '\\(Profile|TrayConfig|TraySession|TrayRecovery)\.cpp$') {
+    $pluginUnits = @(& "$source\Sources.ps1" -Plugin $plugin)
+    if ($plugin -ne 'Groups' -and $pluginUnits -match '\\plugins\\Groups\\') { throw "Groups leaked into $plugin" }
+    if ($plugin -eq 'Groups' -and $pluginUnits -notmatch '\\plugins\\Groups\\|\\FeatureEntry.cpp$') { throw 'Groups linked a host implementation' }
+    if ($pluginUnits -match '\\(Profile|TrayConfig)\.cpp$') {
         throw "Host settings writer leaked into $plugin"
     }
 }
 $featureHeaders = @{
-    Groups = 'GroupApi.h'
     Capture = 'CaptureTimer.h'
     Resources = 'NativeResources.h'
     Sshfs = 'SshfsWatch.h'
@@ -31,8 +31,15 @@ $featureHeaders = @{
     Update = 'UpdateHost.h'
 }
 $files = Get-ChildItem -LiteralPath $source -File -Recurse | Where-Object Extension -in '.cpp','.h','.inl'
+$groupDir = (Resolve-Path "$source\..\plugins\Groups").Path
+$files += Get-ChildItem -LiteralPath $groupDir -File | Where-Object Extension -in '.cpp','.h'
+function RelativePath($path) {
+    if ($path.StartsWith("$groupDir\")) { return "Groups\$([IO.Path]::GetFileName($path))" }
+    if (!$path.StartsWith("$source\")) { throw "Invalid source path: $path" }
+    $path.Substring($source.Length + 1)
+}
 foreach ($file in $files) {
-    $relative = $file.FullName.Substring($source.Length + 1)
+    $relative = RelativePath $file.FullName
     $module = $relative.Split('\')[0]
     if (!$allowed.ContainsKey($module)) { throw "Unknown source module in $relative" }
     if ($file.Extension -eq '.cpp' -and $file.FullName -notin $units) { throw "Missing build source $relative" }
@@ -47,8 +54,14 @@ foreach ($file in $files) {
         if ($file.Name -in 'SettingsWindow.cpp','Dialogs.h','SettingsDraft.h' -and
             [IO.Path]::GetFileName($include) -eq 'Application.h') { throw "$relative must not depend on the host" }
         $target = (Resolve-Path -LiteralPath (Join-Path $file.DirectoryName $include)).Path
-        if (!$target.StartsWith("$source\", [StringComparison]::OrdinalIgnoreCase)) { throw "$relative includes outside src, $include" }
-        $dependency = $target.Substring($source.Length + 1).Split('\')[0]
+        $dependency = (RelativePath $target).Split('\')[0]
+        if ($module -eq 'app' -and $dependency -eq 'Groups' -and [IO.Path]::GetFileName($target) -notin 'GroupApi.h','TrayPopup.h') {
+            throw "$relative bypasses the Groups interface with $include"
+        }
+        if ($module -eq 'Groups' -and $dependency -ne 'Groups' -and
+            (RelativePath $target) -notmatch '^(common\\|config\\(PortableIni|TrayConfig)\.h$|ui\\(TraySettingsIds|UiStyle)\.h$|app\\FeatureApi\.h$)') {
+            throw "$relative must not depend on $include"
+        }
         if ($dependency -ne $module -and $dependency -notin $allowed[$module]) { throw "$relative -> $include" }
     }
 }

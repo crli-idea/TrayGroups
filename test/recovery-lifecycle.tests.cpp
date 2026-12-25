@@ -370,6 +370,8 @@ static void PortableTests(HINSTANCE instance, const std::wstring& binary) {
         L"[Settings]\nFoldOriginalIcons=1\nDebugLogging=1\n[Icons]\n" + IconKey(a, L"path-guid") + L"=Test\n" + IconKey(b, L"path-guid") + L"=Test\n";
     DeleteFileW(Config::Path(folder).c_str());
     WriteText(folder + L"\\groups.ini", config);
+    auto groupsDll = folder + L"\\plugins\\Groups.dll";
+    auto detached = groupsDll + L".detached";
     for (bool crash : {true, false}) {
         PROCESS_INFORMATION p         = StartPortable(folder, L"--background");
         bool                hiddenNow = p.hProcess && Until([&] {
@@ -396,6 +398,9 @@ static void PortableTests(HINSTANCE instance, const std::wstring& binary) {
                     PostMessageW(host, WM_COMMAND, ToggleId(PluginId::Groups), 0);
                     Check(Until([&] { return VisibleAtRuntime(a.runtime) && PresentHidden(8102); }),
                           L"disabling Groups restores the owned icon and leaves the originally hidden one alone");
+                    Check(Until([&] { return MoveFileExW(groupsDll.c_str(), detached.c_str(), MOVEFILE_REPLACE_EXISTING) != FALSE; }),
+                          L"disabling Groups releases the DLL even while the recovery guard waits");
+                    Check(MoveFileW(detached.c_str(), groupsDll.c_str()), L"replacement DLL is available for hot reload");
                     Config::Node saved;
                     Check(Config::Read(Config::Path(folder), saved) && !saved.Plugin(L"groups").Flag(L"enabled", true) &&
                               saved.Plugin(L"groups").Flag(L"fold_original_icons") && ReadText(folder + L"\\groups.ini") == config,
@@ -433,6 +438,7 @@ static void PortableTests(HINSTANCE instance, const std::wstring& binary) {
     app.tray.WriteRecovery();
     app.tray.recovery.records.clear();
     NativeVisibility(a, true);
+    Check(MoveFileExW(groupsDll.c_str(), detached.c_str(), MOVEFILE_REPLACE_EXISTING), L"remove Groups.dll from the test installation");
     PROCESS_INFORMATION repair   = StartPortable(folder, L"--restore");
     bool                finished = repair.hProcess && WaitForSingleObject(repair.hProcess, 8000) == WAIT_OBJECT_0;
     DWORD               code     = 99;
@@ -442,6 +448,8 @@ static void PortableTests(HINSTANCE instance, const std::wstring& binary) {
             TerminateProcess(repair.hProcess, 44);
         CloseHandle(repair.hProcess);
     }
+    Check(GetFileAttributesW(groupsDll.c_str()) == INVALID_FILE_ATTRIBUTES && MoveFileW(detached.c_str(), groupsDll.c_str()),
+          L"emergency recovery does not reinstall a removed plugin");
     Check(finished && code == 0 && VisibleAtRuntime(a.runtime) && PresentHidden(8102),
           L"standalone --restore recovers from the INI with no resident app or guard");
     Check(GetFileAttributesW(app.tray.recovery.path.c_str()) == INVALID_FILE_ATTRIBUTES,

@@ -1140,7 +1140,7 @@ static int UiSelfTest(bool layoutOnly) {
     b.tip           = L"音量";
     TrayItem d      = a;
     d.path          = L"D:\\Other\\explorer.exe";
-    app.sheet.Fill({a, b, d});
+    app.sheet.Fill(std::vector<TrayItem>{a, b, d});
     ListView_SetItemState(app.sheet.list, 0, LVIS_SELECTED | LVIS_FOCUSED, LVIS_SELECTED | LVIS_FOCUSED);
     COMBOBOXINFO box = {};
     box.cbSize       = sizeof(box);

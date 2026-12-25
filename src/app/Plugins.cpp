@@ -12,6 +12,15 @@ std::wstring Directory(const std::wstring& root) {
     return root + L"\\plugins";
 }
 
+bool Extract(UINT id, const std::wstring& path, PendingFile& file) {
+    auto resource = FindResourceW(nullptr, MAKEINTRESOURCEW(id), RT_RCDATA);
+    if (!resource)
+        return false;
+    auto bytes = LockResource(LoadResource(nullptr, resource));
+    auto size  = SizeofResource(nullptr, resource);
+    return bytes && size && file.Write(path, bytes, size);
+}
+
 // The updater also distributes the EXE alone. Bootstrap only a new directory,
 // so removing a DLL from an existing installation is respected.
 void Bootstrap(const std::wstring& root) {
@@ -24,14 +33,9 @@ void Bootstrap(const std::wstring& root) {
         return;
     size_t count = 0;
     for (auto name : names) {
-        auto resource = FindResourceW(nullptr, MAKEINTRESOURCEW(302 + count), RT_RCDATA);
-        if (!resource)
-            break;
-        auto        bytes = LockResource(LoadResource(nullptr, resource));
-        auto        size  = SizeofResource(nullptr, resource);
-        auto        path  = staging + L"\\" + name + L".dll";
+        auto        path = staging + L"\\" + name + L".dll";
         PendingFile file;
-        if (!bytes || !size || !file.Write(path, bytes, size) || !file.Commit(path, false))
+        if (!Extract(302 + count, path, file) || !file.Commit(path, false))
             break;
         ++count;
     }
@@ -62,7 +66,7 @@ Plugins::Plugins() {
 }
 
 // 两种接口只在解析导出函数时分流。配置校验失败时，调用方负责撤销新加载的 DLL。
-std::wstring Plugins::Module::Open(Application& app) {
+std::wstring Plugins::Module::Open(Application& app, const std::wstring& file) {
 #ifdef NATIVE_TEST_BUILD
     if (!External()) {
         feature = testPlugins[Index()];
@@ -70,7 +74,7 @@ std::wstring Plugins::Module::Open(Application& app) {
     }
 #endif
     auto                                        name = key.starts_with(L"DLL.") ? key.substr(4) : key;
-    auto                                        path = Directory(app.tray.root) + L"\\" + name + L".dll";
+    auto                                        path = file.empty() ? Directory(app.tray.root) + L"\\" + name + L".dll" : file;
     NativeHandles::Unique<HMODULE, FreeLibrary> dll(
         LoadLibraryExW(path.c_str(), nullptr, LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_SYSTEM32));
     if (!dll)
@@ -86,7 +90,7 @@ std::wstring Plugins::Module::Open(Application& app) {
         extension = api;
     } else {
         using Query = const Plugin*(WINAPI*)(DWORD, size_t, size_t, void (*)(const std::wstring&));
-        auto query  = reinterpret_cast<Query>(GetProcAddress(dll, "TrayGroupsFeatureV3"));
+        auto query  = reinterpret_cast<Query>(GetProcAddress(dll, Id() == PluginId::Groups ? "TrayGroupsFeatureV4" : "TrayGroupsFeatureV3"));
         auto api    = query ? query(__GNUC__ * 100 + __GNUC_MINOR__, sizeof(FeatureHost), sizeof(Plugin), DebugLog::Write) : nullptr;
         if (!api || api->id != Id() || (Id() == PluginId::Capture && !api->capture) || (Id() == PluginId::Wallpaper && !api->wallpaper) ||
             (Id() == PluginId::Groups && !api->groups))
@@ -127,6 +131,38 @@ std::optional<int> Plugins::Helper(Application& app, const std::wstring& args) {
         !item->Load(app, profile).empty())
         return ERROR_INVALID_PARAMETER;
     return item->feature->helper ? item->feature->helper(args, profile.Plugin(L"sshfs")) : ERROR_PROC_NOT_FOUND;
+}
+
+// 禁用或移除插件后仍可恢复。看护用私有副本，等待期间不会锁住可热替换的 Groups.dll。
+// 临时文件的生命周期覆盖 DLL，退出前先释放 DLL，再删除文件。
+int Plugins::RunGroups(Application& app, const std::wstring& command, HWND existing) {
+    Call  guard(*this);
+    auto& tray    = app.tray;
+    bool  restore = command.empty() || command == L"--restore";
+    if (restore && tray.recovery.records.empty() && GetFileAttributesW(tray.recovery.path.c_str()) == INVALID_FILE_ATTRIBUTES &&
+        GetLastError() == ERROR_FILE_NOT_FOUND) {
+        tray.recovery.healthy = true;
+        return 0;
+    }
+    PendingFile file;
+    Module      helper{L"Groups", L"", ToggleId(PluginId::Groups)};
+    auto        api = enabled.Groups();
+    if (!api) {
+        if (command.starts_with(L"--recovery-watch ") || !helper.Open(app).empty()) {
+            wchar_t temp[MAX_PATH + 1]{};
+            auto    n = GetTempPathW(std::size(temp), temp);
+            if (!n || n >= std::size(temp) || !Extract(303, std::wstring(temp) + L"TrayGroups.Groups", file) ||
+                !helper.Open(app, file.Path()).empty()) {
+                tray.recovery.healthy = false;
+                app.LogError(L"无法加载分组插件或内嵌恢复副本");
+                return 2;
+            }
+        }
+        api = helper.feature->groups;
+    }
+    if (restore)
+        return api->restore(tray, !command.empty()) ? 0 : 1;
+    return api->command(tray, command, existing);
 }
 
 bool Plugins::TrayActive() const {
@@ -194,6 +230,8 @@ void Plugins::Configure(Application& app, const Config::Node& profile, bool relo
         if (reopen)
             DestroyWindow(app.sheet.window);
     }
+    if (started && enabled.Groups() && !next.Groups() && app.Running())
+        app.DisableGroups();
     auto previous = std::exchange(enabled, next);
     for (auto& item : builtins) {
         bool was = started && previous.Has(item.Id());
@@ -203,12 +241,9 @@ void Plugins::Configure(Application& app, const Config::Node& profile, bool relo
             if (plugin->configure)
                 plugin->configure(app, profile.Plugin(Lower(item.key)), !was);
             if (item.Id() == PluginId::Groups && (was || app.tray.recovery.Complete()))
-                app.tray.Refresh(was && !app.tray.rules.config.foldIcons);
-        } else {
-            if (was && item.Id() == PluginId::Groups && app.Running())
-                app.DisableGroups();
+                plugin->groups->refresh(app.tray, was && !app.tray.rules.config.foldIcons);
+        } else
             item.Unload(was);
-        }
     }
     started = true;
     if (reopen)

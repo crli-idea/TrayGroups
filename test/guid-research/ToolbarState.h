@@ -3,7 +3,7 @@
 #include <commctrl.h>
 #include <cstdint>
 #include <map>
-#include "../../src/tray/TrayTypes.h"
+#include "../../plugins/Groups/TrayTypes.h"
 
 namespace GuidResearch {
 // 只读核对真实工具栏状态。GetRect 在本机隐藏后仍可能返回缓存矩形，不能作为隐藏依据。

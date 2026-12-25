@@ -4,7 +4,7 @@ $ErrorActionPreference = 'Stop'
 $output = Join-Path $PSScriptRoot '..\build\guid-research'
 New-Item -ItemType Directory -Path $output -Force | Out-Null
 $binary = Join-Path $output 'guid-probe.exe'
-& $compiler @compileFlags -g -municode -mwindows -Wall -Wextra -o $binary "$PSScriptRoot\guid-probe.cpp" "$PSScriptRoot\..\..\src\explorer\TrayGuid.cpp" -lole32 -luuid -luser32 -lshell32
+& $compiler @compileFlags -g -municode -mwindows -Wall -Wextra -o $binary "$PSScriptRoot\guid-probe.cpp" "$PSScriptRoot\..\..\plugins\Groups\TrayGuid.cpp" -lole32 -luuid -luser32 -lshell32
 if ($LASTEXITCODE -ne 0) { throw 'GUID probe build failed.' }
 $report = Join-Path $output 'com-snapshot.txt'
 Set-Content -LiteralPath $report -Value 'Probe has not completed yet.' -Encoding UTF8

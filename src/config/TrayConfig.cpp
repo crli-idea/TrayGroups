@@ -5,10 +5,14 @@
 
 namespace TrayConfig {
 using namespace TraySupport;
-std::set<std::wstring> Settings::GroupNames() const {
+// 三类规则的 YAML 名称与成员只定义一次，读、写和列出分组都用同一张表。
+static constexpr std::pair<const wchar_t*, decltype(&Settings::assignments)> RuleSets[]{{L"programs", &Settings::programAssignments},
+                                                                                        {L"paths", &Settings::pathAssignments},
+                                                                                        {L"icons", &Settings::assignments}};
+std::set<std::wstring>                                                       Settings::GroupNames() const {
     std::set<std::wstring> groups;
-    for (const auto* rules : {&assignments, &pathAssignments, &programAssignments})
-        for (const auto& rule : *rules)
+    for (auto [name, member] : RuleSets)
+        for (const auto& rule : this->*member)
             if (!rule.second.empty())
                 groups.insert(rule.second);
     return groups;
@@ -25,7 +29,7 @@ void Settings::Parse(const Config::Node& profile) {
     debugLogging = host.Flag(L"debug_logging", true);
     foldIcons    = groups.Flag(L"fold_original_icons", true);
     auto mode    = groups.Get(L"icon_match");
-    if (std::find(std::begin(MatchModes), std::end(MatchModes), mode) != std::end(MatchModes))
+    if (std::ranges::find(MatchModes, mode) != std::end(MatchModes))
         iconMatch = mode;
     auto& fields = groups.At(L"panel");
     auto  number = [&](const wchar_t* key, int& value, Range range) {
@@ -46,14 +50,10 @@ void Settings::Parse(const Config::Node& profile) {
                 panel.groupOrder.push_back(name);
         }
     }
-    auto read = [&](const wchar_t* name, auto& rules) {
+    for (auto [name, member] : RuleSets)
         for (auto& [key, item] : groups.At(name).fields)
             if (item.value)
-                rules[key] = *item.value;
-    };
-    read(L"programs", programAssignments);
-    read(L"paths", pathAssignments);
-    read(L"icons", assignments);
+                (this->*member)[key] = *item.value;
     auto& window = host.At(L"window");
     if (window.At(L"left").value && window.At(L"top").value)
         position = WindowPosition{_wtoi(window.Get(L"left").c_str()), _wtoi(window.Get(L"top").c_str())};
@@ -72,15 +72,12 @@ void Settings::Stage(Config::Node& groups) const {
     order.sequence = true;
     for (size_t i = 0; i < panel.groupOrder.size(); ++i)
         order.Set(std::to_wstring(i), panel.groupOrder[i]);
-    auto write = [&](const wchar_t* name, const auto& rules) {
+    for (auto [name, member] : RuleSets) {
         auto& target = groups[name];
         target       = {};
-        for (auto& [key, value] : rules)
+        for (auto& [key, value] : this->*member)
             target.Set(Lower(key), value);
-    };
-    write(L"programs", programAssignments);
-    write(L"paths", pathAssignments);
-    write(L"icons", assignments);
+    }
 }
 bool RefineIconRule(const std::wstring& path, const std::wstring& oldKey, const std::wstring& newKey, const std::wstring& group) {
     Config::Transaction change(path);

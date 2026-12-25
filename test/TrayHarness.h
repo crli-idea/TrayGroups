@@ -9,8 +9,8 @@
 #include "../src/common/DebugLog.h"
 #include "../src/common/NativeResources.h"
 #include "../src/ui/WallpaperPage.h"
-#include "../src/ui/TrayInspector.h"
-#include "../src/ui/TrayList.h"
+#include "../plugins/Groups/TrayInspector.h"
+#include "../plugins/Groups/TrayList.h"
 #include "../src/update/UpdateHost.h"
 #include <windowsx.h>
 #include <wtsapi32.h>
@@ -19,8 +19,8 @@ using namespace TrayIdentity;
 using TrayPanel::FriendlyIconName;
 static Application app;
 static std::wstring ControlText(HWND control){return Trim(WindowText(control));}
-#include "../src/explorer/Toolbar.h"
-#include "../src/explorer/TrayAccess.h"
+#include "../plugins/Groups/Toolbar.h"
+#include "../plugins/Groups/TrayAccess.h"
 using namespace Explorer;
 using TrayPanel::CallbackSequence;
 #include "../src/capture/ScreenCaptureTimer.cpp"

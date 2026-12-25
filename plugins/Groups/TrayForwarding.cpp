@@ -1,12 +1,20 @@
-#include "../common/Win32.h"
+#include "../../src/common/Win32.h"
 
-#include "../common/DebugLog.h"
-#include "../explorer/Toolbar.h"
-#include "../explorer/TrayAccess.h"
+#include "../../src/common/DebugLog.h"
+#include "Toolbar.h"
+#include "TrayAccess.h"
 #include "TraySession.h"
 
 using namespace Explorer;
 using namespace TraySupport;
+void TraySession::CloseClickOverflow() {
+    auto overflow = std::exchange(openedOverflow, nullptr);
+    if (!overflow || overflow != FindWindowW(L"NotifyIconOverflowWindow", nullptr))
+        return;
+    // Esc 只收起，不会在 Explorer 正自行收起时反向打开。
+    if (IsWindowVisible(overflow))
+        PostMessageW(overflow, WM_KEYDOWN, VK_ESCAPE, 1);
+}
 // 点击只投递一次，窗口与进程生命周期在派发前再次核验。
 bool TraySession::Dispatch(const TrayItem& item, int action, POINT pos) {
     if (!item.runtime.Valid() || !CurrentOwner(item)) {

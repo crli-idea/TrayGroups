@@ -46,13 +46,15 @@ plugins:
 
 ## 检查更新
 
-从内部插件 V2 升级到 V3 时，请使用完整 ZIP 同步替换 EXE 和项目 DLL。仅更新 EXE 不会替换旧 DLL。
+从 1.19.x 升级到 1.20.0 时请使用完整 ZIP，至少同步替换 `TrayGroups.exe` 和 `plugins/Groups.dll`。仅更新 EXE 不会替换旧 DLL，旧分组接口将被拒绝加载。
 
 从 1.12.0 起，右键托盘的 **T → 检查更新**，或者打开 **设置 → 关于 → 检查更新**。仅在手动点击时连接 GitHub，可在检查或下载时取消。发现新版会显示当前版本与新版本，确认后才下载并安装。首次安装请下载 ZIP。
 
 更新器会核对下载的 SHA-256 和程序版本。安装前请应用或取消编辑中的设置。程序会等待截图写完、还原图标、退出恢复看护，然后只替换 `TrayGroups.exe` 并在后台重新启动。`groups.yml`、已有截图和壁纸沿用原文件。单独运行新版 EXE 且程序旁缺少 `plugins/` 目录时，首次启动会从内嵌资源初始化七个 DLL。已有目录沿用当前插件版本，升级整套程序时请同时复制便携包内的 DLL。更新器运行文件位于 `data/TrayGroups.Update.exe`，旧版备份为 `data/backup/TrayGroups-previous.exe`。如果新版启动失败或在最初 2.5 秒内退出，更新器会尝试回退并启动旧版。
 
 ## 版本记录
+
+1.20.0 将托盘扫描、匹配、折叠、点击、面板和恢复独立编入 `plugins/Groups.dll`。升级时一起替换 EXE 和 Groups.dll，保留原来的 groups.yml。其余插件接口不变。
 
 1.19.1 精简 SSHFS、截图、壁纸和更新。SSHFS 使用一个计时器管理各盘子进程，壁纸识别窗口随插件释放。新增按改动选择插件的独立回归。
 
@@ -320,26 +322,26 @@ plugins:
 
 ```mermaid
 flowchart TD
-    app --> session --> explorer --> tray --> config
-    session --> tray
-    app --> tray
-    app --> ui --> tray
-    ui --> wallpaper --> config
-    app --> capture --> config
-    app --> update
+    app[Win32 宿主] --> config[YAML 读写与提交]
+    app --> api[GroupApi]
+    api --> groups[Groups.dll]
+    groups --> scan[Explorer 扫描与地址核验]
+    groups --> panel[面板与分组编辑]
+    groups --> recovery[恢复日志与看护]
+    app --> other[其他独立插件]
 ```
 
 | 要修改的行为 | 从这里开始 |
 | --- | --- |
 | 插件注册、启停与事件分发 | `src/app/Plugins.cpp` 管理项目 DLL、T 和独立扩展。共享加载、开关写入与回滚流程，按各自 ABI 校验入口。 |
 | 程序启动、消息循环、退出 | `src/app/TrayGroups.cpp`、`Application.h`、`AppEvents.h` |
-| 图标扫描后的冲突细分、批量折叠和恢复 | `src/session/TraySession.cpp`、`TrayRecovery.cpp`。同一 `TraySession` 持有规则、图标、恢复记录和看护句柄 |
-| 图标分组、唯一性、面板顺序、回调协议、失效规则 | `src/tray/`。`TrayIdentity` 按快照建立候选键索引，`TrayPanel` 和 `TrayDiagnostics` 处理分组显示和规则诊断 |
-| 读取 Explorer、核对 GUID、显隐和点击前复验 | `src/explorer/`。`Toolbar` 读取工具栏，`TrayGuid` 读取注册快照，`TrayAccess` 结合调用者提供的恢复记录核验地址 |
-| T 面板和原程序点击 | `src/ui/TrayPopup.cpp` 显示快照并上报所选图标和操作。`src/session/TrayForwarding.cpp` 重新核验图标身份并转发点击。分组插件负责安排点击后的折叠检查 |
+| 图标扫描后的冲突细分、批量折叠和恢复 | `plugins/Groups/TraySession.cpp`、`TrayRecovery.cpp`。同一 `TraySession` 持有规则、图标、恢复记录和看护句柄 |
+| 图标分组、唯一性、面板顺序、回调协议、失效规则 | `plugins/Groups/`。`TrayIdentity` 按快照建立候选键索引，`TrayPanel` 和 `TrayDiagnostics` 处理分组显示和规则诊断 |
+| 读取 Explorer、核对 GUID、显隐和点击前复验 | `plugins/Groups/`。`Toolbar` 读取工具栏，`TrayGuid` 读取注册快照，`TrayAccess` 结合调用者提供的恢复记录核验地址 |
+| T 面板和原程序点击 | `plugins/Groups/TrayPopup.cpp` 显示快照并上报所选图标和操作。`plugins/Groups/TrayForwarding.cpp` 重新核验图标身份并转发点击。分组插件负责安排点击后的折叠检查 |
 | 设置窗口、资源窗口 | `src/app/SettingsWindow.cpp` 持有编辑草稿。`src/app/plugins/Resources.cpp` 自行管理资源窗口，按需读取宿主返回的统计值 |
 | 托盘菜单和共用命令 | `src/app/TrayMenu.cpp`。窗口通过 `WM_COMMAND` 请求宿主执行菜单操作，命令编号与同名按钮共用 |
-| 共用控件、图标详情和壁纸属性页 | `src/ui/`。`UiStyle.h` 管理通用控件，`TrayList.h` 供设置列表和 T 面板绘制图标、提供提示。窗口接收数据或草稿引用 |
+| 共用控件、图标详情和壁纸属性页 | `src/ui/`。`UiStyle.h` 管理通用控件，`plugins/Groups/TrayList.h` 供设置列表和 T 面板绘制图标、提供提示。窗口接收数据或草稿引用 |
 | 设置应用与文件格式 | `src/app/SettingsDraft.h` 管理图标列表、编辑预览和各页提交，`src/config/Profile.cpp` 只在宿主中解析 YAML、导入旧配置和提交文件，`Node.h` 提供单个插件的内存配置。`TrayConfig.cpp` 读写分组配置，`TrayRecovery.cpp` 单独校验恢复记录 |
 | 截图、壁纸、更新 | 分别在 `src/capture/`、`src/wallpaper/` 和 `src/update/` |
 | 版本、文件、句柄、资源采样和日志 | `src/common/`。主程序、更新器和资源脚本共用 `AppVersion.h` |
@@ -351,20 +353,21 @@ flowchart TD
 powershell -NoProfile -ExecutionPolicy Bypass -File .\test\changed.ps1 -Plugin Sshfs
 ~~~
 
-独立测试宿主只加载所选 DLL，检查加载、调用、停止和再次加载，然后运行对应专项测试。`-RealCapture` 仅在选中 Capture 时额外实拍一次，输出在 `test/build/isolated/`。正式版本仍需重新构建 EXE，将最新插件嵌入资源。
+独立测试宿主只加载所选 DLL，检查加载、调用、停止和再次加载，然后运行对应专项测试。Groups 还检查图标列表和面板、窗口类注销、命令行、分组规则和配置。`-RealCapture` 仅在选中 Capture 时额外实拍一次，输出在 `test/build/isolated/`。正式版本仍需重新构建 EXE，将最新插件嵌入资源。
 
-运行 `.\test\plugin-lines.ps1` 统计插件入口、实现和头文件的物理行数，包括注释和空行。共享托盘核心、配置和宿主分别列出，每个文件只计一次。
+运行 `.\test\plugin-lines.ps1` 统计插件入口、实现和头文件的物理行数，包括注释和空行。Groups 包括托盘扫描、身份匹配、折叠恢复、点击转发、分组面板与详情、分组配置和托盘 CLI。宿主编译的分组配置文件 `src/config/TrayConfig.*` 也归入 Groups，每个文件只计一次。
 
 ### 开发和替换 DLL
 
-Win32 宿主负责消息循环、插件菜单、共享设置窗口和退出恢复。只读命令行和紧急图标恢复可在插件缺失时使用。
+Win32 宿主负责消息循环、菜单、共享设置窗口、YAML 提交和退出协调。分组入口在 `plugins/Groups/Groups.cpp`，接口在 `plugins/Groups/GroupApi.h`。分组实现只编译进 Groups.dll。关闭插件时先关闭相关窗口并恢复图标，再卸载 DLL。看护使用 EXE 内嵌的插件副本，避免锁住安装目录的 DLL。插件缺失时，`--list`、`--panel` 和紧急恢复可临时加载内嵌副本，不会重新安装插件。
 
 - 独立扩展采用 `src/common/PluginApi.h` 的 C 接口。参考 `plugins/TrayIcon.cpp` 或最小样例 `test/PluginFixture.cpp`。导出 `TrayGroupsPluginV1`，提供 `start`、`stop` 及可选的 `notify`。回调运行在宿主 UI 线程，启动失败应清理已申请的资源。停止回调返回前要释放窗口、定时器、钩子并结束工作线程。
-- 分组、资源、截图、壁纸、SSHFS 和更新使用项目内部的 `TrayGroupsFeatureV3` 接口。项目插件只依赖 `src/app/FeatureApi.h` 和自身模块，不得包含宿主或其他插件的实现头。只有分组插件的专用回调接收托盘会话。各 DLL 在同一个进程运行，接口隔离不提供进程级故障隔离。每个 DLL 使用同一版本的项目头文件及 MinGW 工具链。宿主检查接口版本、编译器版本、结构大小和插件身份。更改共享接口布局时同步升级接口和相关模块。
+- 分组使用 `TrayGroupsFeatureV4`，资源、截图、壁纸、SSHFS 和更新使用 `TrayGroupsFeatureV3` 接口。项目插件只依赖 `src/app/FeatureApi.h` 和自身模块，不得包含宿主或其他插件的实现头。只有分组插件的专用回调接收托盘会话。各 DLL 在同一个进程运行，接口隔离不提供进程级故障隔离。每个 DLL 使用同一版本的项目头文件及 MinGW 工具链。宿主检查接口版本、编译器版本、结构大小和插件身份。更改共享接口布局时同步升级接口和相关模块。
 - 既有 DLL 可单独构建。项目源码只改一个功能时，用 `-Name` 指定对应插件。自定义扩展用 `-Source` 指定源文件，文件名可使用英文字母、数字、下划线和短横线。默认输出目录为 `test/build/plugins/`。
 
 ```powershell
 .\build-plugin.ps1 -Name TrayIcon
+.\build-plugin.ps1 -Name Groups
 .\build-plugin.ps1 -Name Sshfs
 .\build-plugin.ps1 -Source .\MyPlugin.cpp
 ```
@@ -439,7 +442,7 @@ plugins:
 
 运行 `build.ps1` 构建宿主及七个插件 DLL。截图源码在 `src/capture/`，截图测试在 `test/capture/`，所有新编译产物写入 `test/build/`。运行 `test/run-all.ps1` 执行全部测试。
 
-运行 `.\package.ps1 -Version v1.19.1` 生成 `.\TrayGroups-v1.19.1-windows-x64.zip`。便携包包含 `TrayGroups.exe`、`plugins/` 下的七个 DLL、干净的默认模板 `defaults/groups.yml`、README 和两张 `resources/` 壁纸。YAML 模板位于 `defaults/`，不包含个人分组或恢复记录。升级时保留自己已有的配置和恢复文件。打包脚本检查文件是否齐全，并校验版本标签与 EXE 版本一致。
+运行 `.\package.ps1 -Version v1.20.0` 生成 `.\TrayGroups-v1.20.0-windows-x64.zip`。便携包包含 `TrayGroups.exe`、`plugins/` 下的七个 DLL、干净的默认模板 `defaults/groups.yml`、README 和两张 `resources/` 壁纸。YAML 模板位于 `defaults/`，不包含个人分组或恢复记录。升级时保留自己已有的配置和恢复文件。打包脚本检查文件是否齐全，并校验版本标签与 EXE 版本一致。
 
 提交到 `main` 的 PR、推送到 `main` 和推送 `v*` 标签都会通过 GitHub Actions 先构建和测试，通过后才打包。在对应运行页面的 Artifacts 中可下载 Windows 便携包。推送 `v*` 标签时会额外自动创建 Release，上传便携包、同一次构建的 `TrayGroups.exe` 和 `TrayGroups-update.txt`。更新清单只有一行，格式为 `v主版本.次版本.修订号 SHA256小写十六进制`。Release 需要仓库允许 Actions 的 `GITHUB_TOKEN` 写入内容。
 
@@ -449,7 +452,7 @@ plugins:
 
 本机发布版构建并验证通过后，更新 `C:\Small Soft\Tiny\TrayGroups\`。先用旧版 `TrayGroups.exe --stop` 正常退出，等待托盘图标恢复及主进程、恢复看护进程退出，再用 `test\build\TrayGroups.exe` 替换安装目录里的 EXE，同步 `test/build/plugins/` 下的七个项目 DLL，最后运行安装目录里的 `TrayGroups.exe --background` 并确认新版本已启动。沿用安装目录中的 `groups.yml`、恢复记录、截图及壁纸资源。更新前后核对配置文件哈希。
 
-以本次版本为例，提交后执行 `git tag -a v1.19.1 -m "TrayGroups v1.19.1"`，再执行 `git push origin main v1.19.1`，最后确认 Actions 成功且 Release 的便携包可下载。
+以本次版本为例，提交后执行 `git tag -a v1.20.0 -m "TrayGroups v1.20.0"`，再执行 `git push origin main v1.20.0`，最后确认 Actions 成功且 Release 的便携包可下载。
 
 ## 本地调试日志
 

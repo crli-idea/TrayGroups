@@ -7,7 +7,7 @@ New-Item -ItemType Directory -Path $output -Force | Out-Null
 . (Join-Path $PSScriptRoot '..\src\Toolchain.ps1')
 # Link the real tray session without the window host, UI, capture or wallpaper implementations.
 $sources = @(Join-Path $PSScriptRoot 'tray-cli.tests.cpp')
-$sources += & "$project\src\Sources.ps1" | Where-Object { $_ -match '\\(session|explorer|tray|config)\\' }
+$sources += & "$project\src\Sources.ps1" | Where-Object { $_ -match '\\config\\|\\plugins\\Groups\\(Tray(?!Popup|Inspector))' }
 $binary = Join-Path $output 'tray-cli.tests.exe'
 $fixture = Join-Path $PSScriptRoot 'fixtures\panel.yml'
 & $compiler @compileFlags -s -municode -o $binary @sources -luser32 -lgdi32 -lole32 -luuid -lshell32 -lpsapi -lyaml

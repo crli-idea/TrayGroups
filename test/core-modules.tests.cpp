@@ -2,8 +2,8 @@
 #include "../src/common/TraySupport.h"
 #include "../src/config/TrayConfig.h"
 #include "../src/config/Profile.h"
-#include "../src/tray/TrayDiagnostics.h"
-#include "../src/tray/TrayIdentity.h"
+#include "../plugins/Groups/TrayDiagnostics.h"
+#include "../plugins/Groups/TrayIdentity.h"
 #include <commctrl.h>
 #include <iostream>
 

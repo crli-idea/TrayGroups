@@ -1,7 +1,7 @@
 #pragma once
+#include "../../plugins/Groups/GroupApi.h"
 #include "../capture/CaptureTimer.h"
 #include "../config/Profile.h"
-#include "../session/TraySession.h"
 #include "../ui/WallpaperPage.h"
 #include "Plugins.h"
 
@@ -14,37 +14,7 @@ struct SettingsDraft {
     std::vector<TrayPanel::Decision> rows;
     PluginSet                        plugins;
     Config::Node                     baseline;
-    void                             Populate(const TraySession& session, std::vector<TrayItem> scan) {
-        session.Match(draft, scan);
-        auto model = TrayPanel::Build(std::move(scan), draft.config);
-        icons      = std::move(model.icons);
-        rows       = std::move(model.rows);
-    }
-    TrayIdentity::EditResult Assign(const TraySession& session, TrayIdentity::Scope kind, const std::wstring& group,
-                                    const std::vector<int>& selected) {
-        auto live   = kind == TrayIdentity::Scope::Icon && !selected.empty() ? session.ScanIcons(false) : std::vector<TrayItem>{};
-        auto result = draft.Assign(kind, group, selected, icons, live);
-        if (result == TrayIdentity::EditResult::Applied) {
-            session.Match(draft, icons);
-            rows.clear();
-            for (const auto& icon : icons)
-                rows.push_back(TrayPanel::Decide(icon, draft.config));
-        }
-        return result;
-    }
-    std::optional<TrayItem> Inspect(const TraySession& session, size_t row) const {
-        if (row >= icons.size())
-            return {};
-        auto live    = session.ScanIcons(false);
-        auto preview = draft;
-        session.Match(preview, live);
-        for (auto& item : live)
-            if (TrayIdentity::SameRuntime(item, icons[row])) {
-                TrayPanel::ApplyHint(item, draft.config);
-                return std::move(item);
-            }
-        return {};
-    }
+    GroupEditor                      Editor(const TraySession& session) { return {session, draft, icons, rows}; }
     struct Changes {
         bool saveConfig, refreshTray;
     };

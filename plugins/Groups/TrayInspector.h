@@ -1,5 +1,5 @@
 #pragma once
-#include "../tray/TrayDiagnostics.h"
+#include "TrayDiagnostics.h"
 #include <functional>
 namespace TrayInspector {
 using ReadIcons = std::function<std::vector<TrayItem>()>;

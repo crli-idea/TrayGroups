@@ -1,6 +1,6 @@
 #pragma once
-#include "../tray/TrayPanel.h"
 #include "TrayGuid.h"
+#include "TrayPanel.h"
 
 // 调用方提供本次恢复记录。扫描不会修改分组、窗口或恢复文件。
 namespace Explorer {

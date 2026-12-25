@@ -1,5 +1,5 @@
 #include "TrayPopup.h"
-#include "../common/TraySupport.h"
+#include "../../src/common/TraySupport.h"
 #include "TrayList.h"
 
 static constexpr UINT PopupStatusTimer = 2201;
@@ -76,13 +76,13 @@ static LRESULT CALLBACK PanelControlProc(HWND control, UINT message, WPARAM w, L
                 SetFocus(next);
             return 0;
         }
-        if (control == panel.list && (w == VK_RETURN || w == VK_APPS || (w == VK_F10 && GetKeyState(VK_SHIFT) < 0))) {
-            panel.PerformTile(ListView_GetNextItem(panel.list, -1, LVNI_FOCUSED), w == VK_RETURN ? 0 : 2, true);
-            return 0;
-        }
         // 键盘移动、滚动后不能再触发旧位置待定的单击。
         if (control == panel.list) {
             panel.CancelClick();
+            if (w == VK_RETURN || w == VK_APPS || (w == VK_F10 && GetKeyState(VK_SHIFT) < 0)) {
+                panel.PerformTile(ListView_GetNextItem(control, -1, LVNI_FOCUSED), w == VK_RETURN ? 0 : 2, true);
+                return 0;
+            }
             if (w == VK_END || w == VK_HOME) {
                 // 带边框的组视图只保证文字可见，选中框可能仍压在边框下。
                 // 先让列表完成键盘选择，再将首尾行完整滚进客户区。

@@ -1,5 +1,7 @@
 // 实际加载一个发布 DLL。宿主只给测试目录和窗口，不链接其他插件，也不改用户配置。
 #include "../src/app/FeatureApi.h"
+#include "../plugins/Groups/GroupApi.h"
+#include "../plugins/Groups/TrayPopup.h"
 #include "../src/capture/CaptureTimer.h"
 #include "../src/common/PluginApi.h"
 #include "../src/common/Win32.h"
@@ -91,6 +93,34 @@ static void CaptureCheck(Host& host, const Plugin& plugin, bool real) {
     printf("capture peak=%llu\n", (unsigned long long)api->peak());
     assert(api->peak() && api->peak() < 7 * 1024 * 1024);
 }
+static void GroupsCheck(Host& host, const GroupApi& api) {
+    TraySession session{.refine = nullptr};
+    TrayItem icon;
+    icon.path = L"C:\\fixture\\group.exe";
+    icon.process = L"group.exe";
+    icon.owner = host.Window();
+    icon.id = 42;
+    icon.runtime = {GetCurrentProcessId(), 1, icon.owner, 42};
+    icon.callback = WM_APP + 1;
+    icon.state = TBSTATE_HIDDEN;
+    icon.addressKnown = true;
+    auto& rules = session.rules;
+    rules.config.assignments[L"path|c:\\fixture\\group.exe"] = L"Tools";
+    std::vector<TrayItem> sample{icon}, icons;
+    std::vector<TrayPanel::Decision> rows;
+    auto list = CreateWindowW(WC_LISTVIEWW, L"", WS_CHILD | LVS_REPORT | LVS_SHAREIMAGELISTS, 0, 0, 100, 100, host.Window(), nullptr,
+                              GetModuleHandleW(nullptr), nullptr);
+    ImageListOwner images(api.populate({session, rules, icons, rows}, list, &sample));
+    assert(images && ListView_GetItemCount(list) == 1 && ImageList_GetImageCount(images) == 1);
+    DestroyWindow(list);
+    assert(icons.size() == 1 && rows.size() == 1 && rows[0].Shown() && rows[0].group == L"Tools");
+    session.icons = std::move(icons);
+    PanelWindow panel;
+    api.open(session, panel, host.Window(), {60,60});
+    assert(IsWindow(panel.window) && ListView_GetItemCount(panel.list) == 1);
+    panel.Close();
+    assert(!panel.window);
+}
 static void TrayCheck(Host& host, HMODULE dll) {
     auto query = (TG_QueryPlugin)GetProcAddress(dll, "TrayGroupsPluginV1");
     assert(query);
@@ -120,10 +150,12 @@ int wmain(int argc, wchar_t** argv) {
             TrayCheck(host, dll);
         else {
             using Query = const Plugin*(WINAPI*)(DWORD, size_t, size_t, void (*)(const std::wstring&));
-            auto query  = (Query)GetProcAddress(dll, "TrayGroupsFeatureV3");
+            auto query  = (Query)GetProcAddress(dll, name == L"Groups" ? "TrayGroupsFeatureV4" : "TrayGroupsFeatureV3");
             assert(query);
             auto plugin = query(__GNUC__ * 100 + __GNUC_MINOR__, sizeof(FeatureHost), sizeof(Plugin), [](const std::wstring&) {});
             assert(plugin && plugin->id < PluginId::Count && name == names[(int)plugin->id] && !plugin->actions.empty());
+            if (name == L"Groups")
+                GroupsCheck(host, *plugin->groups);
             if (name == L"Wallpaper")
                 WallpaperCheck(host, *plugin->wallpaper);
             if (name == L"Capture")
@@ -139,6 +171,10 @@ int wmain(int argc, wchar_t** argv) {
             }
             if (plugin->stop)
                 plugin->stop();
+            if (name == L"Groups") {
+                WNDCLASSW cls{};
+                assert(!GetClassInfoW(GetModuleHandleW(nullptr), PopupClass, &cls));
+            }
         }
         assert(FreeLibrary(dll));
         assert(!GetModuleHandleW((name + L".dll").c_str()));

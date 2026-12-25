@@ -2,8 +2,7 @@
 
 #include "../common/AppVersion.h"
 #include "../common/DebugLog.h"
-#include "../ui/TrayInspector.h"
-#include "../ui/TrayList.h"
+#include "../ui/UiStyle.h"
 #include "../ui/WallpaperPage.h"
 #include "Dialogs.h"
 #include <windowsx.h>
@@ -34,21 +33,11 @@ void SettingsWindow::ShowAssignments() {
     SetDlgItemTextW(pages[GroupsPage], IDC_UI_SUBTITLE, summary.c_str());
 }
 // 设置列表只更新当前草稿。详情与规则对话框自行预览，取消后不影响上层。
-void SettingsWindow::Fill(std::vector<TrayItem> scan) {
+void SettingsWindow::Fill(std::optional<std::vector<TrayItem>> scan) {
     filling = true;
     SendMessageW(list, WM_SETREDRAW, FALSE, 0);
     ListView_DeleteAllItems(list);
-    edit.Populate(*session, std::move(scan));
-    ListView_SetImageList(list, nullptr, LVSIL_SMALL);
-    // 系统列表按图像高度排版。将图标居中画入带留白的行，避免相邻图标贴在一起。
-    int                  cell = UiStyle::Scale(list, 20), size = UiStyle::Scale(list, 16);
-    UiStyle::IconPainter painter(cell, size);
-    images = ImageList_Create(cell, cell, ILC_COLOR24, (int)edit.icons.size() + 1, 4);
-    ListView_SetImageList(list, images, LVSIL_SMALL);
-    for (size_t n = 0; n < edit.icons.size(); n++) {
-        auto& icon = edit.icons[n];
-        UiStyle::Insert(list, (int)n, TrayPanel::FriendlyIconName(icon), painter.Add(images, icon));
-    }
+    images = edit.plugins.Groups()->populate(edit.Editor(*session), list, scan ? &*scan : nullptr);
     ShowAssignments();
     SendMessageW(list, WM_SETREDRAW, TRUE, 0);
     InvalidateRect(list, nullptr, TRUE);
@@ -73,7 +62,7 @@ bool SettingsWindow::ApplyGroupEdit(bool ungroup) {
         selected.push_back(row);
     int  scopeIndex = ComboBox_GetCurSel(scope);
     auto kind       = scopeIndex == 1 ? Scope::Path : scopeIndex == 2 ? Scope::Program : Scope::Icon;
-    auto result     = edit.Assign(*session, kind, ungroup ? L"" : Trim(WindowText(group)), selected);
+    auto result     = edit.plugins.Groups()->assign(edit.Editor(*session), kind, ungroup ? L"" : Trim(WindowText(group)), selected);
     if (result != EditResult::Applied) {
         const wchar_t* message = result == EditResult::MissingPath ? L"无法读取程序路径，请选择其他范围。"
                                  : result == EditResult::Changed   ? L"图标已变化，请重新打开设置后再选。"
@@ -146,21 +135,12 @@ bool SettingsWindow::Apply(bool closing) {
         return false;
     }
     if (result == Result::RefreshTray) {
-        session->Refresh(!session->rules.config.foldIcons);
+        edit.plugins.Groups()->refresh(*session, !session->rules.config.foldIcons);
         edit.draft = session->rules;
         if (!closing)
-            Fill(session->ScanIcons(true));
+            Fill();
     }
     return true;
-}
-void SettingsWindow::ShowSelectedIcon() {
-    int         row    = ListView_GetNextItem(list, -1, LVNI_SELECTED);
-    auto        icon   = edit.Inspect(*session, row);
-    const auto& config = edit.draft.config;
-    if (icon)
-        TrayInspector::ShowIcon(window, *icon, config.iconMatch, config.foldIcons);
-    else
-        MessageBoxW(window, row < 0 ? L"请先选择一个图标。" : L"图标已退出或重建，请重新打开设置刷新列表。", L"图标详情", MB_ICONINFORMATION);
 }
 // 控件只通知所属属性页。外层窗口只处理关闭、位置及状态刷新。
 INT_PTR CALLBACK SettingsWindow::PageProc(HWND page, UINT message, WPARAM w, LPARAM l) {
@@ -199,10 +179,10 @@ INT_PTR CALLBACK SettingsWindow::PageProc(HWND page, UINT message, WPARAM w, LPA
         SetWindowLongPtrW(page, DWLP_MSGRESULT, ok ? PSNRET_NOERROR : PSNRET_INVALID_NOCHANGEPAGE);
         return TRUE;
     }
-    if (header.hwndFrom != state->list)
+    if (!state->list || header.hwndFrom != state->list)
         return FALSE;
     if (header.code == LVN_GETINFOTIPW)
-        UiStyle::SetIconTip(l, state->edit.icons, true);
+        state->edit.plugins.Groups()->tip(l, state->edit.icons, true);
     else if (header.code == LVN_ITEMCHANGED && !state->filling && !state->editing) {
         auto& change = *(NMLISTVIEW*)l;
         if ((change.uChanged & LVIF_STATE) && !(change.uOldState & LVIS_SELECTED) && (change.uNewState & LVIS_SELECTED) &&
@@ -220,7 +200,8 @@ INT_PTR SettingsWindow::Command(HWND page, WPARAM w) {
     // 按控件和通知组合分派，焦点改变不会标记为编辑。
     switch (w) {
     case IDC_ICON_DETAILS:
-        ShowSelectedIcon();
+        if (auto groups = edit.plugins.Groups())
+            groups->details(edit.Editor(*session), window, ListView_GetNextItem(list, -1, LVNI_SELECTED));
         return TRUE;
     case IDC_FEATURE_MENU:
         PostMessageW(host, WM_COMMAND, IDC_FEATURE_MENU, 0);
@@ -233,9 +214,9 @@ INT_PTR SettingsWindow::Command(HWND page, WPARAM w) {
         SendMessageW(host, WM_COMMAND, w, 0);
         return TRUE;
     case IDC_MANAGE_RULES:
-        if (!ApplyGroupEdit() || !TrayInspector::ManageRules(window, edit.draft, [this] { return session->ScanIcons(false); }))
+        if (!ApplyGroupEdit() || !pages[GroupsPage] || !edit.plugins.Groups()->manage(edit.Editor(*session), window))
             return TRUE;
-        Fill(session->ScanIcons(true));
+        Fill();
         break;
     case MAKEWPARAM(IDC_GROUP, CBN_SELCHANGE):
         // CBN_SELCHANGE 在编辑框文字更新前到达，让系统同步当前选中项。
@@ -325,7 +306,7 @@ void SettingsWindow::Reload(bool restoreOnly) {
         SyncOptions(false);
     }
     if (pages[GroupsPage])
-        Fill(session->ScanIcons(true));
+        Fill();
     filling = false;
 }
 void SettingsWindow::Show(TraySession& tray, HWND owner, HICON icon, int page, const PluginSet& plugins) {

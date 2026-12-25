@@ -1,9 +1,9 @@
-#include "../common/Win32.h"
+#include "../../src/common/Win32.h"
 
-#include "../common/TraySupport.h"
+#include "../../src/common/TraySupport.h"
+#include "../../src/ui/TraySettingsIds.h"
+#include "../../src/ui/UiStyle.h"
 #include "TrayInspector.h"
-#include "TraySettingsIds.h"
-#include "UiStyle.h"
 
 namespace TrayInspector {
 namespace {

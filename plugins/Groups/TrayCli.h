@@ -1,6 +1,6 @@
 #pragma once
-#include "../common/TraySupport.h"
-#include "../tray/TrayPanel.h"
+#include "../../src/common/TraySupport.h"
+#include "TrayPanel.h"
 // Windows PowerShell 5 的管道可能使用本地代码页。JSON 用转义保留中文和控制字符。
 namespace TrayCli {
 inline std::string Quote(const std::wstring& value) {

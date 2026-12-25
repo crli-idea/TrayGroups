@@ -6,7 +6,6 @@
 #include "../ui/UiStyle.h"
 #include "../update/UpdateProtocol.h"
 #include "Application.h"
-#include "TrayCli.h"
 using namespace TraySupport;
 // 主程序仅负责将配置变化同步到日志及窗口，不承担 YAML 解析。
 std::optional<Config::Node> Application::LoadSettings(bool reloadPlugins) {
@@ -63,26 +62,27 @@ bool Application::Forward(const TrayItem& identity, int action, POINT pos) {
     return groups && groups->forward(GroupState(), identity, action, pos);
 }
 void Application::ShowGroups() {
-    if (!plugins.Enabled().Groups())
+    auto groups = plugins.Enabled().Groups();
+    if (!groups)
         return ShowSettings();
     Plugins::Call guard(plugins);
     panel.Close();
-    tray.Refresh();
+    groups->refresh(tray, false);
     OpenTrayPanel();
 }
 void Application::OpenTrayPanel(POINT position) {
-    if (!plugins.Enabled().Groups())
+    auto groups = plugins.Enabled().Groups();
+    if (!groups)
         return;
     panel.activate = [this](const TrayItem& item, int action, POINT point) { Forward(item, action, point); };
     plugins.PopulatePanel(panel);
-    panel.folding = tray.rules.config.foldIcons;
-    panel.Open(window, position, tray.rules.config.panel, tray.PreparePanel());
+    groups->open(tray, panel, window, position);
     if (!panel.window)
         tray.LogError(L"无法打开分组面板");
 }
 void Application::ContinueRestoring() {
     // 恢复可重试，失败记录不能清空；退出还要同时等截图工作线程完成。
-    tray.RestoreHidden();
+    plugins.RunGroups(*this);
     auto&        recovery = tray.recovery;
     std::wstring status   = L"本程序隐藏的图标已全部恢复";
     if (!recovery.healthy)
@@ -102,7 +102,8 @@ void Application::ContinueRestoring() {
 }
 void Application::CancelRefold() {
     panel.Close();
-    tray.CloseClickOverflow();
+    if (auto groups = plugins.Enabled().Groups())
+        groups->cancel(tray);
     KillTimer(window, ReFoldTimer);
     refoldAttempts = 0;
 }
@@ -112,9 +113,15 @@ void Application::DisableGroups() {
     ContinueRestoring();
     tray.icons.clear();
 }
+void Application::PauseFolding() {
+    tray.restoreAttempts        = 0;
+    tray.rules.config.foldIcons = false;
+    if (!TrayConfig::PauseFolding(tray.profilePath))
+        LogError(L"折叠已暂停，但暂停设置未能保存");
+}
 void Application::RestoreAllOwnedIcons() {
     CancelRefold();
-    tray.PauseFolding();
+    PauseFolding();
     ContinueRestoring();
     sheet.Reload(true);
 }
@@ -130,8 +137,8 @@ void Application::Shutdown(bool destroying) {
     }
     if (sheet.window)
         DestroyWindow(sheet.window);
+    plugins.RunGroups(*this);
     plugins.Shutdown();
-    tray.RestoreHidden();
     tray.icons.clear();
     PostQuitMessage(0);
 }
@@ -140,8 +147,9 @@ LRESULT Application::Handle(HWND h, UINT msg, WPARAM w, LPARAM l) {
     if (taskbarCreated && msg == taskbarCreated) {
         if (running) {
             plugins.Notify(TG_EVENT_SHELL_RESTART);
-            if (plugins.Enabled().Groups())
-                tray.Refresh(true);
+            Plugins::Call guard(plugins);
+            if (auto groups = plugins.Enabled().Groups())
+                groups->refresh(tray, true);
             SetTimer(h, RefreshTimer, RefreshInterval, nullptr);
         }
         return 0;
@@ -174,8 +182,9 @@ LRESULT Application::Handle(HWND h, UINT msg, WPARAM w, LPARAM l) {
                 groups->checkAfterClick(GroupState());
         } else if (timer == RefreshTimer) {
             plugins.Notify(TG_EVENT_REFRESH);
-            if (plugins.Enabled().Groups())
-                tray.Refresh();
+            Plugins::Call guard(plugins);
+            if (auto groups = plugins.Enabled().Groups())
+                groups->refresh(tray, false);
         }
         return 0;
     }
@@ -205,7 +214,7 @@ LRESULT Application::Handle(HWND h, UINT msg, WPARAM w, LPARAM l) {
         if (plugins.Busy())
             return FALSE;
         tray.SetPhase(TraySession::Phase::Stopping);
-        tray.RestoreHidden();
+        plugins.RunGroups(*this);
         return tray.recovery.Complete();
     case WM_ENDSESSION:
         if (!w) {
@@ -234,8 +243,10 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, LPWSTR cmd, int) {
     auto args = Trim(cmd ? cmd : L"");
     if (auto result = app.plugins.Helper(app, args))
         return *result;
-    if (args.starts_with(L"--recovery-watch "))
-        return tray.RunRecoveryWatch(args.substr(17));
+    if (args.starts_with(L"--recovery-watch ")) {
+        DebugLog::Initialize(AppPaths::Data(tray.root));
+        return app.plugins.RunGroups(app, args);
+    }
     HWND existing = FindWindowW(Update::HostClass, nullptr);
     if (args == L"--list" || args == L"--panel") {
         // 独立只读快照：不调用 Refresh，避免注册 T、折叠、恢复或写入配置。
@@ -245,12 +256,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, LPWSTR cmd, int) {
         else if (!Config::Read(tray.profilePath, profile))
             return 2;
         tray.rules.config.Parse(profile);
-        if (GetFileAttributesW(AppPaths::Data(tray.root).c_str()) != INVALID_FILE_ATTRIBUTES &&
-            !ReadRecoveryFile(tray.recovery.path, tray.recovery.records)) {
-            TrayCli::Output("Cannot read restore-icons.ini\r\n", STD_ERROR_HANDLE);
-            return 2;
-        }
-        return TrayCli::Output(TrayCli::Report(tray.ReadTray(false, TrayOwner((ULONG_PTR)existing)), tray.rules.config, args == L"--panel"));
+        return app.plugins.RunGroups(app, args, existing);
     }
     bool restore = args == L"--restore";
     if (existing || args == L"--stop" || args == L"--reload") {
@@ -270,28 +276,26 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, LPWSTR cmd, int) {
     }
     auto profile = app.LoadSettings();
     if (restore) {
-        tray.PauseFolding();
-        return tray.RetryRestore() ? 0 : 1;
+        app.PauseFolding();
+        return app.plugins.RunGroups(app, args);
     }
     if (!profile) {
-        tray.RestoreHidden();
+        app.plugins.RunGroups(app);
         return 2;
     }
     INITCOMMONCONTROLSEX common = {sizeof(common), ICC_LISTVIEW_CLASSES | ICC_TAB_CLASSES};
     InitCommonControlsEx(&common);
     app.icon = MakeAppIcon();
     UiStyle::Register(Update::HostClass, MainProc, app.icon);
-    UiStyle::Register(PopupClass, PopupProc, app.icon, CS_DBLCLKS | CS_DROPSHADOW, COLOR_BTNFACE);
     app.taskbarCreated = RegisterWindowMessageW(L"TaskbarCreated");
     DebugLog::Write(L"START version=" TRAYGROUPS_VERSION_W L" exe=" + exe + L" config=" + tray.profilePath);
-    tray.RestoreHidden();
+    app.plugins.RunGroups(app);
     app.window =
         CreateWindowExW(WS_EX_TOOLWINDOW, Update::HostClass, L"TrayGroups 托盘分组器", WS_POPUP, 0, 0, 0, 0, nullptr, nullptr, instance, &app);
     if (!app.window)
         return 1;
     if (!tray.recovery.records.empty()) {
         tray.rules.config.foldIcons = false;
-        tray.EnsureRecoveryGuard();
         SetTimer(app.window, RestoreTimer, 200, nullptr);
     }
     SetTimer(app.window, RefreshTimer, RefreshInterval, nullptr);

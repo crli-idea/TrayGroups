@@ -1,14 +1,20 @@
-#include "../common/Win32.h"
+#include "../../src/common/Win32.h"
 
-#include "../common/DebugLog.h"
-#include "../explorer/Toolbar.h"
-#include "../explorer/TrayAccess.h"
+#include "../../src/common/DebugLog.h"
+#include "Toolbar.h"
+#include "TrayAccess.h"
 #include "TraySession.h"
 
 using namespace TraySupport;
 using namespace TrayIdentity;
 using namespace Explorer;
 
+std::vector<TrayItem> TraySession::ScanIcons(bool images, HWND exclude) const {
+    return TrayPanel::UniqueIcons(Explorer::ReadLocations(recovery.records, images), exclude);
+}
+bool TraySession::OwnsHidden(const TrayItem& i) const {
+    return std::ranges::any_of(recovery.records, [&](const Hidden& h) { return !h.originalHidden && RecoveryMatches(h, i); });
+}
 std::vector<TrayItem> TraySession::ReadTray(bool includeImages, HWND exclude) {
     auto result = ScanIcons(includeImages, exclude);
     Match(rules, result);
@@ -70,14 +76,13 @@ void TraySession::ResolveAndRefine(const std::vector<TrayItem>& previous, std::v
         if (bound == rules.bindings.ruleBindings.end() || bound->second != icon.runtime)
             continue;
         // 只升级上一轮仍能识别的原图标。冷启动时已出现冲突则等待用户选择。
-        if (std::none_of(previous.begin(), previous.end(),
-                         [&](const TrayItem& old) { return old.key == icon.key && old.addressKnown && SameRuntime(old, icon); }))
+        if (std::ranges::none_of(previous, [&](const TrayItem& old) { return old.key == icon.key && old.addressKnown && SameRuntime(old, icon); }))
             continue;
         auto key = index.Unique(n);
         if (key.empty() || key.starts_with(L"path|") || key == icon.key || rules.config.assignments.count(key))
             continue;
         auto group = rules.config.assignments.at(icon.key);
-        if (!TrayConfig::RefineIconRule(profilePath, icon.key, key, group)) {
+        if (!refine || !refine(profilePath, icon.key, key, group)) {
             LogError(L"图标规则发生冲突，无法保存细分规则，请检查配置");
             continue;
         }
@@ -93,23 +98,21 @@ void TraySession::FoldAssigned(bool recoveryLoaded) {
     // 退出/销毁阶段绝不重新折叠；写入恢复日志和看护握手必须发生在实际隐藏之前。
     if (!rules.config.foldIcons || phase != Phase::Running || (!recoveryLoaded && !ImportRecovery()))
         return;
-    std::vector<size_t> todo;
-    for (size_t n = 0; n < icons.size(); ++n)
-        if (TrayPanel::CanFold(icons[n]) && CommandMatches(icons[n]))
-            todo.push_back(n);
+    auto&                        records = recovery.records;
+    std::vector<const TrayItem*> todo;
+    for (auto& item : icons)
+        if (TrayPanel::CanFold(item) && CommandMatches(item))
+            todo.push_back(&item);
     if (todo.empty())
         return;
-    // 仅在需要折叠时复制一份恢复记录，便于落盘失败时回滚。
-    auto& records  = recovery.records;
-    auto  previous = records;
-    for (size_t n : todo) {
-        const auto& item = icons[n];
-        if (OwnsHidden(item))
+    // 仅在需要折叠时保留回滚副本。同一窗口/编号可能重新注册另一个 GUID。
+    auto previous = records;
+    for (auto item : todo) {
+        auto old = std::ranges::find(records, item->runtime, &Hidden::runtime);
+        if (old != records.end() && !old->originalHidden && RecoveryMatches(*old, *item))
             continue;
-        // 同一窗口/编号可能重新注册另一个 GUID，此时只保留已核验的新地址。
-        auto  old   = std::find_if(records.begin(), records.end(), [&](const Hidden& h) { return h.runtime == item.runtime; });
         auto& entry = old == records.end() ? records.emplace_back() : *old;
-        entry       = {item.runtime, false, item.path, item.ownerClass, item.callback, item.guid, item.usesGuid};
+        entry       = {item->runtime, false, item->path, item->ownerClass, item->callback, item->guid, item->usesGuid};
     }
     if (!WriteRecovery()) {
         records = std::move(previous);
@@ -120,15 +123,14 @@ void TraySession::FoldAssigned(bool recoveryLoaded) {
     std::vector<RuntimeIdentity> rejected;
     // 落盘和看护握手期间图标可能被重建，重新取得一次整批地址。
     auto before = Explorer::ReadLocations(recovery.records);
-    for (size_t n : todo) {
-        const auto& item = icons[n];
-        auto live     = std::find_if(before.begin(), before.end(),
-                                     [&](const TrayItem& candidate) { return !(candidate.state & TBSTATE_HIDDEN) && SameRuntime(item, candidate); });
+    for (auto item : todo) {
+        auto live =
+            std::ranges::find_if(before, [&](auto& candidate) { return !(candidate.state & TBSTATE_HIDDEN) && SameRuntime(*item, candidate); });
         bool accepted = live != before.end() && RequestVisibility(*live, true);
         if (DebugLog::enabled)
-            DebugLog::Write(L"FOLD process=" + item.process + L" id=" + std::to_wstring(item.id) + L" accepted=" + std::to_wstring(accepted));
+            DebugLog::Write(L"FOLD process=" + item->process + L" id=" + std::to_wstring(item->id) + L" accepted=" + std::to_wstring(accepted));
         if (!accepted) {
-            rejected.push_back(item.runtime);
+            rejected.push_back(item->runtime);
             LogError(L"此图标不支持折叠，已保留原图标");
         }
     }
@@ -147,10 +149,9 @@ void TraySession::FoldAssigned(bool recoveryLoaded) {
         if (found)
             item.state = visible ? item.state & ~TBSTATE_HIDDEN : item.state | TBSTATE_HIDDEN;
     }
-    if (rejected.empty())
-        return;
-    std::erase_if(records, [&](const Hidden& record) {
+    auto rejectedVisible = [&](const Hidden& record) {
         return std::ranges::find(rejected, record.runtime) != rejected.end() && !RecoveryStillHidden(record, live);
-    });
-    WriteRecovery(true);
+    };
+    if (!rejected.empty() && std::erase_if(records, rejectedVisible))
+        WriteRecovery(true);
 }

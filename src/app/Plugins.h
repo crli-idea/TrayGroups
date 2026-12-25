@@ -46,7 +46,7 @@ class Plugins {
         PluginId                                    Id() const { return static_cast<PluginId>(Index()); }
         bool                                        External() const { return command >= TrayIconToggle; }
         bool                                        Loaded() const { return feature || extension; }
-        std::wstring                                Open(Application& app);
+        std::wstring                                Open(Application& app, const std::wstring& file = {});
         std::wstring                                Load(Application& app, const Config::Node& profile);
         void                                        Unload(bool stop = true);
     };
@@ -65,6 +65,7 @@ class Plugins {
 
   public:
     Plugins();
+    int  RunGroups(Application& app, const std::wstring& command = {}, HWND existing = nullptr);
     bool InCallback() const { return calls != 0; }
     struct Call {
         Plugins& owner;

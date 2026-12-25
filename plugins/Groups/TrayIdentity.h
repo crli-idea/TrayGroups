@@ -1,11 +1,12 @@
 #pragma once
-#include "../config/TrayConfig.h"
+#include "../../src/config/TrayConfig.h"
 #include "TrayTypes.h"
 #include <map>
 #include <set>
 #include <vector>
 namespace TrayIdentity {
 std::wstring              StableClass(std::wstring name);
+bool                      ParseGuid(const std::wstring& text, GUID& guid);
 std::wstring              GuidKey(const GUID& guid);
 std::wstring              IconKey(const TrayItem& item, const std::wstring& mode);
 std::vector<std::wstring> CandidateKeys(const TrayItem& item, const std::wstring& mode);
@@ -45,6 +46,10 @@ struct Grouping {
         config.assignments.erase(key);
         bindings.Forget(key);
     }
-    bool RulesDiffer(const Grouping& other) const;
+    bool RulesDiffer(const Grouping& other) const {
+        const auto& b = other.config;
+        return config.iconMatch != b.iconMatch || config.foldIcons != b.foldIcons || config.assignments != b.assignments ||
+               config.pathAssignments != b.pathAssignments || config.programAssignments != b.programAssignments;
+    }
 };
 } // namespace TrayIdentity

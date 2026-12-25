@@ -1,6 +1,6 @@
 #pragma once
-#include "../tray/TrayTypes.h"
-#include "UiStyle.h"
+#include "../../src/ui/UiStyle.h"
+#include "TrayTypes.h"
 #include <shellapi.h>
 #include <vector>
 namespace UiStyle {
@@ -25,20 +25,17 @@ class IconPainter {
     void*                    pixels = nullptr;
     NativeHandles::GdiObject bitmap;
     struct Coverage {
-        int dark = 0, light = 0, black = 0;
+        int dark = 0, black = 0;
     };
     Coverage Measure() const {
         GdiFlush();
         const auto* data = static_cast<const RGBQUAD*>(pixels);
         Coverage    coverage;
         for (int i = 0; i < cell * cell; ++i) {
-            const auto& pixel = data[i];
-            if (pixel.rgbRed < 96 && pixel.rgbGreen < 96 && pixel.rgbBlue < 96)
-                ++coverage.black;
-            if (pixel.rgbRed < 185 || pixel.rgbGreen < 185 || pixel.rgbBlue < 185)
-                ++coverage.dark;
-            else
-                ++coverage.light;
+            auto& pixel = data[i];
+            auto  low   = std::min({pixel.rgbRed, pixel.rgbGreen, pixel.rgbBlue});
+            coverage.black += std::max({pixel.rgbRed, pixel.rgbGreen, pixel.rgbBlue}) < 96;
+            coverage.dark += low < 185;
         }
         return coverage;
     }
@@ -52,7 +49,7 @@ class IconPainter {
         // 少量深色像素可能只是角标。再用深色背景区分透明区与浅色主体。
         Fill(dc, {0, 0, cell, cell}, Muted);
         bool drawn = DrawIconEx(dc, inset, inset, icon, size, size, 0, nullptr, DI_NORMAL);
-        if (drawn && Measure().light > original.dark)
+        if (drawn && cell * cell - Measure().dark > original.dark)
             return true;
         Fill(dc, {0, 0, cell, cell}, background);
         DrawIconEx(dc, inset, inset, icon, size, size, 0, nullptr, DI_NORMAL);

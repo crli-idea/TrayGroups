@@ -1,8 +1,8 @@
 #pragma once
-#include "../ui/TrayPopup.h"
+#include "../../plugins/Groups/GroupApi.h"
+#include "../../plugins/Groups/TrayPopup.h"
 #include "AppEvents.h"
 #include "Dialogs.h"
-#include "GroupApi.h"
 #include "Plugins.h"
 
 #ifdef NATIVE_TEST_BUILD
@@ -26,14 +26,13 @@ struct Application final : FeatureHost {
     void                        Shutdown(bool destroying);
     void                        OpenTrayPanel(POINT position = PanelAnchor());
     void                        ShowGroups();
+    void                        PauseFolding();
     void                        RestoreAllOwnedIcons();
     void                        ContinueRestoring();
     void                        CancelRefold();
     void                        DisableGroups();
-    GroupContext                GroupState() {
-        return {tray, window, refoldAttempts, panel.window || sheet.window, [](TraySession& session) { session.Refresh(); }};
-    }
-    Config::Node WallpaperSettings() const override {
+    GroupContext                GroupState() { return {tray, window, refoldAttempts, panel.window || sheet.window}; }
+    Config::Node                WallpaperSettings() const override {
         Config::Node doc;
         Config::Read(tray.profilePath, doc);
         return doc.Plugin(L"wallpaper");

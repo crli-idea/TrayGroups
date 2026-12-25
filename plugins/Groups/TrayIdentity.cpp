@@ -1,21 +1,15 @@
 #include "TrayIdentity.h"
-#include "../common/TraySupport.h"
+#include "../../src/common/TraySupport.h"
 #include <algorithm>
-#include <cstring>
+#include <objbase.h>
 
 namespace TrayIdentity {
 using namespace TraySupport;
 bool RuntimeAlive(const RuntimeIdentity& identity) {
-    if (!identity.Valid() || !IsWindow(identity.owner))
-        return false;
-    DWORD pid = TraySupport::WindowPid(identity.owner);
-    if (pid != identity.pid)
+    if (!identity.Valid() || WindowPid(identity.owner) != identity.pid)
         return false;
     // 无法查询旧进程时保留原绑定和恢复记录，避免误操作另一个窗口。
-    auto process = TraySupport::QueryProcess(pid);
-    if (!process)
-        return true;
-    uint64_t started = ProcessStart(process);
+    auto started = ProcessStart(QueryProcess(identity.pid));
     return !started || started == identity.started;
 }
 std::wstring StableClass(std::wstring name) {
@@ -40,11 +34,12 @@ static std::wstring KeyPart(const std::wstring& text) {
             out += c;
     return out;
 }
+bool ParseGuid(const std::wstring& text, GUID& guid) {
+    return text.size() == 36 && SUCCEEDED(CLSIDFromString((L"{" + text + L"}").c_str(), &guid)) && !IsEqualGUID(guid, GUID_NULL);
+}
 std::wstring GuidKey(const GUID& guid) {
-    wchar_t text[40];
-    swprintf_s(text, L"%08x-%04x-%04x-%02x%02x-%02x%02x%02x%02x%02x%02x", guid.Data1, guid.Data2, guid.Data3, guid.Data4[0], guid.Data4[1],
-               guid.Data4[2], guid.Data4[3], guid.Data4[4], guid.Data4[5], guid.Data4[6], guid.Data4[7]);
-    return text;
+    wchar_t text[39];
+    return StringFromGUID2(guid, text, std::size(text)) ? Lower(std::wstring(text + 1, 36)) : L"";
 }
 // 查找规则时精确键优先。新建规则从末尾的短键开始尝试，路径和窗口类各转义一次。
 std::vector<std::wstring> CandidateKeys(const TrayItem& icon, const std::wstring& mode) {
@@ -86,64 +81,54 @@ std::wstring IconIndex::Unique(size_t row) const {
     return {};
 }
 
-struct MatchResult {
-    std::wstring group, key, status;
-    bool         pending = false;
-};
-static MatchResult FindGroup(const Grouping& rules, const TrayItem& item, const std::vector<std::wstring>& keys) {
-    const auto& [config, bindings] = rules;
-    // 单图标规则优先于整路径/程序规则。出现冲突或重复匹配时必须待确认，
-    // 不能退回更宽泛的规则，否则容易把同一 Explorer 的其他图标一起隐藏。
-    for (const auto& key : keys) {
-        auto rule = config.assignments.find(key);
-        if (rule == config.assignments.end())
-            continue;
-        if (bindings.pendingRules.count(key))
-            return {{}, key, L"待确认：多个图标符合规则", true};
-        auto binding = bindings.ruleBindings.find(key);
-        if (!key.starts_with(L"path-guid|") && item.runtime.Valid() && binding != bindings.ruleBindings.end() && binding->second != item.runtime) {
-            // 旧窗口失效后可重新匹配唯一的自动规则。点击和恢复仍核对原运行时身份。
-            bool automatic = key.starts_with(L"path|") || key.starts_with(L"path-class|");
-            bool exact     = key.starts_with(L"path-class-id|") && !item.ownerClass.empty() && !item.usesGuid;
-            if ((!automatic && !exact) || !item.addressKnown || RuntimeAlive(binding->second))
-                return {{}, key, L"待确认：图标已重新创建", true};
-        }
-        return {rule->second, key, rule->second.empty() ? L"已单独取消分组" : L"单图标规则匹配"};
-    }
-    if (auto it = config.pathAssignments.find(Lower(item.path)); it != config.pathAssignments.end())
-        return {it->second, {}, L"按完整路径分组"};
-    if (auto it = config.programAssignments.find(Lower(item.process)); it != config.programAssignments.end())
-        return {it->second, {}, L"按程序名分组"};
-    return {{}, {}, L"未分组"};
-}
 IconIndex Grouping::ResolveGroups(std::vector<TrayItem>& list) {
     // 歧义在本次运行中保持待确认，即使重复图标消失，也不自动认领剩下的那个。
     IconIndex index(list, config.iconMatch);
     for (const auto& [key, rows] : index.rows)
-        if (rows.size() > 1 && config.assignments.count(key))
+        if (rows.size() > 1 && config.assignments.contains(key))
             bindings.pendingRules.insert(key);
     for (size_t n = 0; n < list.size(); ++n) {
-        auto& item  = list[n];
-        auto  match = FindGroup(*this, item, index.keys[n]);
-        item.key    = match.key.empty() ? index.Unique(n) : match.key;
-        if (item.owner && !item.runtime.Valid() && !match.group.empty()) {
-            match.pending = true;
-            match.status  = L"待确认：无法核对程序身份";
-        }
-        item.pending     = match.pending;
-        item.matchStatus = match.status;
-        item.group       = match.pending ? L"" : match.group;
-        if (!match.pending && item.runtime.Valid() && !match.key.empty())
-            bindings.ruleBindings[match.key] = item.runtime;
+        auto& item = list[n];
+        auto& keys = index.keys[n];
+        // 首个单图标规则命中后，冲突或显式取消都不能退回整路径/程序规则。
+        auto selected = std::ranges::find_if(keys, [&](const auto& key) { return config.assignments.contains(key); });
+        item.key      = selected == keys.end() ? index.Unique(n) : *selected;
+        item.pending  = false;
+        auto assign   = [&](const std::wstring& group, const wchar_t* status) {
+            item.group       = group;
+            item.matchStatus = status;
+        };
+        auto reject = [&](const wchar_t* reason) {
+            item.pending = true;
+            assign({}, reason);
+        };
+        if (selected != keys.end()) {
+            const auto& key   = *selected;
+            const auto& group = config.assignments.at(key);
+            assign(group, group.empty() ? L"已单独取消分组" : L"单图标规则匹配");
+            auto old = bindings.ruleBindings.find(key);
+            if (bindings.pendingRules.contains(key))
+                reject(L"待确认：多个图标符合规则");
+            else if (!key.starts_with(L"path-guid|") && item.runtime.Valid() && old != bindings.ruleBindings.end() && old->second != item.runtime) {
+                // 只有已核实地址且旧窗口已失效的自动规则才能重新绑定。
+                bool automatic = key.starts_with(L"path|") || key.starts_with(L"path-class|");
+                bool exact     = key.starts_with(L"path-class-id|") && !item.ownerClass.empty() && !item.usesGuid;
+                if ((!automatic && !exact) || !item.addressKnown || RuntimeAlive(old->second))
+                    reject(L"待确认：图标已重新创建");
+            }
+            if (!item.pending && item.runtime.Valid())
+                bindings.ruleBindings[key] = item.runtime;
+        } else if (auto it = config.pathAssignments.find(Lower(item.path)); it != config.pathAssignments.end())
+            assign(it->second, L"按完整路径分组");
+        else if (auto it = config.programAssignments.find(Lower(item.process)); it != config.programAssignments.end())
+            assign(it->second, L"按程序名分组");
+        else
+            assign({}, L"未分组");
+        if (item.owner && !item.runtime.Valid() && !item.group.empty())
+            reject(L"待确认：无法核对程序身份");
     }
     return index;
 }
-bool Grouping::RulesDiffer(const Grouping& other) const {
-    const auto& b = other.config;
-    return config.iconMatch != b.iconMatch || config.foldIcons != b.foldIcons || config.assignments != b.assignments ||
-           config.pathAssignments != b.pathAssignments || config.programAssignments != b.programAssignments;
-}
-
 // 整批校验后再改规则。两份快照分别统计一次，避免多选时为每一行重算所有候选键。
 EditResult Grouping::Assign(Scope scope, const std::wstring& group, const std::vector<int>& selected, const std::vector<TrayItem>& shown,
                             const std::vector<TrayItem>& live) {
@@ -156,29 +141,28 @@ EditResult Grouping::Assign(Scope scope, const std::wstring& group, const std::v
             return EditResult::MissingPath;
     }
     if (scope == Scope::Icon) {
-        IconIndex                 before(shown, config.iconMatch), now(live, config.iconMatch);
-        std::vector<std::wstring> keys;
+        IconIndex before(shown, config.iconMatch), now(live, config.iconMatch);
         for (int row : selected) {
             const auto& item = shown[row];
-            const auto& key  = keys.emplace_back(before.Unique(row));
+            auto        key  = before.Unique(row);
             if (key.empty())
                 return EditResult::Ambiguous;
             if (!item.owner)
                 continue;
-            auto found = now.rows.find(key);
-            if (found == now.rows.end() || found->second.size() != 1)
+            const auto& rows = now.rows[key];
+            if (rows.size() != 1)
                 return EditResult::Changed;
-            auto current = found->second.front();
+            auto current = rows.front();
             if (!SameRuntime(item, live[current]) || now.Unique(current) != key || before.keys[row].front() != now.keys[current].front())
                 return EditResult::Changed;
         }
-        for (size_t i = 0; i < selected.size(); ++i) {
-            int row = selected[i];
+        for (int row : selected) {
+            auto key = before.Unique(row);
             for (const auto& old : before.keys[row])
                 ForgetRule(old);
-            config.assignments[keys[i]] = group;
+            config.assignments[key] = group;
             if (shown[row].runtime.Valid())
-                bindings.ruleBindings[keys[i]] = shown[row].runtime;
+                bindings.ruleBindings[key] = shown[row].runtime;
         }
         return EditResult::Applied;
     }
@@ -208,33 +192,26 @@ bool RecoveryMatches(const Hidden& record, const TrayItem& item) {
 }
 bool SameRuntime(const TrayItem& a, const TrayItem& b) {
     // PID 和 HWND 都可能被系统复用；创建时间与回调信息一起核验，避免操作新图标。
-    return a.owner == b.owner && a.id == b.id && a.runtime.Valid() && b.runtime.Valid() && a.runtime == b.runtime && a.usesGuid == b.usesGuid &&
-           (!a.usesGuid || !memcmp(&a.guid, &b.guid, sizeof(GUID))) && Lower(a.path) == Lower(b.path) &&
-           StableClass(a.ownerClass) == StableClass(b.ownerClass) && a.callback == b.callback;
+    return a.owner == b.owner && a.id == b.id && a.runtime.Valid() && a.runtime == b.runtime && a.usesGuid == b.usesGuid &&
+           (!a.usesGuid || IsEqualGUID(a.guid, b.guid)) && Lower(a.path) == Lower(b.path) && StableClass(a.ownerClass) == StableClass(b.ownerClass) &&
+           a.callback == b.callback;
 }
 
 std::wstring RulePath(const std::wstring& key) {
-    size_t a = key.find(L'|');
-    if (a == std::wstring::npos)
-        return L"";
     if (!key.starts_with(L"path-") && !key.starts_with(L"path|"))
         return {};
-    size_t b = key.starts_with(L"path|") ? key.size() : key.find(L'|', a + 1);
-    if (b == std::wstring::npos)
-        return L"";
-    std::wstring out, part = key.substr(a + 1, b - a - 1);
-    for (size_t n = 0; n < part.size(); n++) {
-        if (part[n] == L'%' && n + 2 < part.size()) {
-            wchar_t  hex[3] = {part[n + 1], part[n + 2], 0};
-            wchar_t* end    = nullptr;
-            long     value  = wcstol(hex, &end, 16);
-            if (end == hex + 2) {
-                out += (wchar_t)value;
-                n += 2;
-                continue;
-            }
-        }
-        out += part[n];
+    auto a = key.find(L'|');
+    auto b = key.starts_with(L"path|") ? key.size() : key.find(L'|', a + 1);
+    if (a == key.npos || b == key.npos)
+        return {};
+    auto out = key.substr(a + 1, b - a - 1);
+    // 从替换位置之后继续查找，%257c 只解码一次。
+    for (auto n = out.find(L'%'); n != out.npos && n + 2 < out.size(); n = out.find(L'%', n + 1)) {
+        wchar_t  hex[] = {out[n + 1], out[n + 2], 0};
+        wchar_t* end   = nullptr;
+        auto     value = wcstol(hex, &end, 16);
+        if (end == hex + 2)
+            out.replace(n, 3, 1, (wchar_t)value);
     }
     return out;
 }

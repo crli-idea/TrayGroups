@@ -1,7 +1,8 @@
 #include "TrayGuid.h"
-#include "../common/TraySupport.h"
+#include "../../src/common/TraySupport.h"
 #include <algorithm>
 #include <objbase.h>
+#include <ranges>
 #include <shlobj.h>
 
 namespace TrayGuid {
@@ -28,10 +29,6 @@ struct TrayNotify : IUnknown {
     virtual HRESULT STDMETHODCALLTYPE RegisterCallback(NotifyCallback* callback, ULONG* cookie) = 0;
     virtual HRESULT STDMETHODCALLTYPE UnregisterCallback(ULONG cookie)                          = 0;
 };
-unsigned long long ProcessStarted(DWORD pid) {
-    auto process = TraySupport::QueryProcess(pid);
-    return TraySupport::ProcessStart(process);
-}
 class Callback final : public NotifyCallback {
     LONG references = 1;
 
@@ -41,12 +38,11 @@ class Callback final : public NotifyCallback {
         if (!out)
             return E_POINTER;
         *out = nullptr;
-        if (IsEqualIID(id, IID_IUnknown) || IsEqualIID(id, NotifyCallbackId)) {
-            *out = static_cast<NotifyCallback*>(this);
-            AddRef();
-            return S_OK;
-        }
-        return E_NOINTERFACE;
+        if (id != IID_IUnknown && id != NotifyCallbackId)
+            return E_NOINTERFACE;
+        *out = static_cast<NotifyCallback*>(this);
+        AddRef();
+        return S_OK;
     }
     ULONG STDMETHODCALLTYPE AddRef() override { return InterlockedIncrement(&references); }
     ULONG STDMETHODCALLTYPE Release() override {
@@ -60,10 +56,9 @@ class Callback final : public NotifyCallback {
             return E_POINTER;
         // 指针仅在回调期间有效，复制数据；HICON 借用且不释放。
         Record record{item->executable ? item->executable : L"", TrayOwner((ULONG_PTR)item->owner), item->id, item->guid, item->preference};
-        if (record.owner && IsWindow(record.owner)) {
-            GetWindowThreadProcessId(record.owner, &record.pid);
-            record.processStarted = ProcessStarted(record.pid);
-        }
+        record.pid = TraySupport::WindowPid(record.owner);
+        if (record.pid)
+            record.processStarted = TraySupport::ProcessStart(TraySupport::QueryProcess(record.pid));
         records.push_back(std::move(record));
         return S_OK;
     }
@@ -75,20 +70,17 @@ bool Snapshot::Ok() const {
 }
 Snapshot ReadSnapshot() {
     Snapshot snapshot;
-    HRESULT  initialized = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
-    if (FAILED(initialized)) {
-        snapshot.created = initialized;
+    snapshot.created = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
+    if (FAILED(snapshot.created))
         return snapshot;
-    }
     TrayNotify* service = nullptr;
     snapshot.created    = CoCreateInstance(TrayNotifyClass, nullptr, CLSCTX_LOCAL_SERVER, TrayNotify8Id, (void**)&service);
     if (SUCCEEDED(snapshot.created)) {
         ULONG     cookie    = 0;
         Callback* callback  = new Callback;
         snapshot.registered = service->RegisterCallback(callback, &cookie);
-        if (SUCCEEDED(snapshot.registered)) {
+        if (SUCCEEDED(snapshot.registered))
             snapshot.unregistered = service->UnregisterCallback(cookie);
-        }
         snapshot.records = std::move(callback->records);
         callback->Release();
         service->Release();
@@ -117,34 +109,29 @@ bool FindLiveAddress(const Snapshot& snapshot, HWND owner, UINT id, const std::w
     owner    = TrayOwner((ULONG_PTR)owner);
     if (!snapshot.Ok() || !owner || !IsWindow(owner) || executable.empty())
         return false;
-    DWORD pid = TraySupport::WindowPid(owner);
-    // 已折叠图标通常不在 COM 快照中。没有候选时无需打开进程查询路径和创建时间。
-    auto first = std::find_if(snapshot.records.begin(), snapshot.records.end(),
-                              [&](const Record& record) { return record.owner == owner && record.id == id && record.pid == pid; });
-    if (first == snapshot.records.end())
+    using namespace TraySupport;
+    auto pid = WindowPid(owner);
+    // 先筛选地址。已折叠图标通常不在快照中，无候选时无需再打开进程。
+    auto matches = snapshot.records | std::views::filter([&](const Record& r) { return r.owner == owner && r.id == id && r.pid == pid; });
+    if (matches.empty())
         return false;
-    auto process  = TraySupport::QueryProcess(pid);
-    auto started  = TraySupport::ProcessStart(process);
-    auto expected = TraySupport::Lower(executable);
-    if (!started || TraySupport::Lower(TraySupport::ProcessPath(process)) != expected)
+    auto process  = QueryProcess(pid);
+    auto started  = ProcessStart(process);
+    auto expected = Lower(executable);
+    if (!started || Lower(ProcessPath(process)) != expected)
         return false;
-    GUID empty = {}, candidate = {};
-    bool found = false;
-    for (auto it = first; it != snapshot.records.end(); ++it) {
-        const auto& record = *it;
-        if (record.owner != owner || record.id != id || record.pid != pid || record.processStarted != started ||
-            NormalizeExecutable(record.executable) != expected)
+    const GUID* candidate = nullptr;
+    for (const auto& r : matches) {
+        if (r.processStarted != started || NormalizeExecutable(r.executable) != expected)
             continue;
-        if (found && !IsEqualGUID(candidate, record.guid))
+        if (candidate && *candidate != r.guid)
             return false;
-        candidate = record.guid;
-        found     = true;
+        candidate = &r.guid;
     }
-    DWORD stillPid = TraySupport::WindowPid(owner);
-    if (!found || stillPid != pid || ProcessStarted(pid) != started)
+    if (!candidate || WindowPid(owner) != pid || ProcessStart(QueryProcess(pid)) != started)
         return false;
-    guid     = candidate;
-    usesGuid = !IsEqualGUID(candidate, empty);
+    guid     = *candidate;
+    usesGuid = guid != GUID_NULL;
     return true;
 }
 } // namespace TrayGuid

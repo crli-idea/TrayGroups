@@ -1,6 +1,6 @@
-#include "../common/Win32.h"
+#include "../../src/common/Win32.h"
 
-#include "../common/DebugLog.h"
+#include "../../src/common/DebugLog.h"
 #include "Toolbar.h"
 #include "TrayAccess.h"
 #include <psapi.h>
@@ -25,40 +25,34 @@ static std::wstring OwnerClass(HWND owner, DWORD pid) {
     NativeHandles::Handle process(OpenProcess(PROCESS_QUERY_INFORMATION, FALSE, pid));
     wchar_t               file[32768];
     auto                  size = process ? GetMappedFileNameW(process, (void*)address, file, std::size(file)) : 0;
-    if (size)
-        return L"atl@" + FileName(std::wstring(file, size));
-    return L"atl";
+    return size ? L"atl@" + FileName(std::wstring(file, size)) : L"atl";
 }
 bool Send(HWND h, UINT msg, WPARAM w, LPARAM l, DWORD_PTR& result) {
     return SendMessageTimeoutW(h, msg, w, l, SMTO_ABORTIFHUNG | SMTO_BLOCK, 300, &result) != 0;
 }
 // 缓存只在一次扫描内有效，不能跨扫描复用进程或窗口身份。
-struct TrayProcessInfo {
-    std::wstring path;
-    uint64_t     started = 0;
-};
 struct TrayScanContext {
-    std::vector<TrayItem>&           items;
-    bool                             includeImages;
-    std::map<DWORD, TrayProcessInfo> processes;
-    std::map<HWND, std::wstring>     classes;
-    const TrayItem*                  target = nullptr;
-    TrayItem                         DescribeButton(HWND toolbar, const TBBUTTON& button, const RemoteTrayData& data, DWORD ownerPid) {
+    bool                                               includeImages;
+    const TrayItem*                                    target;
+    std::vector<TrayItem>                              items;
+    std::map<DWORD, std::pair<std::wstring, uint64_t>> processes;
+    std::map<HWND, std::wstring>                       classes;
+    TrayItem DescribeButton(HWND toolbar, const TBBUTTON& button, const RemoteTrayData& data, DWORD ownerPid) {
         auto [process, fresh] = processes.try_emplace(ownerPid);
         if (fresh) {
             auto handle     = QueryProcess(ownerPid);
             process->second = {ProcessPath(handle), ProcessStart(handle)};
         }
-        const auto& owner = process->second;
-        TrayItem    item{toolbar, data.Owner(), data.id, data.callback, data.version, button.idCommand, button.fsState};
-        item.path         = owner.path;
+        const auto& [path, started] = process->second;
+        TrayItem item{toolbar, data.Owner(), data.id, data.callback, data.version, button.idCommand, button.fsState};
+        item.path         = path;
         size_t slash      = item.path.find_last_of(L"\\/");
         item.process      = item.path.empty() ? L"PID " + std::to_wstring(ownerPid) : item.path.substr(slash == std::wstring::npos ? 0 : slash + 1);
         auto [cls, first] = classes.try_emplace(item.owner);
         if (first)
             cls->second = OwnerClass(item.owner, ownerPid);
         item.ownerClass = cls->second;
-        item.runtime    = {ownerPid, owner.started, item.owner, item.id};
+        item.runtime    = {ownerPid, started, item.owner, item.id};
         return item;
     }
 };
@@ -104,10 +98,9 @@ static BOOL CALLBACK ReadRoot(HWND h, LPARAM p) {
 
 #ifdef NATIVE_TEST_BUILD
 std::vector<TrayItem> ScanTestToolbar(HWND toolbar, bool images, const TrayItem* target) {
-    std::vector<TrayItem> items;
-    TrayScanContext       scan{items, images, {}, {}, target};
+    TrayScanContext scan{images, target};
     ReadToolbar(toolbar, scan);
-    return items;
+    return std::move(scan.items);
 }
 #endif
 // Explorer 命令核验和单个图标的显隐请求。批量调用者提供操作前的同一份快照。
@@ -190,24 +183,21 @@ bool RequestVisibility(const TrayItem& item, bool hide) {
 }
 std::vector<TrayItem> ReadLocations(const std::vector<Hidden>& journal, bool includeImages, const TrayItem* target) {
     // 恢复核验需要保留同一图标的所有工具栏位置。
-    std::vector<TrayItem> result;
-    TrayScanContext       scan{result, includeImages, {}, {}, target};
+    TrayScanContext scan{includeImages, target};
     EnumWindows(ReadRoot, (LPARAM)&scan);
-    ResolveTrayGuids(result, journal);
-    return result;
+    ResolveTrayGuids(scan.items, journal);
+    return std::move(scan.items);
 }
 // 命令号只用于定位。生命周期、路径、窗口类、GUID 和回调仍以现场读取结果核对。
 std::vector<TrayItem> ReadClickTarget(const TrayItem& identity, const std::vector<Hidden>& journal) {
     TBBUTTON       button{};
     RemoteTrayData data{};
     if (identity.runtime.Valid() && ToolbarReader(identity.toolbar).Read(identity, button, data)) {
-        std::vector<TrayItem> current;
-        DWORD                 pid = TraySupport::WindowPid(identity.owner);
-        TrayScanContext       scan{current, false};
-        current.push_back(scan.DescribeButton(identity.toolbar, button, data, pid));
-        ResolveTrayGuids(current, journal);
-        if (TrayPanel::ClickTarget(identity, current))
-            return current;
+        TrayScanContext scan{false, &identity};
+        scan.items.push_back(scan.DescribeButton(identity.toolbar, button, data, WindowPid(identity.owner)));
+        ResolveTrayGuids(scan.items, journal);
+        if (TrayPanel::ClickTarget(identity, scan.items))
+            return std::move(scan.items);
     }
     return TrayPanel::UniqueIcons(ReadLocations(journal, false, &identity));
 }

@@ -14,7 +14,7 @@ struct SettingsWindow {
     void                                                 Show(TraySession& tray, HWND owner, HICON icon, int page, const PluginSet& plugins);
     void                                                 Reload(bool restoreOnly = false);
     bool                                                 HasChanges() const { return window && IsWindowEnabled(GetDlgItem(window, IDC_APPLY)); }
-    void                                                 Fill(std::vector<TrayItem> scan);
+    void                                                 Fill(std::optional<std::vector<TrayItem>> scan = {});
     void                                                 Select(int page) { PropSheet_SetCurSel(window, nullptr, tabs[page]); }
     bool                                                 Process(MSG& message);
     bool                                                 ApplyGroupEdit(bool ungroup = false);
@@ -29,7 +29,6 @@ struct SettingsWindow {
     void                    CloseIfFinished();
     INT_PTR                 Command(HWND page, WPARAM w);
     void                    ShowAssignments();
-    void                    ShowSelectedIcon();
     bool                    SyncOptions(bool reading);
     bool                    Apply(bool closing);
     static INT_PTR CALLBACK PageProc(HWND, UINT, WPARAM, LPARAM);

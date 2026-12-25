@@ -1,7 +1,6 @@
 #include "TrayPanel.h"
-#include "../common/TraySupport.h"
+#include "../../src/common/TraySupport.h"
 #include <algorithm>
-#include <objbase.h>
 
 namespace TrayPanel {
 using namespace TraySupport;
@@ -27,63 +26,50 @@ bool CanFold(const TrayItem& icon) {
     return !icon.group.empty() && !icon.pending && icon.addressKnown && !(icon.state & TBSTATE_HIDDEN) && icon.HasCallback();
 }
 
-static bool CanReusePanelHint(const TrayItem& icon, const std::wstring& rule, const std::vector<TrayItem>& previous, HRESULT result,
-                              bool overflowOpen) {
-    if (!overflowOpen || result != E_FAIL)
-        return false;
-    return std::any_of(previous.begin(), previous.end(), [&](const auto& old) { return old.panelHint == rule && SameRuntime(old, icon); });
-}
 // 已隐藏的 GUID 注册可能不再出现在 COM 快照里。仅在同一路径只剩一条未解析规则、
 // 一个未知图标，且 Shell 仍识别该 GUID 而不识别窗口＋编号时，给界面一个候选。
 // GetRect 返回的坐标可能相同，不能据此确认身份，也不能把候选 GUID 写回扫描结果。
 void ResolveHints(std::vector<TrayItem>& list, const TrayConfig::Settings& config, const std::vector<TrayItem>& previous, const Probe& probe) {
-    for (auto& icon : list)
+    std::set<std::wstring>                         known;
+    std::map<std::wstring, std::vector<TrayItem*>> unknown;
+    for (auto& icon : list) {
         icon.panelHint.clear();
-    if (config.iconMatch != L"path-guid")
-        return;
-    std::set<std::wstring>                      known;
-    std::map<std::wstring, std::vector<size_t>> unknown;
-    for (size_t n = 0; n < list.size(); ++n) {
-        const auto& icon = list[n];
         if (icon.usesGuid)
             known.insert(GuidKey(icon.guid));
         else if (!icon.addressKnown && !icon.path.empty())
-            unknown[Lower(icon.path)].push_back(n);
+            unknown[Lower(icon.path)].push_back(&icon);
     }
-    if (unknown.empty())
+    if (config.iconMatch != L"path-guid" || unknown.empty())
         return;
-    std::map<std::wstring, std::vector<std::wstring>> rules;
-    std::map<std::wstring, unsigned>                  uses;
-    for (const auto& entry : config.assignments) {
-        const auto& key = entry.first;
+    std::map<std::wstring, std::vector<const std::wstring*>> unresolved;
+    std::map<std::wstring, unsigned>                         uses;
+    auto                                                     guidOf = [](const auto& key) { return key.substr(key.rfind(L'|') + 1); };
+    for (const auto& [key, group] : config.assignments) {
         if (!key.starts_with(L"path-guid|"))
             continue;
-        auto guid = key.substr(key.rfind(L'|') + 1);
-        if (!known.count(guid)) {
-            rules[RulePath(key)].push_back(key);
+        auto guid = guidOf(key);
+        if (!known.contains(guid)) {
+            unresolved[RulePath(key)].push_back(&key);
             ++uses[guid];
         }
     }
-    if (rules.empty())
-        return;
-    for (const auto& [path, indices] : unknown) {
-        auto rule = rules.find(path);
-        if (indices.size() != 1 || rule == rules.end() || rule->second.size() != 1)
+    for (const auto& [path, icons] : unknown) {
+        auto& rules = unresolved[path];
+        if (icons.size() != 1 || rules.size() != 1)
             continue;
-        const auto& key  = rule->second.front();
-        auto&       icon = list[indices.front()];
-        if (icon.pending || !icon.group.empty() || config.assignments.count(icon.key) || config.assignments.at(key).empty() ||
+        auto& icon = *icons.front();
+        auto& key  = *rules.front();
+        if (icon.pending || !icon.group.empty() || config.assignments.contains(icon.key) || config.assignments.at(key).empty() ||
             !(icon.state & TBSTATE_HIDDEN) || !icon.HasCallback())
             continue;
-        if (probe.lookup(icon.owner, icon.id, GUID_NULL) != E_FAIL)
+        auto guid = guidOf(key);
+        GUID candidate{};
+        if (uses.at(guid) != 1 || !ParseGuid(guid, candidate) || probe.lookup(icon.owner, icon.id, GUID_NULL) != E_FAIL)
             continue;
-        auto guid      = key.substr(key.rfind(L'|') + 1);
-        GUID candidate = {};
-        if (uses[guid] != 1 || guid.size() != 36 || FAILED(CLSIDFromString((L"{" + guid + L"}").c_str(), &candidate)) ||
-            IsEqualGUID(candidate, GUID_NULL))
-            continue;
-        HRESULT result = probe.lookup(nullptr, 0, candidate);
-        if ((result == S_FALSE || CanReusePanelHint(icon, key, previous, result, probe.overflowOpen)) && probe.commandMatches(icon))
+        auto result = probe.lookup(nullptr, 0, candidate);
+        bool reuse  = result == E_FAIL && probe.overflowOpen &&
+                      std::ranges::any_of(previous, [&](const auto& old) { return old.panelHint == key && SameRuntime(old, icon); });
+        if ((result == S_FALSE || reuse) && probe.commandMatches(icon))
             icon.panelHint = key;
     }
 }
@@ -119,26 +105,24 @@ Model Build(std::vector<TrayItem> icons, const TrayConfig::Settings& config) {
     for (const auto& name : config.panel.groupOrder)
         ranks.try_emplace(name, ranks.size());
     using GroupKey = std::pair<size_t, std::wstring>;
-    std::map<GroupKey, std::vector<size_t>> groups;
-    std::vector<Decision>                   decisions;
-    decisions.reserve(icons.size());
+    std::map<GroupKey, std::vector<std::pair<size_t, Decision>>> groups;
     for (size_t i = 0; i < icons.size(); ++i) {
-        const auto& row      = decisions.emplace_back(Decide(icons[i], config));
-        auto        rank     = ranks.find(row.group);
-        auto        priority = rank == ranks.end() ? ranks.size() : rank->second;
-        groups[row.Shown() ? GroupKey{priority, row.group} : GroupKey{ranks.size() + 1, {}}].push_back(i);
+        auto     row  = Decide(icons[i], config);
+        auto     rank = ranks.find(row.group);
+        GroupKey key  = row.Shown() ? GroupKey{rank == ranks.end() ? ranks.size() : rank->second, row.group} : GroupKey{ranks.size() + 1, {}};
+        groups[key].emplace_back(i, std::move(row));
     }
     Model result;
     result.icons.reserve(icons.size());
     result.rows.reserve(icons.size());
-    for (const auto& [key, indices] : groups) {
+    for (auto& [key, entries] : groups) {
         if (!key.second.empty()) {
-            result.groups.push_back({key.second, indices.size()});
-            result.count += indices.size();
+            result.groups.push_back({key.second, entries.size()});
+            result.count += entries.size();
         }
-        for (auto i : indices) {
+        for (auto& [i, row] : entries) {
             result.icons.push_back(std::move(icons[i]));
-            result.rows.push_back(std::move(decisions[i]));
+            result.rows.push_back(std::move(row));
         }
     }
     return result;
@@ -170,28 +154,23 @@ const TrayItem* ClickTarget(const TrayItem& selected, const std::vector<TrayItem
 }
 std::vector<std::pair<WPARAM, LPARAM>> CallbackSequence(UINT id, UINT version, int action, POINT pos) {
     std::vector<std::pair<WPARAM, LPARAM>> result;
-    auto                                   add = [&](UINT event) {
-        if (version >= NOTIFYICON_VERSION_4)
+    // v4 使用坐标，双击只发一次 NIN_SELECT；v3/v4 右键释放后补发菜单通知。
+    bool v4  = version >= NOTIFYICON_VERSION_4;
+    auto add = [&](UINT event) {
+        if (v4)
             result.emplace_back(MAKEWPARAM((short)pos.x, (short)pos.y), MAKELPARAM(event, (WORD)id));
         else
             result.emplace_back(id, event);
     };
     add(WM_MOUSEMOVE);
-    if (action == 2) {
-        // Explorer 在 v3/v4 松键后再通知菜单。应用可能只处理其中一种消息。
-        for (UINT event : {WM_RBUTTONDOWN, WM_RBUTTONUP})
-            add(event);
-        if (version >= NOTIFYICON_VERSION)
-            add(WM_CONTEXTMENU);
-    } else {
-        add(WM_LBUTTONDOWN);
-        add(version >= NOTIFYICON_VERSION_4 ? NIN_SELECT : WM_LBUTTONUP);
-        if (action == 1) {
-            add(WM_LBUTTONDBLCLK);
-            // 双击只激活一次。重复 NIN_SELECT 会立即收起刚弹出的菜单。
-            if (version < NOTIFYICON_VERSION_4)
-                add(WM_LBUTTONUP);
-        }
+    add(action == 2 ? WM_RBUTTONDOWN : WM_LBUTTONDOWN);
+    add(action == 2 ? WM_RBUTTONUP : v4 ? NIN_SELECT : WM_LBUTTONUP);
+    if (action == 2 && version >= NOTIFYICON_VERSION)
+        add(WM_CONTEXTMENU);
+    if (action == 1) {
+        add(WM_LBUTTONDBLCLK);
+        if (!v4)
+            add(WM_LBUTTONUP);
     }
     return result;
 }

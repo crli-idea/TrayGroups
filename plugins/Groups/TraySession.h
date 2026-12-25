@@ -1,10 +1,11 @@
 #pragma once
-#include "../tray/TrayPanel.h"
+#include "../../src/common/DebugLog.h"
+#include "TrayPanel.h"
 
 struct RecoveryState {
     std::wstring          path;
     std::vector<Hidden>   records;
-    NativeHandles::Handle guard;
+    NativeHandles::Handle guard{};
     bool                  healthy = true;
     bool                  Pending() const { return healthy && !records.empty(); }
     bool                  Complete() const { return healthy && records.empty(); }
@@ -30,24 +31,29 @@ struct TraySession {
     struct ClickResult {
         bool posted, anchored;
     };
-    ClickResult           SendClick(const TrayItem& identity, int action, POINT pos);
-    bool                  Dispatch(const TrayItem& item, int action, POINT pos);
-    void                  CloseClickOverflow();
-    void                  Refresh(bool restore = false);
-    TrayPanel::Model      PreparePanel();
-    void                  Match(TrayIdentity::Grouping& draft, std::vector<TrayItem>& items) const;
-    void                  LogError(const std::wstring& message);
-    std::vector<TrayItem> ScanIcons(bool images, HWND exclude = nullptr) const;
-    std::vector<TrayItem> ReadTray(bool images = true, HWND exclude = nullptr);
-    void                  ResolveAndRefine(const std::vector<TrayItem>& previous, std::vector<TrayItem>& current);
-    bool                  OwnsHidden(const TrayItem& item) const;
-    bool                  NeedsClickAnchor(const TrayItem& item, const TrayPanel::Probe& probe) const;
+    ClickResult      SendClick(const TrayItem& identity, int action, POINT pos);
+    bool             Dispatch(const TrayItem& item, int action, POINT pos);
+    void             CloseClickOverflow();
+    void             Refresh(bool restore = false);
+    TrayPanel::Model PreparePanel();
+    void             Match(TrayIdentity::Grouping& draft, std::vector<TrayItem>& items) const;
+    void             LogError(const std::wstring& s) {
+        lastError = s;
+        DebugLog::Write(L"ERROR " + s);
+        OutputDebugStringW((L"TrayGroups: " + s + L"\n").c_str());
+    }
+    // 宿主核对磁盘上的旧值并提交，DLL 不直接改写 groups.yml。
+    decltype(&TrayConfig::RefineIconRule) refine = TrayConfig::RefineIconRule;
+    std::vector<TrayItem>                 ScanIcons(bool images, HWND exclude = nullptr) const;
+    std::vector<TrayItem>                 ReadTray(bool images = true, HWND exclude = nullptr);
+    void                                  ResolveAndRefine(const std::vector<TrayItem>& previous, std::vector<TrayItem>& current);
+    bool                                  OwnsHidden(const TrayItem& item) const;
+    bool                                  NeedsClickAnchor(const TrayItem& item, const TrayPanel::Probe& probe) const;
     enum class RestoreScope { All, Unassigned };
     void FoldAssigned(bool recoveryLoaded = false);
     bool NeedsReFoldScan() const;
     bool WriteRecovery(bool reuseUnchanged = false, const std::wstring* original = nullptr);
     bool RestoreHidden(RestoreScope scope = RestoreScope::All);
-    void PauseFolding();
     bool RetryRestore();
     bool EnsureRecoveryGuard();
     int  RunRecoveryWatch(const std::wstring& arguments);
