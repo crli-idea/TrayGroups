@@ -26,7 +26,7 @@ static int Fixture(const std::wstring& mode) {
         Sleep(75000);
         return 4;
     }
-    Sleep(10000);
+    Sleep(3000);
     auto until = GetTickCount64() + 4000;
     while (GetTickCount64() < until) {
         while (PeekMessageW(&message, nullptr, 0, 0, PM_REMOVE))
@@ -42,6 +42,13 @@ static int Fixture(const std::wstring& mode) {
 int wmain(int argc, wchar_t** argv) {
     if (argc == 2)
         return Fixture(argv[1]);
+    HangTimer timer;
+    if (timer.Observe(true, 100, 350) || timer.Wait(4500, 500, 250) != 350 || timer.Observe(true, 4849, 5099) || !timer.Observe(true, 4850, 5100))
+        return 8;
+    if (timer.Observe(false, 5200, 5201) || timer.Observe(true, 5400, 5650) || timer.Observe(true, 10149, 10399) ||
+        !timer.Observe(true, 10150, 10400))
+        return 9;
+    puts("PASS 4999 ms, 5000 ms and reset on intermittent response");
     auto self = ExePath();
     auto root =
         self.substr(0, self.find_last_of(L'\\')) + L"\\watch " + std::to_wstring(GetCurrentProcessId()) + L"-" + std::to_wstring(GetTickCount64());
@@ -59,7 +66,7 @@ int wmain(int argc, wchar_t** argv) {
     if (watch.Active() || watch.Configured())
         return 3;
     auto config = L"[HangWatch]\nEnabled=1\nForceRestart=1\nExecutable=" + target + L"\nLayout=" + layout;
-    watch.Configure(config);
+    watch.Configure(config + L"\nHangSeconds=5\n");
     auto  brief = LaunchProcess(target, L"--brief", root, true);
     DWORD code{};
     if (!watch.Active() || !brief || WaitForSingleObject(brief, 17000) != WAIT_OBJECT_0 || !GetExitCodeProcess(brief, &code) || code)
@@ -68,9 +75,14 @@ int wmain(int argc, wchar_t** argv) {
     if (GetFileAttributesW(layout.c_str()) == INVALID_FILE_ATTRIBUTES)
         return 5;
     puts("PASS brief stall and manual exit");
-    auto hung = LaunchProcess(target, L"--hang", root, true);
-    if (!hung || WaitForSingleObject(hung, 54000) != WAIT_OBJECT_0 || !GetExitCodeProcess(hung, &code) || code != 1)
+    auto started = GetTickCount64();
+    auto hung    = LaunchProcess(target, L"--hang", root, true);
+    if (!hung || WaitForSingleObject(hung, 16000) != WAIT_OBJECT_0 || !GetExitCodeProcess(hung, &code) || code != 1)
         return 6;
+    auto elapsed = GetTickCount64() - started;
+    if (elapsed < 10000)
+        return 10;
+    printf("Forced exit after %llu ms\n", elapsed);
     for (int i = 0; i < 50 && GetFileAttributesW(layout.c_str()) != INVALID_FILE_ATTRIBUTES; ++i)
         Sleep(100);
     watch.Configure(L"");

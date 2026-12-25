@@ -13,12 +13,15 @@ SSH 地址：`git@github.com:crli-idea/TrayGroups.git`
 ```ini
 [HangWatch]
 Enabled=1
+HangSeconds=5
 Executable=C:\Tools\Q-Dir\Q-Dir_x64.exe
 Layout=C:\Tools\Q-Dir\local.qdr
 ForceRestart=0
 ```
 
-每 2 秒检查一次，只监测当前桌面中指定程序的唯一可见主窗口。Windows 报告挂起且窗口消息连续超时 30 秒后，先请求正常关闭。`ForceRestart=1` 允许在 5 秒后复查仍挂起时强制结束该进程，可能中断该进程正在执行的文件操作或丢失未保存的布局。确认旧进程退出且同一会话没有其他相同路径实例后才重新启动。正常手动退出、锁屏、出现其他可见对话框或多个实例时不会触发自动重启。
+每次探测结束后最多等待 0.5 秒，只监测当前桌面中指定程序的唯一可见主窗口。从第一次超时探测发起时开始计时，任何一次响应都会清零。连续无响应达到 `HangSeconds`（默认 5 秒，允许 5 到 3600 的整数）后，复查同一窗口仍超时且 Windows 判定挂起，才请求正常关闭。
+
+`ForceRestart=1` 允许在请求关闭 5 秒后复查仍挂起时强制结束该进程，可能中断该进程正在执行的文件操作或丢失未保存的布局。确认旧进程退出且同一会话没有其他相同路径实例后才重新启动。正常手动退出、锁屏、出现其他可见对话框或多个实例时不会触发自动重启。
 
 每次恢复尝试后冷却 10 分钟，同一 TrayGroups 进程内每小时最多尝试两次。右键 T 可临时暂停或继续恢复，重载配置后按 INI 设置运行。调试日志中搜索 `QDIR` 可核对时间和进程号。可在已解锁的 Windows 桌面运行 `.\test\hang-watch.ps1`，使用独立目录中的模拟窗口验证恢复。
 
@@ -391,7 +394,7 @@ IntervalMinutes=10
 
 运行 `build.ps1` 构建 TrayGroups 单一程序。截图源码在 `src/capture/`，截图测试在 `test/capture/`，所有新编译产物写入 `test/build/`。运行 `test/run-all.ps1` 执行全部测试。
 
-运行 `.\package.ps1 -Version v1.14.0` 生成 `.\TrayGroups-v1.14.0-windows-x64.zip`。便携包包含 `TrayGroups.exe`、干净的默认 `groups.ini`、README 和两张 `resources/` 壁纸。INI 模板位于 `defaults/`，不包含个人分组或恢复记录。升级时保留自己已有的配置和恢复文件。打包脚本检查文件是否齐全，并校验版本标签与 EXE 版本一致。
+运行 `.\package.ps1 -Version v1.14.1` 生成 `.\TrayGroups-v1.14.1-windows-x64.zip`。便携包包含 `TrayGroups.exe`、干净的默认 `groups.ini`、README 和两张 `resources/` 壁纸。INI 模板位于 `defaults/`，不包含个人分组或恢复记录。升级时保留自己已有的配置和恢复文件。打包脚本检查文件是否齐全，并校验版本标签与 EXE 版本一致。
 
 提交到 `main` 的 PR、推送到 `main` 和推送 `v*` 标签都会通过 GitHub Actions 先构建和测试，通过后才打包。在对应运行页面的 Artifacts 中可下载 Windows 便携包。推送 `v*` 标签时会额外自动创建 Release，上传便携包、同一次构建的 `TrayGroups.exe` 和 `TrayGroups-update.txt`。更新清单只有一行，格式为 `v主版本.次版本.修订号 SHA256小写十六进制`。Release 需要仓库允许 Actions 的 `GITHUB_TOKEN` 写入内容。
 

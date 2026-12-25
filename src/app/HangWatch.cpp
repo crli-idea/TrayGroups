@@ -8,7 +8,7 @@
 
 using namespace TraySupport;
 namespace {
-constexpr DWORD     Interval = 2000, ProbeTimeout = 500, HangTime = 30000;
+constexpr DWORD     Interval = 500, ProbeTimeout = 250;
 constexpr ULONGLONG Cooldown = 600000, Hour = 3600000;
 
 bool LocalPath(const std::wstring& path) {
@@ -67,16 +67,14 @@ HWND SingleWindow(const std::wstring& exe, bool includeDialogs = true) {
     return EnumWindows(Scan::Visit, reinterpret_cast<LPARAM>(&scan)) ? scan.main : nullptr;
 }
 
-bool Hung(HWND window) {
-    if (!IsHungAppWindow(window))
-        return false;
+bool ProbeTimedOut(HWND window) {
     DWORD_PTR result{};
     auto      start = GetTickCount64();
     SetLastError(ERROR_SUCCESS);
     if (SendMessageTimeoutW(window, WM_NULL, 0, 0, SMTO_BLOCK | SMTO_ERRORONEXIT, ProbeTimeout, &result))
         return false;
     DWORD error = GetLastError();
-    return (error == ERROR_TIMEOUT || (!error && GetTickCount64() - start >= ProbeTimeout)) && IsHungAppWindow(window);
+    return error == ERROR_TIMEOUT || (!error && GetTickCount64() - start >= ProbeTimeout);
 }
 
 // A new instance can be starting before its first visible window exists.
@@ -127,21 +125,33 @@ void HangWatch::Configure(const std::wstring& text) {
         DebugLog::Write(L"QDIR watch invalid executable or layout");
         return;
     }
+    const auto& seconds = fields[L"hangseconds"];
+    hangSeconds         = HangTimer::DefaultSeconds;
+    if (!seconds.empty()) {
+        auto value = wcstoul(seconds.c_str(), nullptr, 10);
+        if (seconds.find_first_not_of(L"0123456789") != seconds.npos || value < 5 || value > 3600) {
+            DebugLog::Write(L"QDIR watch invalid HangSeconds");
+            return;
+        }
+        hangSeconds = value;
+    }
     exe    = path;
     force  = fields[L"forcerestart"] == L"1";
     cancel = CreateEventW(nullptr, TRUE, FALSE, nullptr);
     if (cancel)
         worker = CreateThread(nullptr, 0, Run, this, 0, nullptr);
-    DebugLog::Write(worker ? L"QDIR watch started force=" + std::to_wstring(force) : L"QDIR watch start failed");
+    DebugLog::Write(worker ? L"QDIR watch started force=" + std::to_wstring(force) + L" hangSeconds=" + std::to_wstring(hangSeconds)
+                           : L"QDIR watch start failed");
 }
 
 DWORD WINAPI HangWatch::Run(void* context) {
     auto&                 watch = *static_cast<HangWatch*>(context);
     HWND                  tracked{};
     DWORD                 observed = 0;
-    ULONGLONG             since = 0, previous = 0;
+    ULONGLONG             previous = 0;
+    HangTimer             timer;
     NativeHandles::Handle process;
-    while (WaitForSingleObject(watch.cancel, Interval) == WAIT_TIMEOUT) {
+    while (WaitForSingleObject(watch.cancel, timer.Wait(GetTickCount64(), Interval, ProbeTimeout)) == WAIT_TIMEOUT) {
         auto now = GetTickCount64();
         if ((watch.lastAttempt && now - watch.lastAttempt < Cooldown) || (watch.previousAttempt && now - watch.previousAttempt < Hour))
             continue;
@@ -149,29 +159,33 @@ DWORD WINAPI HangWatch::Run(void* context) {
         const auto pid    = window ? WindowPid(window) : 0;
         if (pid && pid != observed)
             DebugLog::Write(L"QDIR monitoring pid=" + std::to_wstring(pid));
-        observed = pid;
-        if (!pid || !Hung(window) || SingleWindow(watch.exe) != window || !DesktopActive()) {
+        observed            = pid;
+        const auto started  = GetTickCount64();
+        const bool timedOut = pid && ProbeTimedOut(window);
+        const auto finished = GetTickCount64();
+        if (!timedOut || SingleWindow(watch.exe) != window || !DesktopActive()) {
             if (tracked)
                 DebugLog::Write(L"QDIR recovery cancelled: window recovered or no longer eligible");
             tracked = nullptr;
+            timer.Observe(false, started, finished);
             process.Reset();
             continue;
         }
-        if (tracked != window || GetProcessId(process) != pid || WaitForSingleObject(process, 0) != WAIT_TIMEOUT || now - previous > Interval * 3) {
+        if (tracked != window || GetProcessId(process) != pid || WaitForSingleObject(process, 0) != WAIT_TIMEOUT ||
+            started - previous > Interval * 3) {
             process = OpenProcess(SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid);
             tracked = nullptr;
             if (!process || !ProcessStart(process) || _wcsicmp(ProcessPath(process).c_str(), watch.exe.c_str()))
                 continue;
-            since   = now;
+            timer   = {};
             tracked = window;
             DebugLog::Write(L"QDIR suspected hang pid=" + std::to_wstring(pid));
         }
-        previous = now;
-        if (now - since < HangTime)
+        previous = started;
+        if (!timer.Observe(true, started, finished, watch.hangSeconds) || !IsHungAppWindow(window))
             continue;
-        watch.previousAttempt = watch.lastAttempt;
-        watch.lastAttempt     = now;
-        bool ok               = watch.Recover(tracked, process);
+        bool ok = watch.Recover(tracked, process);
+        timer   = {};
         DebugLog::Write(L"QDIR recovery pid=" + std::to_wstring(pid) + (ok ? L" relaunched" : L" skipped or failed"));
         process.Reset();
         tracked = nullptr;
@@ -182,8 +196,8 @@ DWORD WINAPI HangWatch::Run(void* context) {
 bool HangWatch::Recover(HWND window, HANDLE process) {
     const DWORD pid       = GetProcessId(process);
     auto        stillHung = [&] {
-        return SingleWindow(exe) == window && WindowPid(window) == pid && Hung(window) && DesktopActive() && !AnotherInstance(exe, pid) &&
-               WaitForSingleObject(process, 0) == WAIT_TIMEOUT && WaitForSingleObject(cancel, 0) == WAIT_TIMEOUT;
+        return ProbeTimedOut(window) && IsHungAppWindow(window) && SingleWindow(exe) == window && WindowPid(window) == pid && DesktopActive() &&
+               !AnotherInstance(exe, pid) && WaitForSingleObject(process, 0) == WAIT_TIMEOUT && WaitForSingleObject(cancel, 0) == WAIT_TIMEOUT;
     };
     if (GetFileAttributesW(exe.c_str()) == INVALID_FILE_ATTRIBUTES ||
         (!layout.empty() && GetFileAttributesW(layout.c_str()) == INVALID_FILE_ATTRIBUTES) || !stillHung())
@@ -191,6 +205,8 @@ bool HangWatch::Recover(HWND window, HANDLE process) {
     DebugLog::Write(L"QDIR requesting close pid=" + std::to_wstring(pid));
     if (!PostMessageW(window, WM_CLOSE, 0, 0))
         return false;
+    previousAttempt = lastAttempt;
+    lastAttempt     = GetTickCount64();
     HANDLE events[]{cancel, process};
     auto   exit = WaitForMultipleObjects(2, events, FALSE, 5000);
     if (exit == WAIT_TIMEOUT && force) {
