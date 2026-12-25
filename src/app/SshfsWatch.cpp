@@ -9,7 +9,7 @@
 
 using namespace TraySupport;
 namespace {
-constexpr DWORD     Interval = 10000, ProbeTimeout = 3000;
+constexpr DWORD     Interval = 3000, ProbeTimeout = 2500;
 constexpr ULONGLONG Cooldown = 600000, Hour = 3600000;
 constexpr wchar_t   Prefix[] = L"\\\\sshfs.k\\";
 
@@ -123,25 +123,29 @@ DWORD Attach(SshfsTarget& target) {
     return WNetAddConnection2W(&nr, nullptr, nullptr, 0);
 }
 
-DWORD Remount(SshfsTarget& target, const std::wstring& original) {
-    wchar_t remote[512]{};
-    DWORD   length = std::size(remote);
-    if (WNetGetConnectionW(target.drive.c_str(), remote, &length) != NO_ERROR || remote != target.remote)
-        return ERROR_NOT_CONNECTED;
+bool WaitForIdle() {
     auto before = Transfers();
     if (before.empty())
-        return ERROR_BUSY;
+        return false;
     // A keepalive may fall in the first interval. Require a full quiet sample.
     for (int i = 0; i < 3; ++i) {
         Sleep(2000);
         auto after = Transfers();
         if (after == before)
-            break;
-        if (after.empty() || i == 2)
-            return ERROR_BUSY;
+            return true;
+        if (after.empty())
+            return false;
         before = std::move(after);
     }
-    if (!ActiveDesktop() || !Saved(target) || Device(target.drive) != original)
+    return false;
+}
+
+DWORD Remount(SshfsTarget& target, const std::wstring& original) {
+    wchar_t remote[512]{};
+    DWORD   length = std::size(remote);
+    if (WNetGetConnectionW(target.drive.c_str(), remote, &length) != NO_ERROR || remote != target.remote)
+        return ERROR_NOT_CONNECTED;
+    if (!WaitForIdle() || !ActiveDesktop() || !Saved(target) || Device(target.drive) != original)
         return ERROR_BUSY;
     const DWORD code = WNetCancelConnection2W(target.drive.c_str(), 0, FALSE);
     if (code != NO_ERROR)
@@ -251,7 +255,8 @@ DWORD WINAPI SshfsWatch::Run(void* context) {
 void SshfsWatch::Monitor() {
     bool         healthy = false;
     std::wstring suspect;
-    DWORD        delay = 0;
+    ULONGLONG    confirmAfter = 0;
+    DWORD        delay        = 0;
     while (WaitForSingleObject(cancel, delay) == WAIT_TIMEOUT) {
         delay        = Interval;
         auto current = Device(target.drive);
@@ -318,8 +323,9 @@ void SshfsWatch::Monitor() {
         };
         if (recovered())
             suspect.clear();
-        auto& probe = probes[0] ? probes[1] : probes[0];
-        DWORD code  = ERROR_TIMEOUT;
+        auto&      probe   = probes[0] ? probes[1] : probes[0];
+        DWORD      code    = ERROR_TIMEOUT;
+        const auto started = GetTickCount64();
         if (!probe) {
             probe = Child(L"probe", current);
             if (!probe) {
@@ -354,10 +360,17 @@ void SshfsWatch::Monitor() {
         }
         if (suspect != current) {
             LogResult(L"probe failed", code);
-            suspect = current;
+            suspect      = current;
+            confirmAfter = started + 2 * ProbeTimeout;
+            delay        = 0;
             continue;
         }
         auto now = GetTickCount64();
+        // Fast errors must not turn the immediate retry into an instant disconnect.
+        if (now < confirmAfter) {
+            delay = static_cast<DWORD>(confirmAfter - now);
+            continue;
+        }
         if ((lastAttempt && now - lastAttempt < Cooldown) || (previousAttempt && now - previousAttempt < Hour))
             continue;
         if (!Reachable(target, cancel) || Device(target.drive) != current || !ActiveDesktop()) {
@@ -365,7 +378,7 @@ void SshfsWatch::Monitor() {
             delay = 30000;
             continue;
         }
-        if (recovered() || WaitForSingleObject(cancel, 0) != WAIT_TIMEOUT) {
+        if (recovered() || WaitForSingleObject(cancel, 0) != WAIT_TIMEOUT || Device(target.drive) != current) {
             suspect.clear();
             continue;
         }
@@ -376,7 +389,10 @@ void SshfsWatch::Monitor() {
             restorePending  = true;
             repairVolume    = current;
             DebugLog::Write(L"SSHFS requesting guarded remount " + target.drive);
-            delay = 3000;
+            // A completed repair wakes the worker immediately to verify the new volume.
+            HANDLE events[]{cancel, repair};
+            if (WaitForMultipleObjects(2, events, FALSE, 20000) == WAIT_OBJECT_0 + 1)
+                delay = 0;
         }
         suspect.clear();
     }

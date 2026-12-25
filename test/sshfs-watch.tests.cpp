@@ -13,8 +13,11 @@ int wmain(int argc, wchar_t** argv) {
     auto config = root + L"\\groups.ini";
     if (argc == 3) {
         std::wstring cmd = argv[1];
-        if (cmd == L"--sshfs-probe" && GetFileAttributesW((root + L"\\stall").c_str()) != INVALID_FILE_ATTRIBUTES)
-            Sleep(30000);
+        if (cmd == L"--sshfs-probe") {
+            auto stall = root + L"\\stall";
+            for (int i = 0; i < 600 && GetFileAttributesW(stall.c_str()) != INVALID_FILE_ATTRIBUTES; ++i)
+                Sleep(50);
+        }
         return SshfsWatch::Helper(cmd + L" " + argv[2], config);
     }
     if (argc == 2 && std::wstring(argv[1]) == L"--fixture") {
