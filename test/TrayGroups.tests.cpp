@@ -423,8 +423,8 @@ static bool IdentityRegression(std::wstring& report) {
         if (!result)
             ok = false;
     };
-    HMENU captureMenu = CreateRootMenu();
-    check(GetMenuItemCount(captureMenu) == 13 && GetMenuItemCount(GetSubMenu(captureMenu, 2)) == 7,
+    HMENU captureMenu = CreateRootMenu(app);
+    check(GetMenuItemCount(GetSubMenu(captureMenu, 2)) == 7 && GetMenuState(captureMenu, ToggleId(PluginId::Capture), MF_BYCOMMAND) != (UINT)-1,
           L"scheduled capture is available as a submenu without another tray entry");
     DestroyMenu(captureMenu);
     auto previousConfig = app.tray.ini;

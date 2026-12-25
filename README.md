@@ -6,6 +6,23 @@
 
 SSH 地址：`git@github.com:crli-idea/TrayGroups.git`
 
+## 插件管理
+
+1.16.0 开发版支持右键 **T → 插件**，勾选或取消即可切换。开关保存在程序目录内的 `groups.ini`。有未应用的设置时先应用或取消，正在截图时等本次任务完成。手动改文件后使用“重新加载配置并刷新”。
+
+| 插件 | 配置键 | 启用后的入口 |
+| --- | --- | --- |
+| 图标分组与隐藏 | `Groups` | 左键 T 打开面板，设置中显示分组、外观和高级页 |
+| 定时截图 | `Capture` | 定时截图菜单、截图页及分组面板底部截图区 |
+| 显示器壁纸 | `Wallpaper` | 壁纸页和重新应用壁纸命令 |
+| 资源占用 | `Resources` | 资源窗口，启用截图时附带截图内存采样 |
+| SSHFS 自动恢复 | `SSHFS` | 已配置密钥映射后可暂停、继续监测 |
+| 检查更新 | `Update` | 托盘菜单和关于页的检查更新按钮 |
+
+开关位于 `[Plugins]`，值为 `1` 表示启用，`0` 表示关闭。旧配置沿用原来的功能。SSHFS 默认读取 `[SSHFS]` 的 `Enabled`，显式设置 `[Plugins]` 中的 `SSHFS` 后以插件开关为准，盘符和网络路径仍从 `[SSHFS]` 读取。
+
+关闭图标分组时，程序会恢复自己隐藏的图标，保留分组规则及折叠偏好。左键 T 此时打开设置。即使关闭全部插件，右键 T 仍可管理插件、编辑配置、查看日志或退出。
+
 ## SSHFS 自动恢复
 
 从 1.15.0 起，右键 T 可以暂停或继续 SSHFS 自动恢复。原有 `[HangWatch]` 配置已停用，Q-Dir 和资源管理器由用户管理。功能默认关闭，启用时先用 SSHFS-Win 建立登录时重新连接的密钥映射，并确认系统 OpenSSH 的 `sftp` 可以用密钥免交互连接同一账号，主机密钥已验证。把下列示例改成实际盘符和完整网络路径，保存到便携目录的 `groups.ini` 后重新加载配置。
@@ -315,11 +332,12 @@ flowchart TD
 
 | 要修改的行为 | 从这里开始 |
 | --- | --- |
+| 插件注册、启停与事件分发 | `src/app/Plugins.h`、`Plugins.cpp` 和 `src/app/plugins/` |
 | 程序启动、消息循环、退出 | `src/app/TrayGroups.cpp`、`Application.h`、`AppEvents.h` |
 | 图标扫描后的冲突细分、批量折叠和恢复 | `src/session/TraySession.cpp`、`TrayRecovery.cpp`。同一 `TraySession` 持有规则、图标、恢复记录和看护句柄 |
 | 图标分组、唯一性、面板顺序、回调协议、失效规则 | `src/tray/`。`TrayIdentity` 按快照建立候选键索引，`TrayPanel` 和 `TrayDiagnostics` 处理分组显示和规则诊断 |
 | 读取 Explorer、核对 GUID、显隐和点击前复验 | `src/explorer/`。`Toolbar` 读取工具栏，`TrayGuid` 读取注册快照，`TrayAccess` 结合调用者提供的恢复记录核验地址 |
-| T 面板和原程序点击 | `src/ui/TrayPopup.cpp` 显示快照并上报所选图标和操作。`src/session/TrayForwarding.cpp` 重新核验图标身份并转发点击。宿主负责安排点击后的折叠检查 |
+| T 面板和原程序点击 | `src/ui/TrayPopup.cpp` 显示快照并上报所选图标和操作。`src/session/TrayForwarding.cpp` 重新核验图标身份并转发点击。分组插件负责安排点击后的折叠检查 |
 | 设置窗口、资源窗口 | `src/app/SettingsWindow.cpp`、`ResourceWindow.cpp` 和 `Dialogs.h`。窗口按需使用传入的托盘会话，编辑草稿由设置窗口持有 |
 | 托盘菜单和共用命令 | `src/app/TrayMenu.cpp`。窗口通过 `WM_COMMAND` 请求宿主执行菜单操作，命令编号与同名按钮共用 |
 | 共用控件、图标详情和壁纸属性页 | `src/ui/`。`UiStyle.h` 管理通用控件，`TrayList.h` 供设置列表和 T 面板绘制图标、提供提示。窗口接收数据或草稿引用 |
@@ -327,6 +345,16 @@ flowchart TD
 | 截图、壁纸、更新 | 分别在 `src/capture/`、`src/wallpaper/` 和 `src/update/` |
 | 版本、文件、句柄、资源采样和日志 | `src/common/`。主程序、更新器和资源脚本共用 `AppVersion.h` |
 | 程序资源、默认配置、测试 | `resources/`、`defaults/`、`test/`。临时文件放在 `test/build/` |
+
+### 开发内置插件
+
+Win32 宿主负责 T 图标、消息循环、设置窗口和退出恢复流程。插件静态链接到同一个 `TrayGroups.exe`，已有插件可运行时切换，新增插件需重新编译。
+
+1. 在 `src/app/Plugins.h` 的 `PluginId` 末尾、`Count` 前添加 ID，声明对应的 `extern const Plugin`。
+2. 在 `src/app/plugins/` 下定义插件，参考 `Resources.cpp`。每个插件提供独立配置键、名称和需要的回调。菜单命令使用唯一编号，插件切换命令由 `ToggleId` 分配。
+3. 在 `src/app/Plugins.cpp` 的 `catalog` 注册插件，在 `src/Sources.ps1` 登记源文件。需要属性页时，同步添加资源和 `SettingsWindow.cpp` 中的页面可见条件。
+4. `configure` 的 `start` 参数区分首次启用和重新加载。用 `stop` 释放窗口、计时器和线程。后台任务可通过 `busy` 和 `prepareStop` 协调退出。默认启用的插件要兼容缺少配置节的旧文件。
+5. 运行 `build.ps1`、`test/architecture.ps1` 和 `test/capture-integration.ps1`，检查注册、禁用、重新启用、设置保存及旧配置兼容性。
 
 例如，排查图标未折叠时，先用 `--list` 查看匹配结果。规则有误时检查 `tray/TrayIdentity.cpp`，注册地址缺失时检查 `explorer/TrayAccess.cpp`，折叠后又出现时检查 `session/TraySession.cpp` 和 `session/TrayForwarding.cpp`。
 
@@ -392,7 +420,7 @@ IntervalMinutes=10
 
 运行 `build.ps1` 构建 TrayGroups 单一程序。截图源码在 `src/capture/`，截图测试在 `test/capture/`，所有新编译产物写入 `test/build/`。运行 `test/run-all.ps1` 执行全部测试。
 
-运行 `.\package.ps1 -Version v1.15.1` 生成 `.\TrayGroups-v1.15.1-windows-x64.zip`。便携包包含 `TrayGroups.exe`、干净的默认 `groups.ini`、README 和两张 `resources/` 壁纸。INI 模板位于 `defaults/`，不包含个人分组或恢复记录。升级时保留自己已有的配置和恢复文件。打包脚本检查文件是否齐全，并校验版本标签与 EXE 版本一致。
+运行 `.\package.ps1 -Version v1.16.0` 生成 `.\TrayGroups-v1.16.0-windows-x64.zip`。便携包包含 `TrayGroups.exe`、干净的默认 `groups.ini`、README 和两张 `resources/` 壁纸。INI 模板位于 `defaults/`，不包含个人分组或恢复记录。升级时保留自己已有的配置和恢复文件。打包脚本检查文件是否齐全，并校验版本标签与 EXE 版本一致。
 
 提交到 `main` 的 PR、推送到 `main` 和推送 `v*` 标签都会通过 GitHub Actions 先构建和测试，通过后才打包。在对应运行页面的 Artifacts 中可下载 Windows 便携包。推送 `v*` 标签时会额外自动创建 Release，上传便携包、同一次构建的 `TrayGroups.exe` 和 `TrayGroups-update.txt`。更新清单只有一行，格式为 `v主版本.次版本.修订号 SHA256小写十六进制`。Release 需要仓库允许 Actions 的 `GITHUB_TOKEN` 写入内容。
 

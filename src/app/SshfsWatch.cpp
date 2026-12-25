@@ -173,9 +173,11 @@ void LogResult(const std::wstring& event, DWORD code) {
 } // namespace
 
 SshfsTarget SshfsTarget::Parse(const std::wstring& text) {
-    auto fields = PortableIni::Section(text, L"[sshfs]");
-    auto drive = fields[L"drive"], remote = fields[L"remote"];
-    if (fields[L"enabled"] != L"1" || drive.size() != 2 || drive[1] != L':' || !remote.starts_with(Prefix) || remote.size() > 240)
+    auto        fields = PortableIni::Section(text, L"[sshfs]");
+    auto        drive = fields[L"drive"], remote = fields[L"remote"];
+    auto        switches = PortableIni::Section(text, L"[plugins]");
+    const auto& enabled  = switches.contains(L"sshfs") ? switches.at(L"sshfs") : fields[L"enabled"];
+    if (enabled != L"1" || drive.size() != 2 || drive[1] != L':' || !remote.starts_with(Prefix) || remote.size() > 240)
         return {};
     CharUpperBuffW(drive.data(), 1);
     if (drive[0] < L'A' || drive[0] > L'Z')

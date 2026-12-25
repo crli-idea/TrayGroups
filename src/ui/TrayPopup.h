@@ -20,6 +20,7 @@ struct PanelWindow {
     std::vector<TrayItem>                            icons;
     bool                                             folding{};
     std::function<void(const TrayItem&, int, POINT)> activate;
+    std::vector<std::pair<UINT, const wchar_t*>>     buttons;
     std::wstring (*status)(bool){};
     void Open(HWND owner, POINT position, const TrayConfig::Panel& options, TrayPanel::Model data);
     void Close() {

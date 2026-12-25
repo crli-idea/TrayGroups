@@ -2,6 +2,7 @@
 #include "../ui/TrayPopup.h"
 #include "AppEvents.h"
 #include "Dialogs.h"
+#include "Plugins.h"
 #include "SshfsWatch.h"
 
 enum TrayMenuCommand : UINT {
@@ -20,11 +21,13 @@ enum TrayMenuCommand : UINT {
 #ifdef NATIVE_TEST_BUILD
 inline void (*testOpenTrayText)(const std::wstring&) = nullptr;
 #endif
-HMENU CreateRootMenu();
+struct Application;
+HMENU CreateRootMenu(const Application& app);
 HICON MakeAppIcon();
 // 宿主负责窗口和计时。托盘会话不依赖这些窗口的创建顺序。
 struct Application {
     TraySession         tray;
+    Plugins             plugins;
     SshfsWatch          watch;
     SettingsWindow      sheet;
     PanelWindow         panel;
@@ -33,8 +36,8 @@ struct Application {
     NativeHandles::Icon icon;
     UINT                taskbarCreated{};
     int                 refoldAttempts{};
-    bool                registered{};
-    std::wstring        LoadSettings(bool reloadCapture = false);
+    bool                registered{}, resumeWatch{};
+    std::wstring        LoadSettings(bool reloadPlugins = false);
     bool                SaveSettings();
     bool                Forward(const TrayItem& identity, int action, POINT pos);
     void                CheckAfterClick();
@@ -45,7 +48,7 @@ struct Application {
     void                ShowGroups();
     void                ShowSettings(int page = GroupsPage) {
         panel.Close();
-        sheet.Show(tray, window, icon, page);
+        sheet.Show(tray, window, icon, page, plugins.Enabled());
     }
     void    RestoreAllOwnedIcons();
     void    ContinueRestoring();

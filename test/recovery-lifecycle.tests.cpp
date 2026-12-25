@@ -392,8 +392,17 @@ static void PortableTests(HINSTANCE instance, const std::wstring& binary) {
                 HWND  host = FindWindowW(Update::HostClass, nullptr);
                 DWORD pid  = 0;
                 GetWindowThreadProcessId(host, &pid);
-                if (pid == p.dwProcessId)
+                if (pid == p.dwProcessId) {
+                    PostMessageW(host, WM_COMMAND, ToggleId(PluginId::Groups), 0);
+                    Check(Until([&] { return VisibleAtRuntime(a.runtime) && PresentHidden(8102); }),
+                          L"disabling Groups restores the owned icon and leaves the originally hidden one alone");
+                    auto saved = ReadText(folder + L"\\groups.ini");
+                    Check(!Plugins::Read(saved).Has(PluginId::Groups) && saved.find(L"FoldOriginalIcons=1") != saved.npos,
+                          L"the persistent plugin switch preserves the folding preference");
+                    PostMessageW(host, WM_COMMAND, ToggleId(PluginId::Groups), 0);
+                    Check(Until([] { return PresentHidden(8101); }), L"re-enabling Groups folds the original assignment again");
                     PostMessageW(host, StopApp, 0, 0);
+                }
             }
             bool stopped = WaitForSingleObject(p.hProcess, 8000) == WAIT_OBJECT_0;
             Check(stopped, crash ? L"only the isolated app process is force-terminated" : L"production normal exit completes");

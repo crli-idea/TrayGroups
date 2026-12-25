@@ -2,6 +2,13 @@ param([switch]$Production)
 
 # Integration tests supply the entry point and fake encoder. Both builds link these modules.
 $modules = @(
+    'app\Plugins.cpp'
+    'app\plugins\Groups.cpp'
+    'app\plugins\Capture.cpp'
+    'app\plugins\Resources.cpp'
+    'app\plugins\Wallpaper.cpp'
+    'app\plugins\Sshfs.cpp'
+    'app\plugins\Update.cpp'
     'app\TrayMenu.cpp'
     'app\TrayGroups.cpp'
     'app\SshfsWatch.cpp'

@@ -3,6 +3,7 @@
 #include "../config/PortableIni.h"
 #include "../session/TraySession.h"
 #include "../wallpaper/DesktopWallpaper.h"
+#include "Plugins.h"
 
 // 编辑会话只拥有草稿。写盘和壁纸提交都成功后，宿主才发布新规则。
 struct SettingsDraft {
@@ -11,6 +12,7 @@ struct SettingsDraft {
     Wallpaper::Draft                 wallpaper;
     std::vector<TrayItem>            icons;
     std::vector<TrayPanel::Decision> rows;
+    PluginSet                        plugins;
     void                             Populate(const TraySession& session, std::vector<TrayItem> scan) {
         session.Match(draft, scan);
         auto model = TrayPanel::Build(std::move(scan), draft.config);
@@ -57,13 +59,14 @@ struct SettingsDraft {
     Result Apply(TrayIdentity::Grouping& live, bool logging, const std::wstring& ini, const std::wstring& directory, std::wstring& error) {
         error.clear();
         PortableIni::Transaction update(ini);
-        bool                     reschedule = capture != CaptureTimer::GetPreferences();
+        bool                     reschedule = plugins.Has(PluginId::Capture) && capture != CaptureTimer::GetPreferences();
         if (reschedule && !CaptureTimer::StagePreferences(capture, update.text, error))
             return Result::InvalidCapture;
-        auto changes = Prepare(live, logging);
+        auto changes = plugins.Has(PluginId::Groups) ? Prepare(live, logging) : Changes{};
         if (changes.saveConfig)
             update.text = draft.config.Merge(update.text);
-        if (!wallpaper.Apply(directory, error, &update))
+        bool saved = plugins.Has(PluginId::Wallpaper) ? wallpaper.Apply(directory, error, &update) : update.Save(error);
+        if (!saved)
             return Result::SaveFailed;
         if (reschedule)
             CaptureTimer::ApplyPreferences(capture);

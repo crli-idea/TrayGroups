@@ -121,7 +121,7 @@ static bool TrayMenuRegression(std::wstring &report, const TrayItem &fixture, bo
         report += (value ? L"PASS: " : L"FAIL: ") + std::wstring(name) + L"\n";
         ok &= value;
     };
-    auto menu = CreateRootMenu();
+    auto menu = CreateRootMenu(app);
     std::set<UINT> commands, selected;
     CollectMenuCommands(menu, commands);
     auto choose = [&](UINT command) {
@@ -154,7 +154,7 @@ static bool TrayMenuRegression(std::wstring &report, const TrayItem &fixture, bo
           L"tray logging toggle switches the runtime preference");
     TrayConfig::Settings saved;
     saved.Load(app.tray.ini);
-    auto updatedMenu = CreateRootMenu();
+    auto updatedMenu = CreateRootMenu(app);
     check(saved.debugLogging == DebugLog::enabled.load() &&
               bool(GetMenuState(updatedMenu, ToggleLogCommand, MF_BYCOMMAND) & MF_CHECKED) ==
                   saved.debugLogging,
@@ -190,7 +190,7 @@ static bool TrayMenuRegression(std::wstring &report, const TrayItem &fixture, bo
     CaptureTimer::locked = false;
     check(choose(PauseCommand) && CaptureTimer::paused,
           L"tray Pause disables scheduled screenshots");
-    updatedMenu = CreateRootMenu();
+    updatedMenu = CreateRootMenu(app);
     HMENU captureMenu = GetSubMenu(updatedMenu, 2);
     wchar_t status[80] = {};
     GetMenuStringW(captureMenu, 0, status, 80, MF_BYPOSITION);
@@ -246,7 +246,9 @@ static bool TrayMenuRegression(std::wstring &report, const TrayItem &fixture, bo
     MSG exit = {};
     check(choose(ExitCommand) && PeekMessageW(&exit, app.window, StopApp, StopApp, PM_REMOVE),
           L"tray Exit requests the normal restore-and-shutdown path");
-    check(commands == selected, L"all enabled tray menu commands were exercised");
+    for (UINT id = PluginToggleBase; id < PluginToggleBase + PluginCount; ++id)
+        check(commands.erase(id) == 1, L"plugin toggle present in the menu");
+    check(commands == selected, L"all enabled tray feature commands were exercised");
     report +=
         L"TrayMenuCoverage=" + std::to_wstring(selected.size()) + L"/" + std::to_wstring(commands.size()) + L"\n";
     DestroyMenu(menu);

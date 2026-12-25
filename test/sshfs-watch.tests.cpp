@@ -35,6 +35,8 @@ int wmain(int argc, wchar_t** argv) {
     const std::wstring remote     = L"\\\\sshfs.k\\user@host";
     auto               target     = SshfsTarget::Parse(configText + remote);
     assert(target.drive == L"R:" && target.login == L"user@host" && target.port == L"22");
+    assert(SshfsTarget::Parse(configText + remote + L"\n[Plugins]\nSSHFS=0").drive.empty());
+    assert(SshfsTarget::Parse(L"[Plugins]\nSSHFS=1\n[SSHFS]\nEnabled=0\nDrive=r:\nRemote=" + remote).drive == L"R:");
     auto custom = SshfsTarget::Parse(configText + remote + L"!2222");
     assert(custom.port == L"2222" && custom.login == target.login);
     assert(target.Matches(L"\\Device\\Volume{123}\\sshfs.k\\user@host"));

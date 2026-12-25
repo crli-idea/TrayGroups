@@ -19,13 +19,20 @@ std::wstring ResourceWindow::Report() {
                L"TrayGroups.exe · 原生 Win32\r\n\r\n任务管理器口径（专用工作集）：%.2f "
                L"MiB\r\n专用提交内存：%.2f MiB\r\n总工作集（含共享内存）：%.2f MiB\r\nCPU 当前：%.2f "
                L"%%    累计：%.2f 秒\r\n线程：%u（每 5 秒采样）    句柄：%lu\r\n分组数量：%u    "
-               L"托盘项目：%llu\r\n已折叠原图标：%llu    转发失败：%u\r\n\r\n"
-               L"最近截图采样峰值（专用工作集）：%.2f MiB\r\n不强制清空工作集。",
+               L"托盘项目：%llu\r\n已折叠原图标：%llu    转发失败：%u",
                actual.privateWorking / 1048576.0, actual.privateCommit / 1048576.0, actual.working / 1048576.0, percent, lastCpu,
                NativeResources::ThreadCount(), handles, (unsigned)session->rules.config.GroupNames().size(),
-               (unsigned long long)session->icons.size(), (unsigned long long)session->recovery.records.size(), session->forwardingFailures,
-               CaptureTimer::PeakPrivateWorkingSet() / 1048576.0);
-    return session->lastError.empty() ? report : std::wstring(report) + L"\r\n最近状态：" + session->lastError;
+               (unsigned long long)session->icons.size(), (unsigned long long)session->recovery.records.size(), session->forwardingFailures);
+    std::wstring result = report;
+    if (showCapture) {
+        wchar_t sample[100]{};
+        swprintf_s(sample, L"\r\n\r\n最近截图采样峰值（专用工作集）：%.2f MiB\r\n不强制清空工作集。",
+                   CaptureTimer::PeakPrivateWorkingSet() / 1048576.0);
+        result += sample;
+    }
+    if (!session->lastError.empty())
+        result += L"\r\n最近状态：" + session->lastError;
+    return result;
 }
 static INT_PTR CALLBACK ResourceProc(HWND h, UINT msg, WPARAM w, LPARAM l) {
     if (msg == WM_INITDIALOG) {
@@ -42,7 +49,8 @@ static INT_PTR CALLBACK ResourceProc(HWND h, UINT msg, WPARAM w, LPARAM l) {
         return FALSE;
     return SetDlgItemTextW(h, IDC_DETAIL_TEXT, state->Report().c_str());
 }
-void ResourceWindow::Show(const TraySession& tray, HICON icon) {
+void ResourceWindow::Show(const TraySession& tray, HICON icon, bool captureEnabled) {
+    showCapture = captureEnabled;
     if (!window) {
         session = &tray;
         window  = CreateDialogParamW(GetModuleHandleW(nullptr), MAKEINTRESOURCEW(IDD_RESOURCES), nullptr, ResourceProc, (LPARAM)this);

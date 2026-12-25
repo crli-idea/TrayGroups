@@ -287,10 +287,10 @@ void EventCases() {
                 active.push_back(timer);
         return active;
     };
-    Check(tick(true, false) == Timers{CaptureTimer::IntegratedTimer, RestoreTimer, ReFoldTimer, RefreshTimer},
+    Check(tick(true, false) == Timers{RestoreTimer, ReFoldTimer, RefreshTimer},
           "host handles only its own timers");
-    Check(tick(true, true) == Timers{CaptureTimer::IntegratedTimer, RestoreTimer, ReFoldTimer},
-          "editing suspends refresh but keeps capture and refold scheduled");
+    Check(tick(true, true) == Timers{RestoreTimer, ReFoldTimer},
+          "editing suspends host refresh and leaves plugin timers to plugins");
     Check(tick(false, false) == Timers{RestoreTimer} && tick(false, true) == Timers{RestoreTimer}, "only restoration retries survive shutdown");
 }
 

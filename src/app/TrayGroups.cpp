@@ -4,23 +4,24 @@
 #include "../common/AppVersion.h"
 #include "../common/DebugLog.h"
 #include "../ui/UiStyle.h"
-#include "../update/UpdateHost.h"
+#include "../update/UpdateProtocol.h"
 #include "Application.h"
 #include "TrayCli.h"
-#include <wtsapi32.h>
 using namespace TraySupport;
 // 主程序仅负责将配置变化同步到日志及窗口，不承担 INI 解析。
-std::wstring Application::LoadSettings(bool reloadCapture) {
+std::wstring Application::LoadSettings(bool reloadPlugins) {
     std::wstring text;
     if (!ReadText(tray.ini, text)) {
         tray.LogError(L"无法读取 groups.ini，保留当前设置");
         return {};
     }
-    tray.rules.config.Parse(text);
-    if (reloadCapture) {
-        CaptureTimer::ReloadPreferences(text);
-        watch.Configure(text);
+    if (reloadPlugins && (plugins.Busy() || sheet.HasChanges()) && Plugins::Read(text) != plugins.Enabled()) {
+        tray.LogError(L"请在后台任务完成并应用或取消设置后重新加载插件");
+        return {};
     }
+    tray.rules.config.Parse(text);
+    if (reloadPlugins)
+        plugins.Configure(*this, text, true);
     DebugLog::enabled = tray.rules.config.debugLogging;
     return text;
 }
@@ -42,7 +43,7 @@ void Application::SyncNotifications(bool show) {
         registered = false;
         return;
     }
-    wcscpy_s(n.szTip, L"TrayGroups " TRAYGROUPS_VERSION_W L" · 左键分组和截图，右键菜单");
+    wcscpy_s(n.szTip, L"TrayGroups " TRAYGROUPS_VERSION_W L" · 左键打开，右键菜单");
     BOOL added = Shell_NotifyIconW(NIM_ADD, &n);
     if (!added) {
         DWORD error = GetLastError();
@@ -60,49 +61,12 @@ void Application::SyncNotifications(bool show) {
     }
 }
 
-static constexpr int  ReFoldChecks    = 6;
 static constexpr UINT RefreshInterval = 30000;
 void                  Application::StartTray(bool restore) {
     SyncNotifications();
-    tray.Refresh(restore);
+    if (restore && plugins.Has(PluginId::Groups))
+        tray.Refresh(true);
     SetTimer(window, RefreshTimer, RefreshInterval, nullptr);
-}
-bool Application::Forward(const TrayItem& identity, int action, POINT pos) {
-    auto [ok, anchored] = tray.SendClick(identity, action, pos);
-    bool refold         = ok && tray.rules.config.foldIcons && window;
-    if (refold && SetTimer(window, ReFoldTimer, tray.openedOverflow ? 80 : 250, nullptr))
-        refoldAttempts = ReFoldChecks;
-    else if (refold || anchored) {
-        tray.CloseClickOverflow();
-        tray.Refresh();
-    }
-    return ok;
-}
-void Application::CheckAfterClick() {
-    if (refoldAttempts <= 0)
-        return;
-    if (tray.openedOverflow) {
-        tray.CloseClickOverflow();
-        SetTimer(window, ReFoldTimer, 250, nullptr);
-    }
-    // 首次收回临时显示的图标，即使设置窗口仍开着。后续检查避开正在编辑的窗口。
-    if (refoldAttempts == ReFoldChecks || (!panel.window && !sheet.window && (refoldAttempts == 1 || tray.NeedsReFoldScan())))
-        tray.Refresh();
-    if (--refoldAttempts <= 0)
-        KillTimer(window, ReFoldTimer);
-}
-void Application::OpenTrayPanel(POINT position) {
-    panel.activate = [this](const TrayItem& item, int action, POINT point) { Forward(item, action, point); };
-    panel.status   = CaptureTimer::StatusText;
-    panel.folding  = tray.rules.config.foldIcons;
-    panel.Open(window, position, tray.rules.config.panel, tray.PreparePanel());
-    if (!panel.window)
-        tray.LogError(L"无法打开分组面板");
-}
-void Application::ShowGroups() {
-    panel.Close();
-    tray.Refresh();
-    OpenTrayPanel();
 }
 void Application::ContinueRestoring() {
     // 恢复可重试，失败记录不能清空；退出还要同时等截图工作线程完成。
@@ -121,7 +85,7 @@ void Application::ContinueRestoring() {
     KillTimer(window, RestoreTimer);
     if (!recovery.Complete())
         tray.LogError(status);
-    else if (tray.phase == TraySession::Phase::Stopping && !CaptureTimer::IsBusy())
+    else if (tray.phase == TraySession::Phase::Stopping && !plugins.Busy())
         DestroyWindow(window);
 }
 void Application::CancelRefold() {
@@ -137,20 +101,18 @@ void Application::RestoreAllOwnedIcons() {
     sheet.Reload(true);
 }
 void Application::Shutdown(bool destroying) {
-    watch.Stop();
     tray.SetPhase(destroying ? TraySession::Phase::Destroying : TraySession::Phase::Stopping);
     KillTimer(window, RefreshTimer);
     CancelRefold();
     if (!destroying) {
-        DebugLog::Write(L"STOP requested busy=" + std::to_wstring(CaptureTimer::IsBusy()));
-        CaptureTimer::PrepareStop();
+        DebugLog::Write(L"STOP requested busy=" + std::to_wstring(plugins.Busy()));
+        plugins.PrepareStop(*this);
         ContinueRestoring();
         return;
     }
-    for (HWND child : {sheet.window, resources.window})
-        if (child)
-            DestroyWindow(child);
-    CaptureTimer::Shutdown();
+    if (sheet.window)
+        DestroyWindow(sheet.window);
+    plugins.Shutdown(*this);
     tray.RestoreHidden();
     SyncNotifications(false);
     tray.icons.clear();
@@ -164,6 +126,8 @@ LRESULT Application::Handle(HWND h, UINT msg, WPARAM w, LPARAM l) {
             StartTray(true);
         return 0;
     }
+    if (auto result = plugins.Message(*this, msg, w, l))
+        return *result;
     switch (msg) {
     case TrayCallback: {
         // 先退出 Explorer 的通知栈再打开窗口。
@@ -184,22 +148,14 @@ LRESULT Application::Handle(HWND h, UINT msg, WPARAM w, LPARAM l) {
         auto timer = AppEvents::Timer(w, running, panel.window || sheet.window);
         if (timer == RestoreTimer)
             ContinueRestoring();
-        else if (timer == CaptureTimer::IntegratedTimer)
-            CaptureTimer::OnTimer();
         else if (timer == ReFoldTimer)
             CheckAfterClick();
         else if (timer == RefreshTimer) {
             SyncNotifications();
-            tray.Refresh();
+            if (plugins.Has(PluginId::Groups))
+                tray.Refresh();
         }
         return 0;
-    }
-    case Update::RequestExit: {
-        // 下载期间可能又编辑了设置。安装前在 UI 线程做最后一次检查。
-        if (!Update::Running() || w != Update::childId || !running || sheet.HasChanges())
-            return 0;
-        auto guard = tray.recovery.guard ? GetProcessId(tray.recovery.guard) : 0;
-        return PostMessageW(h, StopApp, 0, 0) ? (guard ? guard : Update::NoGuard) : 0;
     }
     case StopApp:
     case WM_DESTROY:
@@ -212,42 +168,23 @@ LRESULT Application::Handle(HWND h, UINT msg, WPARAM w, LPARAM l) {
         RestoreAllOwnedIcons();
         return 0;
     case RefreshApp:
-        LoadSettings(true);
-        tray.Refresh(!tray.rules.config.foldIcons);
-        sheet.Reload();
+        if (running && !LoadSettings(true).empty())
+            sheet.Reload();
         return 0;
     case WM_COMMAND:
         HandleTrayCommand(LOWORD(w));
         return 0;
-    case WM_POWERBROADCAST:
-    case WM_TIMECHANGE:
-        if (msg == WM_POWERBROADCAST && w != PBT_APMRESUMEAUTOMATIC)
-            break;
-        CaptureTimer::Reschedule();
-        return TRUE;
-    case WM_WTSSESSION_CHANGE:
-        CaptureTimer::OnSessionChange(w);
-        return 0;
     case WM_QUERYENDSESSION:
-        if (CaptureTimer::IsBusy())
+        if (plugins.Busy())
             return FALSE;
-        watch.Stop();
         tray.SetPhase(TraySession::Phase::Stopping);
         tray.RestoreHidden();
         return tray.recovery.Complete();
     case WM_ENDSESSION:
         if (!w) {
             tray.SetPhase(TraySession::Phase::Running);
-            watch.Configure(ReadText(tray.ini));
             SetTimer(h, RefreshTimer, RefreshInterval, nullptr);
         }
-        return 0;
-    case CaptureTimer::IntegratedDone:
-        CaptureTimer::OnCompletion(w != 0);
-        if (panel.window)
-            SetDlgItemTextW(panel.window, CaptureStatusControl, CaptureTimer::StatusText(true).c_str());
-        if (tray.phase == TraySession::Phase::Stopping)
-            PostMessageW(h, StopApp, 0, 0);
         return 0;
     }
     return DefWindowProcW(h, msg, w, l);
@@ -268,8 +205,8 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, LPWSTR cmd, int) {
     tray.recovery.path = AppPaths::Data(tray.root) + L"\\restore-icons.ini";
     SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
     auto args = Trim(cmd ? cmd : L"");
-    if (args.starts_with(L"--sshfs-"))
-        return SshfsWatch::Helper(args, tray.ini);
+    if (auto result = Plugins::Helper(args, tray.ini))
+        return *result;
     if (args.starts_with(L"--recovery-watch "))
         return tray.RunRecoveryWatch(args.substr(17));
     HWND existing = FindWindowW(Update::HostClass, nullptr);
@@ -314,14 +251,13 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, LPWSTR cmd, int) {
         CreateWindowExW(WS_EX_TOOLWINDOW, Update::HostClass, L"TrayGroups 托盘分组器", WS_POPUP, 0, 0, 0, 0, nullptr, nullptr, instance, &app);
     if (!app.window)
         return 1;
-    CaptureTimer::Initialize(app.window, tray.root, configText);
-    app.watch.Configure(configText);
     if (!tray.recovery.records.empty()) {
         tray.rules.config.foldIcons = false;
         tray.EnsureRecoveryGuard();
         SetTimer(app.window, RestoreTimer, 200, nullptr);
     }
     app.StartTray(false);
+    app.plugins.Configure(app, configText, false);
     if (args != L"--background")
         app.ShowSettings();
     MSG msg;

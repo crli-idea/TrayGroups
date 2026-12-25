@@ -1,7 +1,6 @@
 #pragma once
 #include <windows.h>
 
-#include "../capture/CaptureTimer.h"
 #include <shellapi.h>
 
 // 保持宿主消息编号稳定。旧实例收到升级程序或命令行发来的消息时仍能正常退出。
@@ -21,12 +20,12 @@ inline Action Decode(LPARAM message) {
         return Action::OpenMenu;
     return event == NIN_SELECT || event == NIN_KEYSELECT ? Action::TogglePanel : Action::Ignore;
 }
-// 退出期间只允许恢复重试。打开设置或面板时暂停常规刷新，截图定时器继续工作。
+// 退出期间只允许恢复重试。打开设置或面板时暂停常规刷新。插件计时器由各自的消息回调处理。
 inline UINT_PTR Timer(UINT_PTR id, bool running, bool editing) {
     if (id == RestoreTimer)
         return id;
     if (!running || (editing && id == RefreshTimer))
         return 0;
-    return id == CaptureTimer::IntegratedTimer || id == ReFoldTimer || id == RefreshTimer ? id : 0;
+    return id == ReFoldTimer || id == RefreshTimer ? id : 0;
 }
 } // namespace AppEvents

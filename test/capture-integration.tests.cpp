@@ -304,6 +304,56 @@ template <class Check> static void CheckSettingsCommit(Check check) {
           L"a new display on the same connector does not inherit the old draft");
 }
 
+template <class Check> static void CheckPlugins(Check check) {
+    auto toggle = [](PluginId id) { app.HandleTrayCommand(ToggleId(id)); };
+    auto legacy = app.plugins.Enabled();
+    check(legacy.Has(PluginId::Groups) && legacy.Has(PluginId::Capture) && !legacy.Has(PluginId::Sshfs),
+          L"legacy profiles keep original features and leave unconfigured SSHFS off");
+    auto config = ReadText(app.tray.ini) + L"\r\n[Plugins]\r\n; custom entry\r\nFuture=keep\r\nCapture=1\r\n";
+    WriteText(app.tray.ini, config);
+    auto original = CaptureTimer::GetPreferences();
+    toggle(PluginId::Capture);
+    app.HandleTrayCommand(IDC_CAPTURE_NOW);
+    app.OpenTrayPanel();
+    check(!CaptureTimer::mainWindow && !CaptureTimer::IsBusy() && app.panel.window && !GetDlgItem(app.panel.window, IDC_CAPTURE_NOW) &&
+              !app.plugins.Has(PluginId::Capture), L"disabled capture stops its timer, commands and panel controls");
+    app.panel.Close();
+    app.ShowSettings();
+    check(app.sheet.pages[GroupsPage] && !app.sheet.pages[CapturePage] && app.sheet.pages[MonitorsPage],
+          L"settings omit disabled capture");
+    const auto fold = app.tray.rules.config.foldIcons;
+    toggle(PluginId::Groups);
+    toggle(PluginId::Resources);
+    toggle(PluginId::Wallpaper);
+    toggle(PluginId::Update);
+    app.ShowGroups();
+    auto menu = CreateRootMenu(app);
+    check(app.sheet.window && !app.panel.window && TabCtrl_GetItemCount(PropSheet_GetTabControl(app.sheet.window)) == 1 &&
+              app.sheet.pages[AboutPage] && !IsWindowVisible(GetDlgItem(app.sheet.pages[AboutPage], IDC_CHECK_UPDATE)) &&
+              GetMenuState(menu, IDC_RESTORE_ALL, MF_BYCOMMAND) == (UINT)-1 &&
+              GetMenuState(menu, ExitCommand, MF_BYCOMMAND) != (UINT)-1 && app.tray.icons.empty(),
+          L"all plugins off leaves a functional host and About page");
+    DestroyMenu(menu);
+    toggle(PluginId::Capture);
+    app.HandleTrayCommand(IDC_CAPTURE_SETTINGS);
+    auto capture = app.sheet.pages[CapturePage];
+    check(capture && !app.sheet.pages[GroupsPage] && PropSheet_GetCurrentPageHwnd(app.sheet.window) == capture &&
+              CaptureTimer::mainWindow == app.window, L"standalone capture restarts and maps its settings to the first tab");
+    SetDlgItemInt(capture, IDC_CAPTURE_INTERVAL, 23, FALSE);
+    bool applied = PropSheet_Apply(app.sheet.window);
+    auto saved = ReadText(app.tray.ini);
+    check(applied && CaptureTimer::GetPreferences().intervalMinutes == 23 && app.tray.rules.config.foldIcons == fold &&
+              saved.find(L"path|fixture=工具") != saved.npos && saved.find(L"test=chosen.jpg") != saved.npos &&
+              saved.find(L"; custom entry") != saved.npos && saved.find(L"Future=keep") != saved.npos &&
+              Plugins::Read(saved) == app.plugins.Enabled(), L"capture-only Apply preserves groups, wallpaper and other plugins on disk");
+    if (app.sheet.window)
+        DestroyWindow(app.sheet.window);
+    WriteText(app.tray.ini, config);
+    app.LoadSettings(true);
+    check(app.plugins.Enabled() == legacy && CaptureTimer::GetPreferences().intervalMinutes != 23 &&
+              CaptureTimer::GetPreferences().directory == original.directory, L"external reload restores the legacy set and timer settings");
+}
+
 int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, LPWSTR, int) {
     app.tray.root = ExePath();
     app.tray.root.resize(app.tray.root.find_last_of(L'\\'));
@@ -344,7 +394,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, LPWSTR, int) {
                                 L"[ByResolution]\n640x480=resources\\default.jpg\n[Wallpaper]\nPosition=3\n[Monitors]\ntest=chosen.jpg\n";
     WriteText(app.tray.ini, config);
     WriteText(app.tray.root + L"\\config.json", L"obsolete");
-    CaptureTimer::Initialize(app.window, app.tray.root, ReadText(app.tray.ini));
+    app.plugins.Configure(app, ReadText(app.tray.ini), false);
     CaptureTimer::testCapture = FakeCapture;
     if (CaptureTimer::SessionLocked()) {
         app.HandleTrayCommand(IDC_CAPTURE_NOW);
@@ -438,7 +488,8 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, LPWSTR, int) {
     check(GetFileAttributesW((DebugLog::path + L".1").c_str()) != INVALID_FILE_ATTRIBUTES &&
               ReadText(DebugLog::path).find(L"ROTATED marker") != std::wstring::npos,
           L"debug log rotates at one MiB");
-    CaptureTimer::Shutdown();
+    CheckPlugins(check);
+    app.plugins.Shutdown(app);
     app.registered = false;
     DestroyWindow(app.window);
     app.window = nullptr;

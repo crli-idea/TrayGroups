@@ -2,11 +2,8 @@
 #include "../common/TraySupport.h"
 #include "TrayList.h"
 
-static constexpr UINT                            PopupStatusTimer = 2201;
-static constexpr std::pair<UINT, const wchar_t*> PanelButtons[]   = {{IDC_CAPTURE_NOW, L"立即截图"},
-                                                                     {IDC_CAPTURE_SETTINGS, L"截图设置"},
-                                                                     {IDC_RESTORE_ALL, L"恢复全部"}};
-std::wstring                                     PanelWindow::Caption(const TrayItem& item, int cellWidth, bool unique) const {
+static constexpr UINT PopupStatusTimer = 2201;
+std::wstring          PanelWindow::Caption(const TrayItem& item, int cellWidth, bool unique) const {
     auto label = TrayPanel::FriendlyIconName(item);
     auto fits  = [&](const std::wstring& text) { return ListView_GetStringWidth(list, text.c_str()) <= cellWidth; };
     if (fits(label))
@@ -148,11 +145,11 @@ LRESULT CALLBACK PopupProc(HWND window, UINT message, WPARAM w, LPARAM l) {
     case WM_TIMER:
         if (w == SingleTimer) {
             panel.PerformTile(panel.CancelClick(), 0);
-        } else if (w == PopupStatusTimer)
+        } else if (w == PopupStatusTimer && panel.status)
             SetDlgItemTextW(window, CaptureStatusControl, panel.status(true).c_str());
         return 0;
     case WM_COMMAND:
-        if (std::any_of(std::begin(PanelButtons), std::end(PanelButtons), [w](auto button) { return button.first == w; })) {
+        if (std::any_of(panel.buttons.begin(), panel.buttons.end(), [w](auto button) { return button.first == w; })) {
             PostMessageW(GetWindow(window, GW_OWNER), WM_COMMAND, w, 0);
             panel.Close();
         }
@@ -183,12 +180,13 @@ void PanelWindow::Open(HWND owner, POINT position, const TrayConfig::Panel& popu
     if (!window)
         return;
     // T 面板可能在与主窗口不同的屏幕上弹出，按所在屏幕获取系统字体。
-    const auto dpi = GetDpiForWindow(window);
-    const auto px  = [dpi](int value) { return MulDiv(value, dpi, 96); };
-    font           = UiStyle::MessageFont(dpi);
-    auto textFont  = font ? (HFONT)font : (HFONT)GetStockObject(DEFAULT_GUI_FONT);
-    int  width     = std::min(px(popupOptions.width), (int)(work.right - work.left - px(12)));
-    int  gap = px(8), footer = popupOptions.showCapture ? px(48) : gap;
+    const auto dpi  = GetDpiForWindow(window);
+    const auto px   = [dpi](int value) { return MulDiv(value, dpi, 96); };
+    font            = UiStyle::MessageFont(dpi);
+    auto textFont   = font ? (HFONT)font : (HFONT)GetStockObject(DEFAULT_GUI_FONT);
+    int  width      = std::min(px(popupOptions.width), (int)(work.right - work.left - px(12)));
+    bool showFooter = popupOptions.showCapture && status && !buttons.empty();
+    int  gap = px(8), footer = showFooter ? px(48) : gap;
     int  maxHeight = work.bottom - work.top - px(12);
     int  rowHeight = px(popupOptions.iconSize + (popupOptions.showNames ? 31 : 18));
     // 先让系统列表在可用高度内完成排版，再按实际内容一次定位整个窗口。
@@ -254,16 +252,16 @@ void PanelWindow::Open(HWND owner, POINT position, const TrayConfig::Panel& popu
     auto placed = UiStyle::FitToWorkArea(work, position.x - outerWidth / 2, position.y - outerHeight, outerWidth, outerHeight);
     SetWindowPos(window, HWND_TOPMOST, placed.left, placed.top, outerWidth, outerHeight, 0);
     SetWindowPos(list, nullptr, gap, gap, width - gap * 2, height - footer - gap, SWP_NOZORDER);
-    if (popupOptions.showCapture) {
-        int           top = height - footer + px(6), space = px(6);
-        constexpr int count       = std::size(PanelButtons);
-        int           buttonWidth = std::min(px(82), (width - gap * 2 - px(102)) / count - space);
-        int           firstButton = width - gap - count * buttonWidth - (count - 1) * space;
+    if (showFooter) {
+        int       top = height - footer + px(6), space = px(6);
+        const int count       = static_cast<int>(buttons.size());
+        int       buttonWidth = std::min(px(82), (width - gap * 2 - px(102)) / count - space);
+        int       firstButton = width - gap - count * buttonWidth - (count - 1) * space;
         UiStyle::Child(window, L"STATIC", status(true).c_str(), SS_LEFT | SS_NOPREFIX, gap, top, firstButton - gap - space, px(38),
                        CaptureStatusControl, textFont);
         for (int n = 0; n < count; ++n) {
-            HWND button = UiStyle::Child(window, L"BUTTON", PanelButtons[n].second, WS_TABSTOP | BS_PUSHBUTTON,
-                                         firstButton + n * (buttonWidth + space), top + px(4), buttonWidth, px(26), PanelButtons[n].first, textFont);
+            HWND button = UiStyle::Child(window, L"BUTTON", buttons[n].second, WS_TABSTOP | BS_PUSHBUTTON, firstButton + n * (buttonWidth + space),
+                                         top + px(4), buttonWidth, px(26), buttons[n].first, textFont);
             SetWindowSubclass(button, PanelControlProc, 1, (DWORD_PTR)this);
         }
         SetTimer(window, PopupStatusTimer, 1000, nullptr);

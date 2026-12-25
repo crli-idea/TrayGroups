@@ -62,6 +62,8 @@ void SettingsWindow::Fill(std::vector<TrayItem> scan) {
     filling = false;
 }
 bool SettingsWindow::ApplyGroupEdit(bool ungroup) {
+    if (!pages[GroupsPage])
+        return true;
     auto index                  = ComboBox_GetCurSel(match);
     edit.draft.config.iconMatch = MatchModes[(size_t)index < std::size(MatchModes) ? index : 0];
     if (!editing && !ungroup)
@@ -90,6 +92,8 @@ bool SettingsWindow::SyncOptions(bool reading) {
     auto& capture = edit.capture;
     auto  number  = [&](int page, int id, auto& field, TrayConfig::Range range) {
         HWND parent = pages[page];
+        if (!parent)
+            return true;
         if (!reading)
             return SetDlgItemInt(parent, id, field, FALSE) != FALSE;
         BOOL valid = FALSE;
@@ -103,16 +107,23 @@ bool SettingsWindow::SyncOptions(bool reading) {
         MessageBoxW(window, L"请输入说明范围内的整数。", L"数值无效", MB_ICONWARNING);
         return false;
     };
-    for (auto [id, value] : {std::pair{IDC_PANEL_NAMES, &panel.showNames}, {IDC_PANEL_CAPTURE, &panel.showCapture}})
-        if (reading)
-            *value = IsDlgButtonChecked(pages[AppearancePage], id) == BST_CHECKED;
-        else
-            CheckDlgButton(pages[AppearancePage], id, *value);
-    for (auto [id, value] : {std::pair{IDC_CAPTURE_DIRECTORY, &capture.directory}, {IDC_CAPTURE_FORMAT, &capture.format}})
-        if (reading)
-            *value = Trim(WindowText(GetDlgItem(pages[CapturePage], id)));
-        else
-            SetDlgItemTextW(pages[CapturePage], id, value->c_str());
+    if (auto appearance = pages[AppearancePage]) {
+        for (auto [id, value] : {std::pair{IDC_PANEL_NAMES, &panel.showNames}, {IDC_PANEL_CAPTURE, &panel.showCapture}}) {
+            if (id == IDC_PANEL_CAPTURE && !pages[CapturePage])
+                continue;
+            if (reading)
+                *value = IsDlgButtonChecked(appearance, id) == BST_CHECKED;
+            else
+                CheckDlgButton(appearance, id, *value);
+        }
+    }
+    if (auto page = pages[CapturePage]) {
+        for (auto [id, value] : {std::pair{IDC_CAPTURE_DIRECTORY, &capture.directory}, {IDC_CAPTURE_FORMAT, &capture.format}})
+            if (reading)
+                *value = Trim(WindowText(GetDlgItem(page, id)));
+            else
+                SetDlgItemTextW(page, id, value->c_str());
+    }
     using TrayConfig::Panel;
     return number(AppearancePage, IDC_PANEL_WIDTH, panel.width, Panel::Width) &&
            number(AppearancePage, IDC_PANEL_ICON_SIZE, panel.iconSize, Panel::IconSize) &&
@@ -122,7 +133,8 @@ bool SettingsWindow::SyncOptions(bool reading) {
 bool SettingsWindow::Apply(bool closing) {
     if (!ApplyGroupEdit() || !SyncOptions(true))
         return false;
-    edit.draft.config.foldIcons = Button_GetCheck(fold) == BST_CHECKED;
+    if (fold)
+        edit.draft.config.foldIcons = Button_GetCheck(fold) == BST_CHECKED;
     std::wstring error;
     using Result = SettingsDraft::Result;
     auto result  = edit.Apply(session->rules, DebugLog::enabled.load(), session->ini, session->root, error);
@@ -176,7 +188,7 @@ INT_PTR CALLBACK SettingsWindow::PageProc(HWND page, UINT message, WPARAM w, LPA
     if (header.code == PSN_SETACTIVE && wallpaper)
         WallpaperPage::Initialize(page, state->session->root, state->edit.wallpaper);
     // 所有页面共用一次提交，其他页交给系统默认处理。
-    if (header.code == PSN_APPLY && page == state->pages[GroupsPage]) {
+    if (header.code == PSN_APPLY && page == state->pages[state->firstPage]) {
         bool ok = state->Apply(((PSHNOTIFY*)l)->lParam != 0);
         SetWindowLongPtrW(page, DWLP_MSGRESULT, ok ? PSNRET_NOERROR : PSNRET_INVALID_NOCHANGEPAGE);
         return TRUE;
@@ -252,7 +264,7 @@ LRESULT CALLBACK SettingsWindow::SheetProc(HWND window, UINT message, WPARAM w, 
         SetDlgItemTextW(sheet.pages[CapturePage], IDC_CAPTURE_STATUS, CaptureTimer::StatusText().c_str());
         return 0;
     }
-    if (message == WM_DISPLAYCHANGE)
+    if (message == WM_DISPLAYCHANGE && sheet.pages[MonitorsPage])
         WallpaperPage::Refresh(sheet.pages[MonitorsPage]);
     if (message == WM_EXITSIZEMOVE || message == WM_NCDESTROY)
         sheet.RememberPosition();
@@ -295,14 +307,18 @@ void SettingsWindow::Reload(bool restoreOnly) {
     if (restoreOnly)
         edit.draft.config.foldIcons = false;
     else {
-        filling      = true;
-        edit.draft   = session->rules;
-        edit.capture = CaptureTimer::GetPreferences();
+        filling    = true;
+        edit.draft = session->rules;
+        if (pages[CapturePage])
+            edit.capture = CaptureTimer::GetPreferences();
         SyncOptions(false);
     }
-    Fill(session->ScanIcons(true));
+    if (pages[GroupsPage])
+        Fill(session->ScanIcons(true));
+    filling = false;
 }
-void SettingsWindow::Show(TraySession& tray, HWND owner, HICON icon, int page) {
+void SettingsWindow::Show(TraySession& tray, HWND owner, HICON icon, int page, const PluginSet& plugins) {
+    edit.plugins = plugins;
     if (window)
         Select(page);
     else if (!Create(tray, owner, icon, page))
@@ -316,19 +332,31 @@ bool SettingsWindow::Create(TraySession& tray, HWND owner, HICON icon, int page)
     host                                    = owner;
     HINSTANCE      instance                 = GetModuleHandleW(nullptr);
     PROPSHEETPAGEW specs[SettingsPageCount] = {};
+    // Page IDs remain stable when a disabled plugin removes earlier tabs.
+    const bool groupsEnabled = edit.plugins.Has(PluginId::Groups);
+    const bool visible[] = {groupsEnabled, groupsEnabled, edit.plugins.Has(PluginId::Capture), groupsEnabled, edit.plugins.Has(PluginId::Wallpaper),
+                            true};
+    static_assert(std::size(visible) == SettingsPageCount);
+    int count = 0;
     for (int n = 0; n < SettingsPageCount; ++n) {
-        specs[n]             = {sizeof(specs[n]), PSP_PREMATURE, instance};
-        specs[n].pszTemplate = MAKEINTRESOURCEW(templates[n]);
-        specs[n].pfnDlgProc  = PageProc;
-        specs[n].lParam      = (LPARAM)this;
+        if (!visible[n])
+            continue;
+        if (count == 0)
+            firstPage = n;
+        tabs[n]          = count;
+        auto& spec       = specs[count++];
+        spec             = {sizeof(spec), PSP_PREMATURE, instance};
+        spec.pszTemplate = MAKEINTRESOURCEW(templates[n]);
+        spec.pfnDlgProc  = PageProc;
+        spec.lParam      = (LPARAM)this;
     }
     PROPSHEETHEADERW sheet{sizeof(sheet)};
     sheet.dwFlags    = PSH_MODELESS | PSH_PROPSHEETPAGE | PSH_USEHICON | PSH_NOCONTEXTHELP;
     sheet.hInstance  = instance;
     sheet.hIcon      = icon;
     sheet.pszCaption = L"TrayGroups 设置";
-    sheet.nPages     = SettingsPageCount;
-    sheet.nStartPage = std::clamp(page, 0, SettingsPageCount - 1);
+    sheet.nPages     = count;
+    sheet.nStartPage = tabs[std::clamp(page, 0, SettingsPageCount - 1)];
     sheet.ppsp       = specs;
     window           = (HWND)PropertySheetW(&sheet);
     // 无模式属性页返回 HWND，不能按有符号整数的正负判断是否成功。
@@ -339,29 +367,39 @@ bool SettingsWindow::Create(TraySession& tray, HWND owner, HICON icon, int page)
     }
     SetWindowSubclass(window, SheetProc, 1, (DWORD_PTR)this);
     auto groups = pages[GroupsPage], advanced = pages[AdvancedPage];
-    list  = GetDlgItem(groups, IDC_ICON_LIST);
-    group = GetDlgItem(groups, IDC_GROUP);
-    scope = GetDlgItem(groups, IDC_SCOPE);
-    match = GetDlgItem(advanced, IDC_MATCH);
-    fold  = GetDlgItem(advanced, IDC_FOLD);
-    UiStyle::InitColumns(list, {{L"图标", 58}, {L"分组", 22}, {L"状态", 20}});
-    SendMessageW(group, CB_LIMITTEXT, 100, 0);
-    SendMessageW(group, CB_SETCUEBANNER, 0, (LPARAM)L"选择或输入组名");
-    for (auto text : {L"仅选中的图标", L"同一路径的所有图标", L"同一程序名的所有图标"})
-        ComboBox_AddString(scope, text);
-    ComboBox_SetCurSel(scope, 0);
-    for (auto text : {L"路径 + 窗口类别 + 图标编号", L"路径 + 图标编号", L"路径 + 窗口类别 + 提示文字", L"自动 · 优先使用完整路径，冲突时细分"})
-        ComboBox_AddString(match, text);
+    if (groups) {
+        list  = GetDlgItem(groups, IDC_ICON_LIST);
+        group = GetDlgItem(groups, IDC_GROUP);
+        scope = GetDlgItem(groups, IDC_SCOPE);
+        match = GetDlgItem(advanced, IDC_MATCH);
+        fold  = GetDlgItem(advanced, IDC_FOLD);
+        UiStyle::InitColumns(list, {{L"图标", 58}, {L"分组", 22}, {L"状态", 20}});
+        SendMessageW(group, CB_LIMITTEXT, 100, 0);
+        SendMessageW(group, CB_SETCUEBANNER, 0, (LPARAM)L"选择或输入组名");
+        for (auto text : {L"仅选中的图标", L"同一路径的所有图标", L"同一程序名的所有图标"})
+            ComboBox_AddString(scope, text);
+        ComboBox_SetCurSel(scope, 0);
+        for (auto text : {L"路径 + 窗口类别 + 图标编号", L"路径 + 图标编号", L"路径 + 窗口类别 + 提示文字", L"自动 · 优先使用完整路径，冲突时细分"})
+            ComboBox_AddString(match, text);
+        if (!pages[CapturePage])
+            ShowWindow(GetDlgItem(pages[AppearancePage], IDC_PANEL_CAPTURE), SW_HIDE);
+        if (!edit.plugins.Has(PluginId::Resources))
+            ShowWindow(GetDlgItem(advanced, IDC_RESOURCES), SW_HIDE);
+    }
+    if (!edit.plugins.Has(PluginId::Update))
+        ShowWindow(GetDlgItem(pages[AboutPage], IDC_CHECK_UPDATE), SW_HIDE);
     for (int size : {ICON_BIG, ICON_SMALL})
         SendMessageW(window, WM_SETICON, size, (LPARAM)(HICON)icon);
     Reload();
     RECT placement = Placement();
     SetWindowPos(window, nullptr, placement.left, placement.top, 0, 0, SWP_NOSIZE | SWP_NOZORDER);
-    SendDlgItemMessageW(pages[CapturePage], IDC_CAPTURE_DIRECTORY, EM_SETLIMITTEXT, 32767, 0);
-    SendDlgItemMessageW(pages[CapturePage], IDC_CAPTURE_FORMAT, EM_SETLIMITTEXT, 255, 0);
-    SendDlgItemMessageW(pages[CapturePage], IDC_CAPTURE_INTERVAL, EM_SETLIMITTEXT, 4, 0);
-    SetDlgItemTextW(pages[CapturePage], IDC_CAPTURE_STATUS, CaptureTimer::StatusText().c_str());
+    if (auto capture = pages[CapturePage]) {
+        SendDlgItemMessageW(capture, IDC_CAPTURE_DIRECTORY, EM_SETLIMITTEXT, 32767, 0);
+        SendDlgItemMessageW(capture, IDC_CAPTURE_FORMAT, EM_SETLIMITTEXT, 255, 0);
+        SendDlgItemMessageW(capture, IDC_CAPTURE_INTERVAL, EM_SETLIMITTEXT, 4, 0);
+        SetDlgItemTextW(capture, IDC_CAPTURE_STATUS, CaptureTimer::StatusText().c_str());
+        SetTimer(window, 1, 1000, nullptr);
+    }
     SetDlgItemTextW(pages[AboutPage], IDC_ABOUT_VERSION, L"TrayGroups " TRAYGROUPS_VERSION_W);
-    SetTimer(window, 1, 1000, nullptr);
     return true;
 }
