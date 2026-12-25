@@ -90,26 +90,25 @@ std::wstring Browse(HWND page, const std::wstring& current) {
     open.Flags       = OFN_EXPLORER | OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR;
     return GetOpenFileNameW(&open) ? file : L"";
 }
-LRESULT CALLBACK IdentifyProc(HWND window, UINT message, WPARAM w, LPARAM l) {
-    if (message == WM_CREATE) {
-        auto font = UiStyle::MessageFont(GetDpiForWindow(window), 18);
-        SetWindowLongPtrW(window, GWLP_USERDATA, (LONG_PTR)font);
-        RECT client;
-        GetClientRect(window, &client);
-        auto text = (const wchar_t*)((CREATESTRUCTW*)l)->lpCreateParams;
-        UiStyle::Child(window, L"STATIC", text, SS_CENTER, 12, 18, client.right - 24, client.bottom - 24, 0, font);
-        SetTimer(window, 1, 3000, nullptr);
-        return 0;
-    }
-    if (message == WM_TIMER) {
+// 使用系统 Static，卸载 DLL 后不会在宿主进程留下指向旧代码的窗口类。
+constexpr wchar_t Marker[] = L"Crli.TrayGroups.MonitorIdentify";
+LRESULT CALLBACK  MarkerProc(HWND window, UINT msg, WPARAM w, LPARAM l, UINT_PTR id, DWORD_PTR font) {
+    if (msg == WM_TIMER) {
         DestroyWindow(window);
         return 0;
     }
-    if (message == WM_NCDESTROY) {
-        KillTimer(window, 1);
-        DeleteObject((HFONT)GetWindowLongPtrW(window, GWLP_USERDATA));
+    if (msg == WM_NCDESTROY) {
+        RemovePropW(window, Marker);
+        RemoveWindowSubclass(window, MarkerProc, id);
+        DeleteObject((HFONT)font);
     }
-    return DefWindowProcW(window, message, w, l);
+    return DefSubclassProc(window, msg, w, l);
+}
+void ClearMarkers(State& state) {
+    for (auto marker : state.markers)
+        if (GetPropW(marker, Marker) == &state)
+            DestroyWindow(marker);
+    state.markers.clear();
 }
 void Identify(HWND page, State& state) {
     // GetMonitorRECT 使用物理坐标；标记创建也统一为每屏 DPI，避免混合缩放时落到错误屏幕。
@@ -120,15 +119,7 @@ void Identify(HWND page, State& state) {
                 SetThreadDpiAwarenessContext(previous);
         }
     } dpi;
-    const wchar_t* name = L"Crli.TrayGroups.MonitorIdentify";
-    // 标记由设置窗口拥有。句柄可能被复用，销毁前验证所有者和窗口类别。
-    for (HWND window : state.markers) {
-        wchar_t cls[64]{};
-        if (GetWindow(window, GW_OWNER) == GetParent(page) && GetClassNameW(window, cls, 64) && !wcscmp(cls, name))
-            DestroyWindow(window);
-    }
-    state.markers.clear();
-    UiStyle::Register(name, IdentifyProc, nullptr, 0, COLOR_BTNFACE);
+    ClearMarkers(state);
     // 重新读取避免在已断开的屏幕坐标显示标记。
     Wallpaper::Snapshot live;
     std::wstring        error;
@@ -147,13 +138,21 @@ void Identify(HWND page, State& state) {
         std::wstring text  = DisplayName(*current, number) + L"\r\n" + std::to_wstring(current->rect.right - current->rect.left) + L" × " +
                              std::to_wstring(current->rect.bottom - current->rect.top);
         int          width = std::min(600L, current->rect.right - current->rect.left), height = 140;
-        HWND overlay = CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_NOACTIVATE, name, L"识别显示器", WS_POPUP | WS_BORDER,
+        HWND overlay = CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_NOACTIVATE, L"STATIC", (L"\r\n" + text).c_str(),
+                                       WS_POPUP | WS_BORDER | SS_CENTER | SS_NOPREFIX,
                                        current->rect.left + (current->rect.right - current->rect.left - width) / 2, current->rect.top + 40, width,
-                                       height, GetParent(page), nullptr, GetModuleHandleW(nullptr), (void*)text.c_str());
-        if (overlay) {
-            state.markers.push_back(overlay);
-            ShowWindow(overlay, SW_SHOWNOACTIVATE);
+                                       height, GetParent(page), nullptr, GetModuleHandleW(nullptr), nullptr);
+        if (!overlay)
+            continue;
+        NativeHandles::GdiObject font(UiStyle::MessageFont(GetDpiForWindow(overlay), 18));
+        if (!SetTimer(overlay, 1, 3000, nullptr) || !SetPropW(overlay, Marker, &state) ||
+            !SetWindowSubclass(overlay, MarkerProc, 1, (DWORD_PTR)(HGDIOBJ)font)) {
+            DestroyWindow(overlay);
+            continue;
         }
+        SendMessageW(overlay, WM_SETFONT, (WPARAM)font.Release(), FALSE);
+        state.markers.push_back(overlay);
+        ShowWindow(overlay, SW_SHOWNOACTIVATE);
     }
     Status(page, L"已在当前连接的屏幕上显示型号和序列号，3 秒后自动消失。");
 }
@@ -207,6 +206,7 @@ void Destroy(HWND page) {
     auto state = Get(page);
     if (!state)
         return;
+    ClearMarkers(*state);
     Preview(page, *state, L"");
     SetWindowLongPtrW(page, DWLP_USER, 0);
     delete state;

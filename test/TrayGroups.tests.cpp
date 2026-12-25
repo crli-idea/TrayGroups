@@ -1233,12 +1233,12 @@ static int UiSelfTest(bool layoutOnly) {
     app.tray.rules.config.foldIcons = previousFold;
     SetDlgItemInt(app.sheet.pages[1], IDC_PANEL_WIDTH, 480, FALSE);
     SetDlgItemInt(app.sheet.pages[1], IDC_PANEL_COLUMNS, 5, FALSE);
-    unsigned oldInterval     = CaptureTimer::GetPreferences().intervalMinutes;
+    unsigned oldInterval     = CaptureTimer::api.preferences().intervalMinutes;
     unsigned changedInterval = oldInterval == 15 ? 20 : 15;
     SetDlgItemInt(app.sheet.pages[2], IDC_CAPTURE_INTERVAL, changedInterval, FALSE);
     SendMessageW(GetDlgItem(app.sheet.window, IDC_APPLY), BM_CLICK, 0, 0);
     check(app.tray.rules.config.panel.width == 480 && app.tray.rules.config.panel.columns == 5 &&
-              CaptureTimer::GetPreferences().intervalMinutes == changedInterval,
+              CaptureTimer::api.preferences().intervalMinutes == changedInterval,
           L"one system Apply commits panel dimensions and capture interval from different pages");
     app.ShowSettings(2);
     check(TabCtrl_GetCurSel(PropSheet_GetTabControl(app.sheet.window)) == 2 && IsWindowVisible(app.sheet.pages[2]),
@@ -1273,7 +1273,7 @@ static int UiSelfTest(bool layoutOnly) {
     key.wParam = VK_ESCAPE;
     app.sheet.Process(key);
     check(!app.sheet.window, L"Escape closes the modeless settings dialog");
-    check(CaptureTimer::GetPreferences().intervalMinutes == changedInterval, L"Cancel discards unapplied capture interval changes");
+    check(CaptureTimer::api.preferences().intervalMinutes == changedInterval, L"Cancel discards unapplied capture interval changes");
     for (int closePage = 0; closePage < SettingsPageCount; ++closePage) {
         app.ShowSettings(closePage);
         HWND closing = app.sheet.window;

@@ -7,10 +7,11 @@
 namespace Update {
 constexpr wchar_t Title[] = L"TrayGroups 更新";
 struct Download {
-    std::wstring path, error;
+    std::wstring path;
     size_t       limit;
+    std::wstring error;
     Bytes        bytes;
-    Handle       worker;
+    Handle       worker{};
     bool         done = false;
 };
 using Job = std::shared_ptr<Download>;
@@ -34,15 +35,12 @@ static HRESULT CALLBACK Progress(HWND dialog, UINT msg, WPARAM, LPARAM, LONG_PTR
 }
 // 取消只关闭本次更新器。网络线程不持有主程序状态，也不向磁盘写入半份程序。
 static bool DownloadFile(const std::wstring& path, size_t limit, const wchar_t* label, Bytes& bytes, std::wstring& error) {
-    auto job    = std::make_shared<Download>();
-    job->path   = path;
-    job->limit  = limit;
+    auto job    = std::make_shared<Download>(path, limit);
     auto arg    = new Job(job);
     job->worker = CreateThread(nullptr, 0, Receive, arg, 0, nullptr);
     if (!job->worker) {
         delete arg;
-        error = L"无法启动下载线程。";
-        return false;
+        return TraySupport::Fail(error, L"无法启动下载线程。");
     }
     TASKDIALOGCONFIG config{sizeof(config)};
     config.dwFlags            = TDF_SHOW_MARQUEE_PROGRESS_BAR | TDF_CALLBACK_TIMER | TDF_ALLOW_DIALOG_CANCELLATION;
@@ -53,7 +51,7 @@ static bool DownloadFile(const std::wstring& path, size_t limit, const wchar_t* 
     config.pfCallback         = Progress;
     config.lpCallbackData     = (LONG_PTR)job.get();
     if (FAILED(TaskDialogIndirect(&config, nullptr, nullptr, nullptr)))
-        error = L"无法显示更新进度。";
+        return TraySupport::Fail(error, L"无法显示更新进度。");
     if (!job->done)
         return false;
     bytes = std::move(job->bytes);

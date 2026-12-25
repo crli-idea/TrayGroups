@@ -12,6 +12,11 @@ namespace Wallpaper {
 TestHooks testHooks;
 #endif
 namespace {
+std::wstring Code(HRESULT hr) {
+    wchar_t code[16];
+    swprintf_s(code, L"0x%08lx", (unsigned long)hr);
+    return code;
+}
 // COM 指针在本次操作结束时释放；兼容宿主已经初始化的 STA/MTA。
 struct Service {
     HRESULT            initialized = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
@@ -40,11 +45,8 @@ struct Service {
         HRESULT result = FAILED(initialized) && initialized != RPC_E_CHANGED_MODE
                              ? initialized
                              : CoCreateInstance(CLSID_DesktopWallpaper, nullptr, CLSCTX_ALL, IID_PPV_ARGS(&value));
-        if (FAILED(result)) {
-            wchar_t code[32];
-            swprintf_s(code, L"0x%08lx", (unsigned long)result);
-            error = L"无法连接 Windows 壁纸服务：" + std::wstring(code);
-        }
+        if (FAILED(result))
+            error = L"无法连接 Windows 壁纸服务：" + Code(result);
         return SUCCEEDED(result);
     }
 };
@@ -76,10 +78,8 @@ std::wstring ResolveImage(const std::wstring& directory, std::wstring value) {
     auto         written = GetFullPathNameW(value.c_str(), length, result.data(), nullptr);
     return written && written < length ? result.substr(0, written) : L"";
 }
-void ReadEdid(Monitor& monitor) {
-    const GUID monitorClass = {0xe6f07b5f, 0xee97, 0x4a90, {0xb0, 0x76, 0x33, 0xf5, 0x7b, 0xf4, 0xea, 0xa7}};
-    NativeHandles::Unique<HDEVINFO, SetupDiDestroyDeviceInfoList> devices(
-        SetupDiGetClassDevsW(&monitorClass, nullptr, nullptr, DIGCF_DEVICEINTERFACE));
+// 在同一设备集合中按 Windows 给出的接口路径查询，避免为每块屏重新枚举所有设备。
+void ReadEdid(HDEVINFO devices, Monitor& monitor) {
     SP_DEVICE_INTERFACE_DATA device{sizeof(device)};
     if (!devices || !SetupDiOpenDeviceInterfaceW(devices, monitor.devicePath.c_str(), 0, &device))
         return;
@@ -87,6 +87,10 @@ void ReadEdid(Monitor& monitor) {
     SP_DEVINFO_DATA info{sizeof(info)};
     if (!SetupDiGetDeviceInterfaceDetailW(devices, &device, nullptr, 0, nullptr, &info) && GetLastError() != ERROR_INSUFFICIENT_BUFFER)
         return;
+    wchar_t name[256]{};
+    if (SetupDiGetDeviceRegistryPropertyW(devices, &info, SPDRP_FRIENDLYNAME, nullptr, (BYTE*)name, sizeof(name), nullptr) ||
+        SetupDiGetDeviceRegistryPropertyW(devices, &info, SPDRP_DEVICEDESC, nullptr, (BYTE*)name, sizeof(name), nullptr))
+        monitor.name = name;
     NativeHandles::Unique<HKEY, RegCloseKey> key(SetupDiOpenDevRegKey(devices, &info, DICS_FLAG_GLOBAL, 0, DIREG_DEV, KEY_QUERY_VALUE));
     if (!key)
         return;
@@ -96,29 +100,6 @@ void ReadEdid(Monitor& monitor) {
         edid.resize(bytes);
         DecodeEdid(edid, monitor);
     }
-}
-std::map<std::wstring, std::wstring> Targets() {
-    std::map<std::wstring, std::wstring> result;
-    for (int retry = 0; retry < 3; ++retry) {
-        UINT32 paths = 0, modes = 0;
-        if (GetDisplayConfigBufferSizes(QDC_ONLY_ACTIVE_PATHS, &paths, &modes) != ERROR_SUCCESS)
-            break;
-        std::vector<DISPLAYCONFIG_PATH_INFO> p(paths);
-        std::vector<DISPLAYCONFIG_MODE_INFO> m(modes);
-        LONG                                 status = QueryDisplayConfig(QDC_ONLY_ACTIVE_PATHS, &paths, p.data(), &modes, m.data(), nullptr);
-        if (status == ERROR_INSUFFICIENT_BUFFER)
-            continue;
-        if (status != ERROR_SUCCESS)
-            break;
-        for (UINT32 n = 0; n < paths; ++n) {
-            DISPLAYCONFIG_TARGET_DEVICE_NAME target = {};
-            target.header = {DISPLAYCONFIG_DEVICE_INFO_GET_TARGET_NAME, sizeof(target), p[n].targetInfo.adapterId, p[n].targetInfo.id};
-            if (DisplayConfigGetDeviceInfo(&target.header) == ERROR_SUCCESS)
-                result.try_emplace(Lower(target.monitorDevicePath), target.monitorFriendlyDeviceName);
-        }
-        break;
-    }
-    return result;
 }
 bool ImageValid(const std::wstring& path, std::wstring& error) {
     size_t dot       = path.find_last_of(L'.');
@@ -131,20 +112,27 @@ bool ImageValid(const std::wstring& path, std::wstring& error) {
     NativeHandles::GdiObject bitmap(Thumbnail(path, {32, 32}));
     return bitmap || TraySupport::Fail(error, L"无法读取图片，请选择有效的 JPG、PNG 或 BMP：" + path);
 }
-bool MatchChanges(const Snapshot& current, const std::vector<Change>& changes, std::wstring& error) {
-    std::set<std::wstring> targets, images;
-    for (const auto& change : changes) {
-        const auto& old  = change.monitor;
-        auto        path = Lower(old.devicePath);
+// 仅在本次提交期间借用已复核的屏幕和草稿图片，回滚直接使用屏幕快照。
+struct Change {
+    const Monitor&      monitor;
+    const std::wstring& image;
+};
+bool MatchChanges(const Snapshot& current, const Draft& draft, std::vector<Change>& changes, std::wstring& error) {
+    std::set<std::wstring> images, paths;
+    for (const auto& [old, edit] : draft.rows) {
+        if (!edit)
+            continue;
+        auto path  = Lower(old.devicePath);
         auto match = std::find_if(current.monitors.begin(), current.monitors.end(), [&](const Monitor& m) { return Lower(m.devicePath) == path; });
         if (match == current.monitors.end() || !match->connected || match->identity != old.identity)
             return TraySupport::Fail(error, L"显示器已断开或身份发生变化，请刷新后重新选择：" + Label(old));
         if (std::count_if(current.monitors.begin(), current.monitors.end(),
                           [&](const Monitor& m) { return m.connected && EqualRect(&m.rect, &match->rect); }) > 1)
             return TraySupport::Fail(error, L"当前屏幕使用复制显示模式，请先在 Windows 中切换为扩展显示，再设置独立壁纸。");
-        if (!targets.insert(path).second)
+        if (!paths.insert(path).second)
             return TraySupport::Fail(error, L"同一显示器不能重复设置。");
-        if (images.insert(change.image).second && !ImageValid(change.image, error))
+        changes.push_back({*match, *edit});
+        if (images.insert(*edit).second && !ImageValid(*edit, error))
             return false;
     }
     return true;
@@ -239,7 +227,7 @@ static bool ReadSnapshot(Service& service, Snapshot& snapshot, std::wstring& err
     HRESULT hr    = service.value->GetMonitorDevicePathCount(&count);
     if (FAILED(hr))
         return TraySupport::Fail(error, L"无法枚举壁纸显示器。");
-    auto targets = Targets();
+    NativeHandles::Unique<HDEVINFO, SetupDiDestroyDeviceInfoList> devices(SetupDiCreateDeviceInfoList(nullptr, nullptr));
     for (UINT n = 0; n < count; ++n) {
         LPWSTR path = nullptr;
         if (FAILED(service.value->GetMonitorDevicePathAt(n, &path)) || !path)
@@ -249,8 +237,8 @@ static bool ReadSnapshot(Service& service, Snapshot& snapshot, std::wstring& err
         CoTaskMemFree(path);
         m.connected =
             service.value->GetMonitorRECT(m.devicePath.c_str(), &m.rect) == S_OK && m.rect.right > m.rect.left && m.rect.bottom > m.rect.top;
-        m.name = targets[Lower(m.devicePath)];
-        ReadEdid(m);
+        if (devices)
+            ReadEdid(devices, m);
         if (m.connected) {
             MONITORINFO info{sizeof(info)};
             if (GetMonitorInfoW(MonitorFromRect(&m.rect, MONITOR_DEFAULTTONULL), &info))
@@ -264,11 +252,7 @@ static bool ReadSnapshot(Service& service, Snapshot& snapshot, std::wstring& err
         snapshot.monitors.push_back(std::move(m));
     }
     AssignIdentities(snapshot.monitors);
-    std::stable_sort(snapshot.monitors.begin(), snapshot.monitors.end(), [](const Monitor& a, const Monitor& b) {
-        if (a.connected != b.connected)
-            return a.connected > b.connected;
-        return a.rect.left != b.rect.left ? a.rect.left < b.rect.left : a.rect.top < b.rect.top;
-    });
+    std::ranges::stable_sort(snapshot.monitors, {}, [](const Monitor& m) { return std::tuple{!m.connected, m.rect.left, m.rect.top}; });
     service.value->GetPosition(&snapshot.position);
     DESKTOP_SLIDESHOW_STATE status = {};
     if (SUCCEEDED(service.value->GetStatus(&status)))
@@ -280,13 +264,14 @@ bool Read(Snapshot& snapshot, std::wstring& error) {
     return ReadSnapshot(service, snapshot, error);
 }
 
-static bool ApplySnapshot(Service& service, const Snapshot& current, const std::vector<Change>& changes, DESKTOP_WALLPAPER_POSITION position,
-                          bool changePosition, std::wstring& error, const std::wstring& saveDirectory, Save* update) {
-    if (!MatchChanges(current, changes, error))
+static bool ApplySnapshot(Service& service, const Snapshot& current, const Draft& draft, std::wstring& error, const std::wstring& saveDirectory,
+                          Save* update) {
+    std::vector<Change> changes;
+    if (!MatchChanges(current, draft, changes, error))
         return false;
-    if (changePosition && (position < DWPOS_CENTER || position > DWPOS_SPAN))
+    auto appliedPosition = draft.position.value_or(current.position);
+    if (appliedPosition < DWPOS_CENTER || appliedPosition > DWPOS_SPAN)
         return TraySupport::Fail(error, L"壁纸显示方式无效。");
-    auto appliedPosition = changePosition ? position : current.position;
     if (!changes.empty() && appliedPosition == DWPOS_SPAN)
         return TraySupport::Fail(error, L"请先选择填充、适应等显示方式，再应用独立壁纸。");
     if (update) {
@@ -298,41 +283,23 @@ static bool ApplySnapshot(Service& service, const Snapshot& current, const std::
             return false;
     }
     // Windows 的显示方式是全局设置；先记住原值，失败时尝试撤销本次已完成的更改。
+    HRESULT hr      = draft.position ? service.SetPosition(appliedPosition) : S_OK;
     size_t  applied = 0;
-    HRESULT hr      = S_OK;
-    if (changePosition)
-        hr = service.SetPosition(position);
-    for (; SUCCEEDED(hr) && applied < changes.size(); ++applied)
+    while (SUCCEEDED(hr) && applied < changes.size()) {
         hr = service.SetImage(changes[applied].monitor.devicePath, changes[applied].image);
-    bool saveFailed = SUCCEEDED(hr) && update && !update->commit();
-    if (FAILED(hr) || saveFailed) {
-        bool restored = true;
-        for (size_t n = 0; n < applied; ++n) {
-            auto old = std::find_if(current.monitors.begin(), current.monitors.end(),
-                                    [&](const Monitor& m) { return m.devicePath == changes[n].monitor.devicePath; });
-            if (old != current.monitors.end())
-                restored &= SUCCEEDED(service.SetImage(old->devicePath, old->image));
-        }
-        if (changePosition)
-            restored &= SUCCEEDED(service.SetPosition(current.position));
-        wchar_t code[32];
-        swprintf_s(code, L"0x%08lx", (unsigned long)hr);
-        if (!saveFailed)
-            error = L"Windows 拒绝设置壁纸：" + std::wstring(code);
-        error += restored ? L" 已撤销本次更改。" : L" 部分更改无法撤销，请刷新检查。";
-        return false;
+        ++applied;
     }
-    return true;
-}
-
-bool Apply(const std::vector<Change>& changes, DESKTOP_WALLPAPER_POSITION position, bool changePosition, std::wstring& error,
-           const std::wstring& saveDirectory, Save* update) {
-    error.clear();
-    if (changes.empty() && !changePosition)
+    if (SUCCEEDED(hr) && (!update || update->commit()))
         return true;
-    Service  service;
-    Snapshot current;
-    return ReadSnapshot(service, current, error) && ApplySnapshot(service, current, changes, position, changePosition, error, saveDirectory, update);
+    bool restored = true;
+    for (size_t i = 0; i < applied; ++i)
+        restored &= SUCCEEDED(service.SetImage(changes[i].monitor.devicePath, changes[i].monitor.image));
+    if (draft.position)
+        restored &= SUCCEEDED(service.SetPosition(current.position));
+    if (FAILED(hr))
+        error = L"Windows 拒绝设置壁纸：" + Code(hr);
+    error += restored ? L" 已撤销本次更改。" : L" 部分更改无法撤销，请刷新检查。";
+    return false;
 }
 
 bool Draft::Refresh(std::vector<Monitor> monitors) {
@@ -356,11 +323,9 @@ bool Draft::Refresh(std::vector<Monitor> monitors) {
 bool Draft::Apply(const std::wstring& directory, std::wstring& error, Save* update) {
     if (!Edited())
         return true;
-    std::vector<Change> changes;
-    for (const auto& row : rows)
-        if (row.edit)
-            changes.push_back({row.monitor, *row.edit});
-    if (!Wallpaper::Apply(changes, position.value_or(DWPOS_FILL), position.has_value(), error, directory, update))
+    Service  service;
+    Snapshot current;
+    if (!ReadSnapshot(service, current, error) || !ApplySnapshot(service, current, *this, error, directory, update))
         return false;
     for (auto& row : rows)
         if (row.edit) {
@@ -378,7 +343,7 @@ bool Reapply(const std::wstring& directory, std::wstring& error, const Config::N
     Snapshot current;
     if (!ReadSnapshot(service, current, error))
         return false;
-    std::vector<Change> changes;
+    Draft draft;
     for (const auto& monitor : current.monitors) {
         if (!monitor.connected)
             continue;
@@ -386,9 +351,9 @@ bool Reapply(const std::wstring& directory, std::wstring& error, const Config::N
         auto resolution = std::to_wstring(monitor.rect.right - monitor.rect.left) + L"x" + std::to_wstring(monitor.rect.bottom - monitor.rect.top);
         auto image      = ResolveImage(directory, saved.value_or(defaults.Get(resolution)));
         if (!image.empty())
-            changes.push_back({monitor, std::move(image)});
+            draft.rows.push_back({monitor, std::move(image)});
     }
-    if (changes.empty())
+    if (draft.rows.empty())
         return TraySupport::Fail(error, L"当前连接的显示器没有壁纸配置。请在「显示器壁纸」里选择图片并应用。");
     auto position      = current.position;
     auto savedPosition = options.Get(L"position");
@@ -396,6 +361,8 @@ bool Reapply(const std::wstring& directory, std::wstring& error, const Config::N
         position = static_cast<DESKTOP_WALLPAPER_POSITION>(savedPosition[0] - L'0');
     if (position == DWPOS_SPAN)
         position = DWPOS_FILL;
-    return ApplySnapshot(service, current, changes, position, position != current.position, error, L"", nullptr);
+    if (position != current.position)
+        draft.position = position;
+    return ApplySnapshot(service, current, draft, error, {}, nullptr);
 }
 } // namespace Wallpaper

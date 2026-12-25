@@ -16,7 +16,7 @@ void Menu(HMENU menu) {
     NativeHandles::Unique<HMENU, DestroyMenu> sub(CreatePopupMenu());
     if (!sub)
         return;
-    AppendMenuW(sub, MF_STRING | MF_DISABLED, 0, CaptureTimer::MenuStatus().c_str());
+    AppendMenuW(sub, MF_STRING | MF_DISABLED, 0, CaptureTimer::NextStatus(true).c_str());
     AppendMenuW(sub, MF_SEPARATOR, 0, nullptr);
     for (auto& action : commands)
         AppendMenuW(sub, MF_STRING, action.id, action.title);
@@ -26,12 +26,6 @@ void Menu(HMENU menu) {
         DeleteMenu(sub, CaptureResourcesCommand, MF_BYCOMMAND);
     if (AppendMenuW(menu, MF_POPUP, reinterpret_cast<UINT_PTR>(static_cast<HMENU>(sub)), L"定时截图"))
         sub.Release();
-}
-void Configure(FeatureHost& app, const Config::Node& options, bool start) {
-    if (start)
-        CaptureTimer::Initialize(app.Window(), app.Root(), options);
-    else
-        CaptureTimer::ReloadPreferences(options);
 }
 std::optional<LRESULT> Message(FeatureHost& app, UINT msg, WPARAM w, LPARAM) {
     switch (msg) {
@@ -61,16 +55,14 @@ std::optional<LRESULT> Message(FeatureHost& app, UINT msg, WPARAM w, LPARAM) {
     return {};
 }
 } // namespace
-static const CaptureApi settings{CaptureTimer::GetPreferences, CaptureTimer::StagePreferences, CaptureTimer::ApplyPreferences,
-                                 CaptureTimer::StatusText, CaptureTimer::PeakPrivateWorkingSet};
-extern const Plugin     CapturePlugin{
+extern const Plugin CapturePlugin{
     .id          = PluginId::Capture,
     .actions     = commands,
     .menu        = Menu,
-    .configure   = Configure,
+    .configure   = [](FeatureHost& app, const Config::Node& options, bool) { CaptureTimer::Initialize(app.Window(), app.Root(), options); },
     .stop        = CaptureTimer::Shutdown,
     .message     = Message,
     .busy        = CaptureTimer::IsBusy,
     .prepareStop = CaptureTimer::PrepareStop,
-    .capture     = &settings,
+    .capture     = &CaptureTimer::api,
 };

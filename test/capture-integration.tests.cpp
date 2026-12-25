@@ -261,7 +261,7 @@ template <class Check> static void CheckSettingsCommit(Check check) {
     using Result = SettingsDraft::Result;
     WallpaperTest::Backend backend;
     auto                   ini    = app.tray.root + L"\\draft.yml";
-    auto                   before = CaptureTimer::GetPreferences();
+    auto                   before = CaptureTimer::api.preferences();
     TrayIdentity::Grouping live;
     SettingsDraft          session{live, before};
     session.plugins = app.plugins.Enabled();
@@ -280,18 +280,18 @@ template <class Check> static void CheckSettingsCommit(Check check) {
     WallpaperTest::snapshot = WallpaperTest::Fixture(L"original.bmp");
     HANDLE file             = CreateFileW(ini.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, 0, nullptr);
     check(file != INVALID_HANDLE_VALUE && apply() == Result::SaveFailed && ReadText(ini) == original && live.config.programAssignments.empty() &&
-              CaptureTimer::nextTime == deadline && CaptureTimer::GetPreferences().intervalMinutes == before.intervalMinutes &&
+              CaptureTimer::nextTime == deadline && CaptureTimer::api.preferences().intervalMinutes == before.intervalMinutes &&
               session.wallpaper.Edited() && WallpaperTest::snapshot.position == DWPOS_FILL,
           L"blocked combined commit rolls back wallpaper, retains edits and leaves active rules and timer alone");
     if (file != INVALID_HANDLE_VALUE)
         CloseHandle(file);
     check(apply() == Result::RefreshTray && !session.wallpaper.Edited() && live.config.programAssignments.count(L"demo.exe") &&
-              CaptureTimer::GetPreferences().intervalMinutes == 17 && WallpaperTest::snapshot.position == DWPOS_FIT &&
+              CaptureTimer::api.preferences().intervalMinutes == 17 && WallpaperTest::snapshot.position == DWPOS_FIT &&
               ReadText(ini).find(L"extra: keep") != std::wstring::npos,
           L"retry publishes all three drafts together and preserves unrelated sections");
     WallpaperTest::Reset();
     next = before;
-    check(apply() == Result::Applied && !WallpaperTest::reads && CaptureTimer::GetPreferences().intervalMinutes == before.intervalMinutes,
+    check(apply() == Result::Applied && !WallpaperTest::reads && CaptureTimer::api.preferences().intervalMinutes == before.intervalMinutes,
           L"capture-only edit skips wallpaper service and tray refresh");
     auto external = ReadText(ini);
     Config::Transaction externalEdit(ini);
@@ -326,7 +326,7 @@ template <class Check> static void CheckPlugins(Check check) {
     auto config = ReadText(app.tray.profilePath);
     auto sample = config + L"\n# custom entry\nfuture: keep\n";
     WriteText(app.tray.profilePath, sample);
-    auto original = CaptureTimer::GetPreferences();
+    auto original = CaptureTimer::api.preferences();
     toggle(PluginId::Capture);
     app.HandleTrayCommand(IDC_CAPTURE_NOW);
     app.OpenTrayPanel();
@@ -358,7 +358,7 @@ template <class Check> static void CheckPlugins(Check check) {
     bool applied = PropSheet_Apply(app.sheet.window);
     auto saved = ReadText(app.tray.profilePath);
     Config::Node switches;
-    check(Config::Parse(saved,switches) && applied && CaptureTimer::GetPreferences().intervalMinutes == 23 && app.tray.rules.config.foldIcons == fold &&
+    check(Config::Parse(saved,switches) && applied && CaptureTimer::api.preferences().intervalMinutes == 23 && app.tray.rules.config.foldIcons == fold &&
               switches.Plugin(L"groups").At(L"icons").Get(L"path|fixture") == L"工具" && switches.Plugin(L"wallpaper").At(L"monitors").Get(L"test") == L"chosen.jpg" &&
               saved.find(L"# custom entry") != saved.npos && saved.find(L"future: keep") != saved.npos &&
               switches.Plugin(L"capture").Flag(L"enabled") && !switches.Plugin(L"groups").Flag(L"enabled",true) && !switches.Plugin(L"resources").Flag(L"enabled",true) &&
@@ -367,8 +367,8 @@ template <class Check> static void CheckPlugins(Check check) {
         DestroyWindow(app.sheet.window);
     WriteText(app.tray.profilePath, config);
     app.LoadSettings(true);
-    check(app.plugins.Enabled() == legacy && CaptureTimer::GetPreferences().intervalMinutes != 23 &&
-              CaptureTimer::GetPreferences().directory == original.directory, L"external reload restores the legacy set and timer settings");
+    check(app.plugins.Enabled() == legacy && CaptureTimer::api.preferences().intervalMinutes != 23 &&
+              CaptureTimer::api.preferences().directory == original.directory, L"external reload restores the legacy set and timer settings");
 }
 
 int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, LPWSTR, int) {
@@ -420,7 +420,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, LPWSTR, int) {
     }
     CaptureTimer::OnSessionChange(WTS_SESSION_UNLOCK);
     KillTimer(app.window, CaptureTimer::IntegratedTimer);
-    auto prefs = CaptureTimer::GetPreferences();
+    auto prefs = CaptureTimer::api.preferences();
     check(prefs.intervalMinutes == 30 && prefs.directory == L"C:\\测试" && prefs.format == L"HH-mm-ss" && ReadText(app.tray.profilePath) == config &&
               ReadText(app.tray.root + L"\\config.json") == L"obsolete", L"startup reads the unified YAML without modifying files");
     app.LoadSettings();
@@ -432,11 +432,11 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, LPWSTR, int) {
               merged.Plugin(L"wallpaper").At(L"by_resolution").Get(L"640x480") == L"resources\\default.jpg", L"saving groups preserves current capture and wallpaper sections");
     SetCurrentDirectoryW(app.tray.root.c_str());
     CaptureTimer::settings.directory = app.tray.root + L"\\Captures";
-    auto draft                       = CaptureTimer::GetPreferences();
+    auto draft                       = CaptureTimer::api.preferences();
     draft.intervalMinutes            = 15;
     std::wstring             error;
     Config::Transaction update(app.tray.profilePath);
-    check(CaptureTimer::StagePreferences(draft, update.root[L"plugins"][L"capture"], error) && CaptureTimer::settings.intervalMinutes == 30 && update.Save(error),
+    check(CaptureTimer::api.stage(draft, update.root[L"plugins"][L"capture"], error) && CaptureTimer::settings.intervalMinutes == 30 && update.Save(error),
           L"staging the capture draft does not change the running timer");
     app.LoadSettings(true);
     check(CaptureTimer::settings.intervalMinutes == 15 && CaptureTimer::FromTicks(CaptureTimer::nextTime).wMinute % 15 == 0,
@@ -475,13 +475,13 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, LPWSTR, int) {
               right ? L"right click survives loss of tray registration cache" : L"left click survives loss of tray registration cache");
     }
     app.HandleTrayCommand(IDC_CAPTURE_NOW);
-    check(WaitForCompletion() && CaptureTimer::StatusText().find(L"已保存") != std::wstring::npos,
+    check(WaitForCompletion() && CaptureTimer::api.status(false).find(L"已保存") != std::wstring::npos,
           L"successful worker updates visible status through host message loop");
     check(workerPriority == THREAD_PRIORITY_BELOW_NORMAL && GetThreadPriority(GetCurrentThread()) == THREAD_PRIORITY_NORMAL,
           L"capture yields CPU priority while tray UI keeps normal priority");
     outcome = false;
     app.HandleTrayCommand(IDC_CAPTURE_NOW);
-    check(WaitForCompletion() && CaptureTimer::StatusText().find(L"失败") != std::wstring::npos,
+    check(WaitForCompletion() && CaptureTimer::api.status(false).find(L"失败") != std::wstring::npos,
           L"failed worker clears busy state and shows failure");
     wc.lpfnWndProc   = PopupProc;
     wc.lpszClassName = PopupClass;

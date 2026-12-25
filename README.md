@@ -28,7 +28,7 @@ TrayGroups 将七项功能分别编译到 `plugins/` 下的 DLL 中。右键 **T
 
 ## SSHFS 自动恢复
 
-右键 **T → 插件 → SSHFS 自动恢复** 即可开启。默认关闭。每次启动、重新加载以及运行中每 15 秒检查当前 Windows 用户保存的映射。`drive` 和 `remote` 同时留空时，插件按盘符分别监测本机的 SSHFS-Win 密钥映射，不会把发现的主机名或用户写进配置。换电脑后只需在新电脑建立持久映射，并确认系统 OpenSSH 的 `sftp` 可以免交互连接、主机密钥已验证。
+右键 **T → 插件 → SSHFS 自动恢复** 即可开启。默认关闭。插件通过一个计时器调度各盘的独立探测，目录读取与网络操作在子进程中执行。每次启动、重新加载以及运行中每 15 秒检查当前 Windows 用户保存的映射。`drive` 和 `remote` 同时留空时，插件按盘符分别监测本机的 SSHFS-Win 密钥映射，不会把发现的主机名或用户写进配置。换电脑后只需在新电脑建立持久映射，并确认系统 OpenSSH 的 `sftp` 可以免交互连接、主机密钥已验证。
 
 ~~~yaml
 plugins:
@@ -53,6 +53,8 @@ plugins:
 更新器会核对下载的 SHA-256 和程序版本。安装前请应用或取消编辑中的设置。程序会等待截图写完、还原图标、退出恢复看护，然后只替换 `TrayGroups.exe` 并在后台重新启动。`groups.yml`、已有截图和壁纸沿用原文件。单独运行新版 EXE 且程序旁缺少 `plugins/` 目录时，首次启动会从内嵌资源初始化七个 DLL。已有目录沿用当前插件版本，升级整套程序时请同时复制便携包内的 DLL。更新器运行文件位于 `data/TrayGroups.Update.exe`，旧版备份为 `data/backup/TrayGroups-previous.exe`。如果新版启动失败或在最初 2.5 秒内退出，更新器会尝试回退并启动旧版。
 
 ## 版本记录
+
+1.19.1 精简 SSHFS、截图、壁纸和更新。SSHFS 使用一个计时器管理各盘子进程，壁纸识别窗口随插件释放。新增按改动选择插件的独立回归。
 
 1.19.0 配置改为分插件的 YAML，宿主统一保存并保留手写注释。首次启动导入旧 INI，原文件保留。内部插件接口升级到 V3，升级时须同时使用本版本 EXE 和七个 DLL。截图改用 libpng 逐行写入。
 
@@ -343,6 +345,14 @@ flowchart TD
 | 版本、文件、句柄、资源采样和日志 | `src/common/`。主程序、更新器和资源脚本共用 `AppVersion.h` |
 | 程序资源、默认配置、测试 | `resources/`、`defaults/`、`test/`。临时文件放在 `test/build/` |
 
+日常只改插件时，运行 `.\test\changed.ps1 -List` 预览范围，再运行 `.\test\changed.ps1`。默认对比 HEAD，包括已暂存、未暂存和新增源码；提交后可加 `-Base HEAD~1`。公共宿主、构建工具和配置变更走全量检查。只改一个独立插件可直接指定（无需关闭常驻）：
+
+~~~powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\test\changed.ps1 -Plugin Sshfs
+~~~
+
+独立测试宿主只加载所选 DLL，检查加载、调用、停止和再次加载，然后运行对应专项测试。`-RealCapture` 仅在选中 Capture 时额外实拍一次，输出在 `test/build/isolated/`。正式版本仍需重新构建 EXE，将最新插件嵌入资源。
+
 运行 `.\test\plugin-lines.ps1` 统计插件入口、实现和头文件的物理行数，包括注释和空行。共享托盘核心、配置和宿主分别列出，每个文件只计一次。
 
 ### 开发和替换 DLL
@@ -429,7 +439,7 @@ plugins:
 
 运行 `build.ps1` 构建宿主及七个插件 DLL。截图源码在 `src/capture/`，截图测试在 `test/capture/`，所有新编译产物写入 `test/build/`。运行 `test/run-all.ps1` 执行全部测试。
 
-运行 `.\package.ps1 -Version v1.19.0` 生成 `.\TrayGroups-v1.19.0-windows-x64.zip`。便携包包含 `TrayGroups.exe`、`plugins/` 下的七个 DLL、干净的默认模板 `defaults/groups.yml`、README 和两张 `resources/` 壁纸。YAML 模板位于 `defaults/`，不包含个人分组或恢复记录。升级时保留自己已有的配置和恢复文件。打包脚本检查文件是否齐全，并校验版本标签与 EXE 版本一致。
+运行 `.\package.ps1 -Version v1.19.1` 生成 `.\TrayGroups-v1.19.1-windows-x64.zip`。便携包包含 `TrayGroups.exe`、`plugins/` 下的七个 DLL、干净的默认模板 `defaults/groups.yml`、README 和两张 `resources/` 壁纸。YAML 模板位于 `defaults/`，不包含个人分组或恢复记录。升级时保留自己已有的配置和恢复文件。打包脚本检查文件是否齐全，并校验版本标签与 EXE 版本一致。
 
 提交到 `main` 的 PR、推送到 `main` 和推送 `v*` 标签都会通过 GitHub Actions 先构建和测试，通过后才打包。在对应运行页面的 Artifacts 中可下载 Windows 便携包。推送 `v*` 标签时会额外自动创建 Release，上传便携包、同一次构建的 `TrayGroups.exe` 和 `TrayGroups-update.txt`。更新清单只有一行，格式为 `v主版本.次版本.修订号 SHA256小写十六进制`。Release 需要仓库允许 Actions 的 `GITHUB_TOKEN` 写入内容。
 
@@ -439,7 +449,7 @@ plugins:
 
 本机发布版构建并验证通过后，更新 `C:\Small Soft\Tiny\TrayGroups\`。先用旧版 `TrayGroups.exe --stop` 正常退出，等待托盘图标恢复及主进程、恢复看护进程退出，再用 `test\build\TrayGroups.exe` 替换安装目录里的 EXE，同步 `test/build/plugins/` 下的七个项目 DLL，最后运行安装目录里的 `TrayGroups.exe --background` 并确认新版本已启动。沿用安装目录中的 `groups.yml`、恢复记录、截图及壁纸资源。更新前后核对配置文件哈希。
 
-以本次版本为例，提交后执行 `git tag -a v1.19.0 -m "TrayGroups v1.19.0"`，再执行 `git push origin main v1.19.0`，最后确认 Actions 成功且 Release 的便携包可下载。
+以本次版本为例，提交后执行 `git tag -a v1.19.1 -m "TrayGroups v1.19.1"`，再执行 `git push origin main v1.19.1`，最后确认 Actions 成功且 Release 的便携包可下载。
 
 ## 本地调试日志
 

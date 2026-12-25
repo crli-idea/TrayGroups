@@ -15,7 +15,7 @@
 #include <string_view>
 
 namespace CaptureTimer {
-static Preferences           settings;
+static Preferences           settings, pending;
 static std::wstring          root;
 static HWND                  mainWindow = nullptr;
 static std::atomic<bool>     busy(false);
@@ -103,11 +103,8 @@ static std::wstring FormatName(const std::wstring& format, const SYSTEMTIME& t) 
     }
     if (r.empty() || r.size() > 150 || r.back() == L'.' || r.back() == L' ')
         return L"";
-    if (r.find_first_of(L"<>:\"/\\|?*") != std::wstring::npos)
-        return L"";
-    for (wchar_t c : r)
-        if (c < 32)
-            return L"";
+    if (r.find_first_of(L"<>:\"/\\|?*") != r.npos || std::ranges::any_of(r, [](wchar_t ch) { return ch < 32; }))
+        return {};
     std::wstring stem = r.substr(0, r.find(L'.'));
     if (!stem.empty())
         CharUpperBuffW(&stem[0], stem.size());
@@ -118,11 +115,10 @@ static std::wstring FormatName(const std::wstring& format, const SYSTEMTIME& t) 
 }
 static void Load(const Config::Node& options) {
     Preferences next;
-    next.directory = options.Get(L"output_directory");
-    if (next.directory.empty())
-        next.directory = L"Captures";
-    if (!next.directory.starts_with(L"\\\\") && !(next.directory.size() > 1 && next.directory[1] == L':'))
-        next.directory = root + L"\\" + next.directory;
+    auto        directory = options.Get(L"output_directory");
+    if (directory.empty())
+        directory = L"Captures";
+    next.directory = directory.starts_with(L"\\\\") || (directory.size() > 1 && directory[1] == L':') ? directory : root + L"\\" + directory;
     if (auto format = options.Get(L"file_name_format"); !format.empty())
         next.format = std::move(format);
     auto interval = options.Get(L"interval_minutes");
@@ -151,42 +147,31 @@ static void SampleCapture() {
     capturePeak = std::max(capturePeak.load(), NativeResources::Read().privateWorking);
 }
 
-// 逐行写入同一临时文件。每次调用单独设置错误返回点，不跨越 C++ 资源的生命周期。
-class PngWriter {
-    HANDLE      file;
-    png_structp png  = png_create_write_struct(PNG_LIBPNG_VER_STRING, nullptr, nullptr, nullptr);
-    png_infop   info = nullptr;
-    static void Write(png_structp writer, png_bytep data, png_size_t size) {
-        if (size > MAXDWORD || !WriteAll(png_get_io_ptr(writer), data, (DWORD)size))
-            png_error(writer, "PNG write failed");
-    }
-
-  public:
-    explicit PngWriter(HANDLE h) : file(h) {}
+// 错误返回点只覆盖 libpng 和逐行写入，GDI 资源由外层持有。
+struct PngWriter {
+    png_structp png = png_create_write_struct(PNG_LIBPNG_VER_STRING, nullptr, nullptr, nullptr);
+    png_infop   info{};
     ~PngWriter() { png_destroy_write_struct(&png, &info); }
-    bool Begin(int width, int height) {
+    template <class Rows> bool Write(HANDLE file, int width, int height, Rows emit) {
         if (!png || setjmp(png_jmpbuf(png)))
             return false;
         info = png_create_info_struct(png);
         if (!info)
             return false;
-        png_set_write_fn(png, file, Write, nullptr);
-        png_set_IHDR(png, info, width, height, 8, PNG_COLOR_TYPE_RGB, PNG_INTERLACE_NONE, PNG_COMPRESSION_TYPE_DEFAULT, PNG_FILTER_TYPE_DEFAULT);
+        png_set_write_fn(
+            png, file,
+            [](png_structp writer, png_bytep bytes, png_size_t n) {
+                if (n > MAXDWORD || !WriteAll(png_get_io_ptr(writer), bytes, (DWORD)n))
+                    png_error(writer, "PNG write failed");
+            },
+            nullptr);
+        png_set_IHDR(png, info, width, height, 8, PNG_COLOR_TYPE_RGB, 0, 0, 0);
         png_set_filter(png, 0, PNG_FILTER_SUB);
         png_set_compression_level(png, 3);
         png_set_compression_mem_level(png, 7);
         png_write_info(png, info);
         png_set_bgr(png);
-        return true;
-    }
-    bool Row(const unsigned char* bgr) {
-        if (setjmp(png_jmpbuf(png)))
-            return false;
-        png_write_row(png, bgr);
-        return true;
-    }
-    bool Finish() {
-        if (setjmp(png_jmpbuf(png)))
+        if (!emit(png))
             return false;
         png_write_end(png, info);
         return true;
@@ -212,30 +197,28 @@ static bool EncodeDesktop(HANDLE file, const std::vector<Monitor>& monitors, REC
     NativeHandles::Selection selected(memory, bitmap);
     if (!selected.Valid())
         return false;
-    PngWriter writer(file);
-    if (!writer.Begin(width, height))
-        return false;
-    SampleCapture();
-    for (int y = 0; y < height; y += rows) {
-        int count = std::min(rows, height - y);
-        memset(pixels, 0, stride * count);
-        RECT strip{bounds.left, bounds.top + y, bounds.right, bounds.top + y + count};
-        for (const auto& monitor : monitors) {
-            RECT part;
-            if (!IntersectRect(&part, &strip, &monitor.rect))
-                continue;
-            if (!BitBlt(memory, part.left - strip.left, part.top - strip.top, part.right - part.left, part.bottom - part.top, desktop, part.left,
-                        part.top, SRCCOPY | CAPTUREBLT))
-                return false;
+    auto saved = PngWriter{}.Write(file, width, height, [&](png_structp png) {
+        SampleCapture();
+        for (int y = 0; y < height; y += rows) {
+            int count = std::min(rows, height - y);
+            memset(pixels, 0, stride * count);
+            RECT strip{bounds.left, bounds.top + y, bounds.right, bounds.top + y + count};
+            for (const auto& monitor : monitors) {
+                RECT part;
+                if (!IntersectRect(&part, &strip, &monitor.rect))
+                    continue;
+                if (!BitBlt(memory, part.left - strip.left, part.top - strip.top, part.right - part.left, part.bottom - part.top, desktop, part.left,
+                            part.top, SRCCOPY | CAPTUREBLT))
+                    return false;
+            }
+            GdiFlush();
+            for (int row = 0; row < count; ++row)
+                png_write_row(png, static_cast<unsigned char*>(pixels) + row * stride);
+            if (y == 0 || y + rows >= height)
+                SampleCapture();
         }
-        GdiFlush();
-        for (int row = 0; row < count; ++row)
-            if (!writer.Row(static_cast<unsigned char*>(pixels) + row * stride))
-                return false;
-        if (y == 0 || y + rows >= height)
-            SampleCapture();
-    }
-    bool saved = writer.Finish();
+        return true;
+    });
     SampleCapture();
     return saved;
 }
@@ -300,17 +283,14 @@ static std::wstring Capture(const Preferences& s) {
 #ifdef NATIVE_TEST_BUILD
 static bool (*testCapture)(const Preferences&) = nullptr;
 #endif
-static DWORD WINAPI Worker(void* p) {
-    // Keep PNG encoding behind foreground work without lowering tray UI priority.
+static DWORD WINAPI Worker(void*) {
     if (!SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL))
         Log(L"ERROR SetThreadPriority win32=" + std::to_wstring(GetLastError()));
-    Preferences* s = (Preferences*)p;
 #ifdef NATIVE_TEST_BUILD
-    bool ok = testCapture ? testCapture(*s) : !Capture(*s).empty();
+    bool ok = testCapture ? testCapture(pending) : !Capture(pending).empty();
 #else
-    bool ok = !Capture(*s).empty();
+    bool ok = !Capture(pending).empty();
 #endif
-    delete s;
     Log(L"WORKER done success=" + std::to_wstring(ok) + L" message=" + std::to_wstring(IntegratedDone));
     if (!PostMessageW(mainWindow, IntegratedDone, ok, 0)) {
         Log(L"ERROR completion PostMessage win32=" + std::to_wstring(GetLastError()));
@@ -319,19 +299,15 @@ static DWORD WINAPI Worker(void* p) {
     return 0;
 }
 void QueueCapture() {
-    // busy.exchange 防止手动和定时任务重叠；Preferences 副本由 Worker 负责释放。
-    if (stopRequested || locked || busy.exchange(true)) {
-        Log(L"SKIP stopping=" + std::to_wstring(stopRequested) + L" locked=" + std::to_wstring(locked) + L" busy=" + std::to_wstring(busy.load()));
-        return;
-    }
+    // 直到收到完成消息才接受下次截图；工作线程只读排队时的参数快照。
+    if (stopRequested || locked || busy.exchange(true))
+        return Log(L"SKIP stopping=" + std::to_wstring(stopRequested) + L" locked=" + std::to_wstring(locked) + L" busy=" +
+                   std::to_wstring(busy.load()));
     Log(L"QUEUED");
-    Preferences* s      = new Preferences(settings);
-    HANDLE       thread = CreateThread(nullptr, 256 * 1024, Worker, s, STACK_SIZE_PARAM_IS_A_RESERVATION, nullptr);
-    if (thread)
-        worker = thread;
-    else {
-        DWORD error = GetLastError();
-        delete s;
+    pending = settings;
+    worker  = CreateThread(nullptr, 256 * 1024, Worker, nullptr, STACK_SIZE_PARAM_IS_A_RESERVATION, nullptr);
+    if (!worker) {
+        DWORD error      = GetLastError();
         busy             = false;
         completionStatus = L"截图线程启动失败";
         Log(L"ERROR CreateThread win32=" + std::to_wstring(error));
@@ -356,13 +332,13 @@ void OpenFolder() {
     ShellExecuteW(mainWindow, L"open", settings.directory.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
 }
 void Initialize(HWND owner, const std::wstring& directory, const Config::Node& options) {
-    if (mainWindow)
-        return;
-    mainWindow    = owner;
-    stopRequested = false;
-    locked        = WTSRegisterSessionNotification(owner, NOTIFY_FOR_THIS_SESSION) && DesktopState::Current().locked;
-    root          = directory;
-    AppPaths::EnsureData(root);
+    if (!mainWindow) {
+        mainWindow    = owner;
+        stopRequested = false;
+        locked        = WTSRegisterSessionNotification(owner, NOTIFY_FOR_THIS_SESSION) && DesktopState::Current().locked;
+        root          = directory;
+        AppPaths::EnsureData(root);
+    }
     Load(options);
     Reschedule();
     Log(L"START integrated capture; locked=" + std::to_wstring(locked) + L" fileFormat=" + settings.format + L" output=" + settings.directory);
@@ -370,13 +346,7 @@ void Initialize(HWND owner, const std::wstring& directory, const Config::Node& o
 bool IsBusy() {
     return busy.load();
 }
-Preferences GetPreferences() {
-    return settings;
-}
-SIZE_T PeakPrivateWorkingSet() {
-    return capturePeak.load();
-}
-bool StagePreferences(const Preferences& value, Config::Node& options, std::wstring& error) {
+static bool StagePreferences(const Preferences& value, Config::Node& options, std::wstring& error) {
     error.clear();
     SYSTEMTIME now;
     GetLocalTime(&now);
@@ -393,10 +363,6 @@ bool StagePreferences(const Preferences& value, Config::Node& options, std::wstr
     options.Set(L"interval_minutes", std::to_wstring(value.intervalMinutes));
     return true;
 }
-void ApplyPreferences(const Preferences& value) {
-    settings = value;
-    Reschedule();
-}
 // Windows 计时器会重复触发，每次按当地时间重新计算下一个边界，避免累积漂移。
 static UINT DelayUntil(ULONGLONG now, ULONGLONG target) {
     return target > now ? (UINT)((target - now + 9999) / 10000) : USER_TIMER_MINIMUM;
@@ -408,12 +374,6 @@ void Reschedule(ULONGLONG now) {
     KillTimer(mainWindow, IntegratedTimer);
     if (!stopRequested && !locked && !paused && !SetTimer(mainWindow, IntegratedTimer, DelayUntil(now, nextTime), nullptr))
         Log(L"ERROR SetTimer win32=" + std::to_wstring(GetLastError()));
-}
-void ReloadPreferences(const Config::Node& options) {
-    if (mainWindow) {
-        Load(options);
-        Reschedule();
-    }
 }
 void OnTimer(ULONGLONG now) {
     // 已排队的旧 WM_TIMER 可能晚于暂停、改配置或锁屏消息抵达。
@@ -433,10 +393,8 @@ void OnSessionChange(WPARAM event) {
 void OnCompletion(bool success) {
     JoinWorker();
     busy = false;
-    SYSTEMTIME now;
-    GetLocalTime(&now);
-    wchar_t stamp[30];
-    swprintf_s(stamp, L"%02u:%02u:%02u", now.wHour, now.wMinute, now.wSecond);
+    wchar_t stamp[30]{};
+    GetTimeFormatEx(LOCALE_NAME_INVARIANT, 0, nullptr, L"HH':'mm':'ss", stamp, std::size(stamp));
     completionStatus = success ? L"已保存 " + std::wstring(stamp) : L"截图失败，请查看日志";
     Log(L"COMPLETE received success=" + std::to_wstring(success) + L" sampledPrivateWorkingSetPeak=" + std::to_wstring(capturePeak.load()));
 }
@@ -444,7 +402,7 @@ void PrepareStop() {
     stopRequested = true;
     KillTimer(mainWindow, IntegratedTimer);
 }
-static std::wstring NextStatus(bool menu) {
+std::wstring NextStatus(bool menu) {
     if (paused || locked)
         return paused ? L"定时截图已暂停" : L"锁屏暂停截图";
     SYSTEMTIME t = FromTicks(nextTime);
@@ -452,7 +410,7 @@ static std::wstring NextStatus(bool menu) {
     swprintf_s(status, menu ? L"下次截图：%02u:%02u（每 %u 分钟）" : L"下次截图 %02u:%02u", t.wHour, t.wMinute, settings.intervalMinutes);
     return status;
 }
-std::wstring StatusText(bool compact) {
+static std::wstring StatusText(bool compact) {
     if (!mainWindow)
         return L"定时截图尚未初始化";
     auto state = busy ? L"正在截图…" : NextStatus(false);
@@ -462,9 +420,6 @@ std::wstring StatusText(bool compact) {
 }
 bool IsPaused() {
     return paused;
-}
-std::wstring MenuStatus() {
-    return NextStatus(true);
 }
 void TogglePause() {
     paused = !paused;
@@ -476,4 +431,10 @@ void Shutdown() {
     KillTimer(mainWindow, IntegratedTimer);
     mainWindow = nullptr;
 }
+const CaptureApi api{[] { return settings; }, StagePreferences,
+                     [](const Preferences& next) {
+                         settings = next;
+                         Reschedule();
+                     },
+                     StatusText, [] { return capturePeak.load(); }};
 } // namespace CaptureTimer

@@ -35,6 +35,13 @@ static std::vector<unsigned char> Edid() {
     bytes[127] = (256 - sum % 256) % 256;
     return bytes;
 }
+static bool ApplyDraft(std::vector<Wallpaper::Draft::Row> edits, DESKTOP_WALLPAPER_POSITION mode, bool changeMode,
+                       std::wstring& error,const std::wstring& directory={},Wallpaper::Save* save=nullptr) {
+    Wallpaper::Draft draft{std::move(edits)};
+    if (changeMode)
+        draft.position=mode;
+    return draft.Apply(directory,error,save);
+}
 int wmain(int argc, wchar_t **argv) {
     if (argc < 2)
         return 2;
@@ -71,7 +78,7 @@ int wmain(int argc, wchar_t **argv) {
     WallpaperTest::snapshot = WallpaperTest::Fixture(first);
     auto a = WallpaperTest::snapshot.monitors[0], b = WallpaperTest::snapshot.monitors[1];
     std::wstring error;
-    Check(Wallpaper::Apply({{a, second}}, DWPOS_FILL, false, error) &&
+    Check(ApplyDraft({{a, second}}, DWPOS_FILL, false, error) &&
               WallpaperTest::writes.size() == 1 && WallpaperTest::writes[0].first == a.devicePath &&
               WallpaperTest::snapshot.monitors[1].image == first,
           "single-monitor apply addresses the exact device path and leaves the other monitor "
@@ -79,24 +86,24 @@ int wmain(int argc, wchar_t **argv) {
     WallpaperTest::Reset();
     WallpaperTest::snapshot = WallpaperTest::Fixture(first);
     WallpaperTest::snapshot.monitors[0].connected = false;
-    Check(!Wallpaper::Apply({{a, second}}, DWPOS_FILL, false, error) &&
+    Check(!ApplyDraft({{a, second}}, DWPOS_FILL, false, error) &&
               WallpaperTest::writes.empty(),
           "unplugged display is rejected before any wallpaper write");
     WallpaperTest::snapshot = WallpaperTest::Fixture(first);
     WallpaperTest::snapshot.monitors[0].identity += L"changed";
-    Check(!Wallpaper::Apply({{a, second}}, DWPOS_FILL, false, error) &&
+    Check(!ApplyDraft({{a, second}}, DWPOS_FILL, false, error) &&
               WallpaperTest::writes.empty(),
           "replacement display on the same port cannot inherit the previous target");
     WallpaperTest::snapshot = WallpaperTest::Fixture(first);
     WallpaperTest::snapshot.monitors[1].rect = WallpaperTest::snapshot.monitors[0].rect;
-    Check(!Wallpaper::Apply({{a, second}}, DWPOS_FILL, false, error) &&
+    Check(!ApplyDraft({{a, second}}, DWPOS_FILL, false, error) &&
               WallpaperTest::writes.empty(),
           "cloned displays cannot silently accept independent wallpapers");
     WallpaperTest::snapshot = WallpaperTest::Fixture(first);
-    Check(!Wallpaper::Apply({{a, second}, {a, first}}, DWPOS_FILL, false, error) &&
+    Check(!ApplyDraft({{a, second}, {a, first}}, DWPOS_FILL, false, error) &&
               WallpaperTest::writes.empty(),
           "duplicate targets are rejected before writes");
-    Check(!Wallpaper::Apply({{a, L"relative.bmp"}}, DWPOS_FILL, false, error) &&
+    Check(!ApplyDraft({{a, L"relative.bmp"}}, DWPOS_FILL, false, error) &&
               WallpaperTest::writes.empty(),
           "relative or missing images cannot be applied");
     FILE *file = _wfopen(invalid.c_str(), L"wb");
@@ -104,19 +111,19 @@ int wmain(int argc, wchar_t **argv) {
         fputs("not an image", file);
         fclose(file);
     }
-    Check(!Wallpaper::Apply({{a, invalid}}, DWPOS_FILL, false, error) &&
+    Check(!ApplyDraft({{a, invalid}}, DWPOS_FILL, false, error) &&
               WallpaperTest::writes.empty(),
           "invalid bitmap content is rejected by image decoding");
     WallpaperTest::Reset();
     WallpaperTest::rejectWrite = 2;
-    Check(!Wallpaper::Apply({{a, second}, {b, second}}, DWPOS_FIT, true, error) &&
+    Check(!ApplyDraft({{a, second}, {b, second}}, DWPOS_FIT, true, error) &&
               WallpaperTest::snapshot.monitors[0].image == first &&
               WallpaperTest::snapshot.monitors[1].image == first &&
               WallpaperTest::snapshot.position == DWPOS_FILL &&
               WallpaperTest::positions.size() == 2,
           "failure on second display rolls back first display and global position");
     WallpaperTest::Reset();
-    Check(Wallpaper::Apply({}, DWPOS_FILL, false, error) && WallpaperTest::writes.empty() &&
+    Check(ApplyDraft({}, DWPOS_FILL, false, error) && WallpaperTest::writes.empty() &&
               WallpaperTest::positions.empty(),
           "opening and cancelling without edits performs no system writes");
     std::wstring defaults = directory + L"\\groups.yml";
@@ -124,7 +131,7 @@ int wmain(int argc, wchar_t **argv) {
     auto options = [&]() { Config::Node profile; Config::Read(defaults,profile); return profile.Plugin(L"wallpaper"); };
     auto apply = [&](const Wallpaper::Monitor& monitor, const std::wstring& file, DESKTOP_WALLPAPER_POSITION mode, Config::Transaction& tx) {
         Wallpaper::Save save{tx.root[L"plugins"][L"wallpaper"],[&]{return tx.Prepare(error);},[&]{return tx.Commit(error);}};
-        return Wallpaper::Apply({{monitor,file}}, mode, true,error,directory,&save);
+        return ApplyDraft({{monitor,file}}, mode, true,error,directory,&save);
     };
     Check(Wallpaper::DefaultImage(directory, 640, 480,options()) == first &&
               Wallpaper::DefaultImage(directory, 800, 600,options()).empty(),

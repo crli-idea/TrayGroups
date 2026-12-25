@@ -9,21 +9,23 @@
 using namespace TraySupport;
 
 int wmain(int argc, wchar_t** argv) {
-    auto path   = ExePath();
-    auto root   = path.substr(0, path.find_last_of(L'\\'));
+    if (argc == 2 && std::wstring(argv[1]) == L"--ok")
+        return 0;
+    auto         path = ExePath();
+    auto         root = path.substr(0, path.find_last_of(L'\\'));
     Config::Node profile;
-    Config::Read(Config::Path(root),profile);
+    Config::Read(Config::Path(root), profile);
     auto& config = profile.Plugin(L"sshfs");
-    auto parse = [](const std::wstring& text) { return SshfsSelection::Parse(Config::Import(text).Plugin(L"sshfs")); };
+    auto  parse  = [](const std::wstring& text) { return SshfsSelection::Parse(Config::Import(text).Plugin(L"sshfs")); };
     if (argc == 2 && std::wstring(argv[1]) == L"--discover") {
         auto selection = parse(L"[Plugins]\nSSHFS=1");
         for (std::wstring drive = L"A:"; drive.front() <= L'Z'; ++drive.front()) {
             auto remote = SshfsSelection::Saved(drive);
             if (remote.empty())
                 continue;
-            auto target = selection.Resolve(drive, remote);
+            auto    target = selection.Resolve(drive, remote);
             wchar_t device[2048]{};
-            bool active = QueryDosDeviceW(drive.c_str(), device, std::size(device)) && target.Matches(device);
+            bool    active = QueryDosDeviceW(drive.c_str(), device, std::size(device)) && target.Matches(device);
             wprintf(L"%ls %ls\n", drive.c_str(), active ? L"eligible" : L"skipped");
         }
         return 0;
@@ -45,8 +47,10 @@ int wmain(int argc, wchar_t** argv) {
         watch.Configure(window, config);
         if (!watch.Active())
             return 1;
-        for (int i = 0; i < 600 && GetFileAttributesW((root + L"\\stop").c_str()) == INVALID_FILE_ATTRIBUTES; ++i)
+        for (int i = 0; i < 600 && GetFileAttributesW((root + L"\\stop").c_str()) == INVALID_FILE_ATTRIBUTES; ++i) {
+            watch.Scan();
             Sleep(100);
+        }
         watch.Stop();
         return 0;
     }
@@ -82,6 +86,39 @@ int wmain(int argc, wchar_t** argv) {
     assert(!parse(configText) && !parse(L"[SSHFS]\nEnabled=1\nRemote=" + remote));
     assert(!parse(L"[Plugins]\nSSHFS=0\n[SSHFS]\nEnabled=1"));
     puts("PASS auto selection, distinct drives and ports, pinned identity, partial config, non-SSHFS exclusion");
+    ProbeWindow failed, other;
+    assert(failed.Next(0, 100, false) == ProbeWindow::Probe);
+    assert(failed.Next(100, 2599, true) == ProbeWindow::Wait);
+    assert(failed.Next(100, 2600, true) == ProbeWindow::Probe);
+    assert(failed.Next(2600, 5099, true) == ProbeWindow::Wait);
+    assert(failed.Next(2600, 5100, true) == ProbeWindow::Verify);
+    failed.Repaired(5100);
+    assert(failed.Next(2600, 605099, false) == ProbeWindow::Cooldown);
+    assert(failed.Next(2600, 605100, false) == ProbeWindow::Verify);
+    failed.Repaired(605100);
+    assert(failed.Next(2600, 3605099, false) == ProbeWindow::Cooldown);
+    assert(other.Next(100, 120, false) == ProbeWindow::Probe);
+    assert(other.Next(120, 160, false) == ProbeWindow::Wait);
+    assert(other.Next(120, 5100, false) == ProbeWindow::Verify);
+    DriveWatch delayed;
+    delayed.timing = failed;
+    delayed.Reset();
+    assert(!delayed.timing.confirmAt && delayed.timing.nextRepair == 3605100);
+    delayed.target           = target;
+    delayed.volume           = L"\\Device\\Volume{123}\\sshfs.k\\user@host";
+    delayed.timing.confirmAt = 5000;
+    delayed.started          = 2500;
+    delayed.probes[0]        = LaunchProcess(path, L"--ok", root, true);
+    assert(delayed.probes[0] && WaitForSingleObject(delayed.probes[0], 5000) == WAIT_OBJECT_0);
+    delayed.Tick(6000, delayed.volume, true);
+    assert(delayed.healthy && !delayed.repair && !delayed.sftp && !delayed.timing.confirmAt);
+    delayed.restorePending = true;
+    delayed.Tick(9000, L"\\Device\\Volume{456}\\sshfs.k\\other@host", true);
+    assert(!delayed.restorePending && !delayed.healthy && !delayed.repair);
+    delayed.Tick(12000, L"", true);
+    assert(!delayed.sftp && !delayed.repair);
+    puts("PASS late successful probe, changed identity and manual disconnect cancel repair");
+    puts("PASS independent outage windows, 4999/5000 ms, immediate errors, reset and repair throttling");
     SshfsWatch watch;
     watch.Configure(window, {});
     assert(!watch.Configured() && !watch.Active());

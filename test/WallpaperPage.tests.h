@@ -10,9 +10,7 @@ static std::vector<HWND> WallpaperMarkers() {
     EnumThreadWindows(
         GetCurrentThreadId(),
         [](HWND window, LPARAM data) -> BOOL {
-            wchar_t cls[128] = {};
-            GetClassNameW(window, cls, 128);
-            if (!wcscmp(cls, L"Crli.TrayGroups.MonitorIdentify"))
+            if (GetPropW(window, L"Crli.TrayGroups.MonitorIdentify"))
                 ((std::vector<HWND>*)data)->push_back(window);
             return TRUE;
         },
@@ -49,7 +47,7 @@ static bool WallpaperPageButtons(std::wstring& report) {
     for (HWND window : markers) {
         RECT rect;
         GetWindowRect(window, &rect);
-        auto text = ControlText(GetWindow(window, GW_CHILD));
+        auto text = ControlText(window);
         correct &= std::any_of(live.monitors.begin(), live.monitors.end(), [&](const Wallpaper::Monitor& m) {
             bool match = m.connected && rect.left >= m.rect.left && rect.right <= m.rect.right && rect.top >= m.rect.top &&
                          rect.bottom <= m.rect.bottom && text.find(m.name) != std::wstring::npos &&

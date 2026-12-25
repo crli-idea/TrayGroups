@@ -9,8 +9,8 @@
 
 using namespace TraySupport;
 namespace {
-constexpr DWORD     Interval = 3000, ProbeTimeout = 2500;
-constexpr ULONGLONG Cooldown = 600000, Hour = 3600000;
+using NativeHandles::Handle;
+constexpr DWORD Interval = 3000;
 
 std::wstring Device(const std::wstring& drive) {
     wchar_t buffer[2048]{};
@@ -69,29 +69,24 @@ DWORD ReadDirectory(const SshfsTarget& target) {
     NativeHandles::Unique<HANDLE, FindClose> search(FindFirstFileW((target.drive + L"\\*").c_str(), &file));
     return search || GetLastError() == ERROR_FILE_NOT_FOUND ? ERROR_SUCCESS : GetLastError();
 }
-DWORD WaitChild(HANDLE cancel, HANDLE child, DWORD timeout) {
-    HANDLE events[]{cancel, child};
-    return WaitForMultipleObjects(2, events, FALSE, timeout);
+// 只轮询本插件创建的进程。网络和目录访问绝不在窗口线程等待。
+bool Running(HANDLE process) {
+    return process && WaitForSingleObject(process, 0) == WAIT_TIMEOUT;
 }
-DWORD ExitCode(HANDLE child) {
+DWORD Collect(Handle& process) {
     DWORD code;
-    return GetExitCodeProcess(child, &code) ? code : ERROR_GEN_FAILURE;
+    bool  ok = GetExitCodeProcess(process, &code);
+    process.Reset();
+    return ok ? code : ERROR_GEN_FAILURE;
 }
-bool Reachable(const SshfsTarget& target, HANDLE cancel) {
+Handle Connect(const SshfsTarget& target) {
     wchar_t system[MAX_PATH]{};
     if (!GetSystemDirectoryW(system, MAX_PATH))
-        return false;
+        return Handle{};
     auto client = std::wstring(system) + L"\\OpenSSH\\sftp.exe";
     auto args   = L"-q -b NUL -o BatchMode=yes -o StrictHostKeyChecking=yes -o PreferredAuthentications=publickey -o ConnectTimeout=4 -P " +
                   target.port + L" " + target.login;
-    auto sftp   = LaunchProcess(client, args, system, true);
-    if (!sftp)
-        return false;
-    if (WaitChild(cancel, sftp, 7000) != WAIT_OBJECT_0 + 1) {
-        TerminateProcess(sftp, ERROR_CANCELLED);
-        return false;
-    }
-    return ExitCode(sftp) == 0;
+    return LaunchProcess(client, args, system, true);
 }
 
 DWORD Attach(SshfsTarget& target) {
@@ -191,7 +186,7 @@ void SshfsWatch::Stop() {
         KillTimer(owner, ScanTimer);
     owner = nullptr;
     for (auto& [drive, watch] : drives)
-        watch.Stop();
+        watch.Reset();
 }
 void SshfsWatch::Configure(HWND window, const Config::Node& options) {
     Stop();
@@ -201,200 +196,127 @@ void SshfsWatch::Configure(HWND window, const Config::Node& options) {
 void SshfsWatch::Resume(HWND window) {
     if (!Configured() || owner)
         return;
+    discoverAt = 0;
+    if (!SetTimer(window, ScanTimer, 250, nullptr))
+        return DebugLog::Write(L"SSHFS scan timer failed");
     owner = window;
     Scan();
-    if (!SetTimer(owner, ScanTimer, 15000, nullptr))
-        DebugLog::Write(L"SSHFS scan timer failed");
 }
 void SshfsWatch::Scan() {
     if (!owner)
         return;
-    for (std::wstring drive = L"A:"; drive.front() <= L'Z'; ++drive.front()) {
-        if (!selection.automatic && drive != selection.fixed.drive) {
-            drives.erase(drive);
-            continue;
+    auto now = GetTickCount64();
+    if (now >= discoverAt) {
+        discoverAt = now + 15000;
+        for (std::wstring drive = L"A:"; drive.front() <= L'Z'; ++drive.front()) {
+            auto target  = selection.Resolve(drive, SshfsSelection::Saved(drive));
+            auto current = drives.find(drive);
+            if (current != drives.end() && current->second.target.remote != target.remote)
+                drives.erase(current);
+            if (!target.drive.empty() && !drives.contains(drive) && target.Matches(Device(drive))) {
+                drives[drive].target = std::move(target);
+                DebugLog::Write(L"SSHFS watch started " + drive);
+            }
         }
-        auto target = selection.Resolve(drive, SshfsSelection::Saved(drive));
-        if (target.drive.empty())
-            drives.erase(drive);
-        else if (drives.contains(drive) || target.Matches(Device(drive)))
-            drives[drive].Start(target);
     }
+    for (auto& [drive, watch] : drives)
+        if (now >= watch.timing.retryAt)
+            watch.Tick(now, Saved(watch.target) ? Device(drive) : L"?", ActiveDesktop());
 }
-
-void DriveWatch::Stop() {
-    if (!worker)
-        return;
-    SetEvent(cancel);
-    WaitForSingleObject(worker, INFINITE);
-    worker.Reset();
-    cancel.Reset();
-    DebugLog::Write(L"SSHFS watch stopped");
-}
-
-void DriveWatch::Start(const SshfsTarget& next) {
-    if (worker && target.remote == next.remote)
-        return;
-    Stop();
-    if (next.drive != target.drive || next.remote != target.remote) {
-        repair.Reset();
-        repairVolume.clear();
-        probeVolume.clear();
-        lastAttempt = previousAttempt = 0;
-        restorePending                = false;
+void DriveWatch::Reset() {
+    // 不打断已经开始的卸载/重挂。暂停也保留卷标识和修复频率限制。
+    for (auto p : {&probes[0], &probes[1], &sftp}) {
+        if (Running(*p))
+            TerminateProcess(*p, ERROR_CANCELLED);
+        p->Reset();
     }
-    target = next;
-    cancel = CreateEventW(nullptr, TRUE, FALSE, nullptr);
-    if (cancel)
-        worker = CreateThread(nullptr, 0, Run, this, 0, nullptr);
-    DebugLog::Write(worker ? L"SSHFS watch started " + target.drive : L"SSHFS watch start failed");
+    timing.retryAt = timing.confirmAt = started = 0;
 }
+void DriveWatch::Tick(ULONGLONG now, const std::wstring& current, bool active) {
+    auto finish = [&](DWORD delay, bool readable = false) {
+        Reset();
+        timing.retryAt = now + delay;
+        if (readable && !healthy)
+            DebugLog::Write(L"SSHFS directory readable " + target.drive);
+        healthy = readable;
+        if (readable)
+            restorePending = false;
+    };
+    if (!current.empty() && !target.Matches(current)) {
+        restorePending = false;
+        return finish(Interval);
+    }
+    if (!active)
+        return finish(Interval);
+    if (repair) {
+        if (Running(repair))
+            return;
+        auto code = Collect(repair);
+        LogResult(L"repair returned", code);
+        if (code == ERROR_BUSY && current == volume) {
+            restorePending = false;
+            return finish(30000);
+        }
+        if (code == ERROR_DEVICE_IN_USE)
+            DebugLog::Write(L"SSHFS old volume still present; check WinFsp");
+    }
+    if (!current.empty() && current != volume) {
+        Reset();
+        volume  = current;
+        healthy = restorePending = false;
+    }
+    if (current.empty() && !restorePending)
+        return finish(Interval);
 
-DWORD WINAPI DriveWatch::Run(void* context) {
-    static_cast<DriveWatch*>(context)->Monitor();
-    return 0;
-}
-
-void DriveWatch::CancelProbes() {
+    // 超时的读取仍可晚到成功。在发起修复之前持续检查，包括 SFTP 握手期间。
     for (auto& probe : probes) {
-        if (probe && WaitForSingleObject(probe, 0) == WAIT_TIMEOUT)
-            TerminateProcess(probe, ERROR_CANCELLED);
-        probe.Reset();
+        if (!probe || Running(probe))
+            continue;
+        auto code = Collect(probe);
+        if (!code)
+            return finish(Interval, true);
+        if (code == ERROR_ACCESS_DENIED || code == ERROR_INVALID_PARAMETER || code == ERROR_NOT_CONNECTED)
+            return finish(Interval);
     }
-}
-void DriveWatch::Monitor() {
-    bool         healthy = false;
-    std::wstring suspect;
-    ULONGLONG    confirmAfter = 0;
-    DWORD        delay        = 0;
-    while (WaitForSingleObject(cancel, delay) == WAIT_TIMEOUT) {
-        delay        = Interval;
-        auto current = Device(target.drive);
-        bool changed = !Saved(target) || (!current.empty() && !target.Matches(current));
-        if (changed || !ActiveDesktop()) {
-            suspect.clear();
-            healthy = false;
-            if (changed)
-                restorePending = false;
-            continue;
-        }
-
-        // A repair owns both disconnect and reconnect. Never terminate it between them.
-        if (repair) {
-            if (WaitForSingleObject(repair, 0) == WAIT_TIMEOUT)
-                continue;
-            auto code = ExitCode(repair);
-            repair.Reset();
-            LogResult(L"repair returned", code);
-            if (code == ERROR_BUSY && current == repairVolume) {
-                restorePending = false;
-                delay          = 30000;
-                continue;
-            }
-            if (code == ERROR_DEVICE_IN_USE)
-                DebugLog::Write(L"SSHFS old volume still present; check WinFsp");
-        }
-        if (current.empty()) {
-            suspect.clear();
-            healthy = false;
-            if (restorePending && Reachable(target, cancel) && ActiveDesktop() && WaitForSingleObject(cancel, 0) == WAIT_TIMEOUT) {
-                repair = Child(L"attach", target.drive + repairVolume);
-                delay  = 30000;
-            }
-            continue;
-        }
-        if (restorePending && current != repairVolume)
-            restorePending = false;
-
-        // Keep timed-out reads alive to detect recovery. Never stack more than
-        // two requests on a blocked WinFsp volume, even during an outage.
-        if (probeVolume != current) {
-            CancelProbes();
-            probeVolume = current;
-            healthy     = false;
-            suspect.clear();
-        }
-        auto recovered = [&] {
-            bool success = false;
-            for (auto& stale : probes) {
-                if (!stale || WaitForSingleObject(stale, 0) != WAIT_OBJECT_0)
-                    continue;
-                success |= ExitCode(stale) == NO_ERROR;
-                stale.Reset();
-            }
-            return success;
-        };
-        if (recovered())
-            suspect.clear();
-        auto&      probe   = probes[0] ? probes[1] : probes[0];
-        DWORD      code    = ERROR_TIMEOUT;
-        const auto started = GetTickCount64();
-        if (!probe) {
-            probe = Child(L"probe", target.drive + current);
-            if (!probe) {
-                suspect.clear();
-                continue;
-            }
-            auto wait = WaitChild(cancel, probe, ProbeTimeout);
-            if (wait == WAIT_OBJECT_0)
+    if (!sftp) {
+        if (!current.empty()) {
+            auto& slot = probes[0] ? probes[1] : probes[0];
+            switch (timing.Next(started, now, probes[0] || probes[1])) {
+            case ProbeWindow::Wait:
+                return;
+            case ProbeWindow::Cooldown:
+                return finish(Interval);
+            case ProbeWindow::Probe:
+                if (started) {
+                    healthy = false;
+                    DebugLog::Write(L"SSHFS probe failed " + target.drive);
+                }
+                slot    = Child(L"probe", target.drive + volume);
+                started = now;
+                if (!slot)
+                    finish(Interval);
+                return;
+            case ProbeWindow::Verify:
                 break;
-            if (wait == WAIT_OBJECT_0 + 1) {
-                code = ExitCode(probe);
-                probe.Reset();
-            } else if (wait != WAIT_TIMEOUT) {
-                suspect.clear();
-                continue;
             }
         }
-        if (code == NO_ERROR || recovered()) {
-            if (!healthy)
-                DebugLog::Write(L"SSHFS directory readable " + target.drive);
-            healthy        = true;
-            restorePending = false;
-            suspect.clear();
-            continue;
-        }
-        healthy = false;
-        if (code == ERROR_ACCESS_DENIED || code == ERROR_INVALID_PARAMETER || code == ERROR_NOT_CONNECTED || Device(target.drive) != current) {
-            suspect.clear();
-            continue;
-        }
-        if (suspect != current) {
-            LogResult(L"probe failed", code);
-            suspect      = current;
-            confirmAfter = started + 2 * ProbeTimeout;
-            delay        = 0;
-            continue;
-        }
-        auto now = GetTickCount64();
-        // Fast errors must not turn the immediate retry into an instant disconnect.
-        if (now < confirmAfter) {
-            delay = static_cast<DWORD>(confirmAfter - now);
-            continue;
-        }
-        if ((lastAttempt && now - lastAttempt < Cooldown) || (previousAttempt && now - previousAttempt < Hour))
-            continue;
-        if (!Reachable(target, cancel) || Device(target.drive) != current || !ActiveDesktop()) {
-            DebugLog::Write(L"SSHFS recovery deferred; check direct SFTP or mount");
-            delay = 30000;
-            continue;
-        }
-        if (recovered() || WaitForSingleObject(cancel, 0) != WAIT_TIMEOUT || Device(target.drive) != current) {
-            suspect.clear();
-            continue;
-        }
-        repair = Child(L"remount", target.drive + current);
-        if (repair) {
-            previousAttempt = lastAttempt;
-            lastAttempt     = GetTickCount64();
-            restorePending  = true;
-            repairVolume    = current;
-            DebugLog::Write(L"SSHFS requesting guarded remount " + target.drive);
-            // A completed repair wakes the worker immediately to verify the new volume.
-            if (WaitChild(cancel, repair, 20000) == WAIT_OBJECT_0 + 1)
-                delay = 0;
-        }
-        suspect.clear();
+        sftp    = Connect(target);
+        started = now;
+        if (!sftp)
+            return finish(30000);
+        return;
     }
-    CancelProbes();
+    if (Running(sftp) && now - started < 7000)
+        return;
+    if (Running(sftp) || Collect(sftp) != NO_ERROR) {
+        DebugLog::Write(L"SSHFS recovery deferred; check direct SFTP or mount");
+        return finish(30000);
+    }
+    repair = Child(current.empty() ? L"attach" : L"remount", target.drive + volume);
+    if (repair && !current.empty()) {
+        timing.Repaired(now);
+        restorePending = true;
+        DebugLog::Write(L"SSHFS requesting guarded remount " + target.drive);
+    }
+    finish(current.empty() ? 30000 : Interval);
 }

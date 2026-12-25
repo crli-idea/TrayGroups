@@ -40,13 +40,8 @@ inline bool ParseManifest(const Bytes& bytes, Release& release) {
            release.hash.find_first_not_of("0123456789abcdef") == std::string::npos;
 }
 inline std::string Sha256(const Bytes& bytes) {
-    BCRYPT_ALG_HANDLE provider{};
-    if (BCryptOpenAlgorithmProvider(&provider, BCRYPT_SHA256_ALGORITHM, nullptr, 0) < 0)
-        return {};
     UCHAR digest[32];
-    auto  result = BCryptHash(provider, nullptr, 0, const_cast<PUCHAR>(bytes.data()), (ULONG)bytes.size(), digest, sizeof(digest));
-    BCryptCloseAlgorithmProvider(provider, 0);
-    if (result < 0)
+    if (BCryptHash(BCRYPT_SHA256_ALG_HANDLE, nullptr, 0, const_cast<PUCHAR>(bytes.data()), (ULONG)bytes.size(), digest, sizeof(digest)) < 0)
         return {};
     constexpr char hex[] = "0123456789abcdef";
     std::string    hash;

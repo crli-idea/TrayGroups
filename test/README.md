@@ -1,5 +1,7 @@
 # 测试目录
 
+单插件改动优先使用 `changed.ps1`，例如 `.\test\changed.ps1 -Plugin Capture,Wallpaper`。`-List` 只展示范围。测试程序 `plugin-smoke.cpp` 在独立进程内加载真实 DLL；单插件测试无需退出桌面常驻。修改宿主通用接口或配置格式时才扩大到整套联调。
+
 `architecture.ps1` 检查源文件清单与目录之间的包含关系，随 `cli.ps1` 自动运行。窗口集成测试使用独立的宿主实例，与发布版链接相同的主窗口、菜单和对话框实现。命令行测试单独链接 `session`、`explorer`、`tray` 和 `config`，用样例核对 T 面板与 CLI 的图标顺序，确认候选分组不会改变常驻会话或恢复记录。`capture-integration.ps1` 还会在同一进程创建两个托盘会话，确认一份恢复日志损坏不会改变另一个会话的状态或文件。
 
 `NativeTrayPanel.tests.h` 验证系统 ListView 多组同时展开、四列、图标快照隔离、重绘句柄稳定、固定截图区、滚动到达最后图标和 Esc；自测图在 `build/native-panel-preview.bmp`。`core-modules.ps1` 验证配置默认值、往返和非法参数处理。`ui-preview/` 是独立离线 HTML 设计预览，不参与原生程序运行。
@@ -12,7 +14,7 @@
 
 在仓库根目录运行 `.\test\run.ps1 -LayoutOnly` 可单独验证排版。`SettingsLayout.tests.h` 用 24 个样例图标检查 T 面板的 14 个成员、六页控件边界及重叠、标签行数和列表可见行数。测试使用当前 DPI 和 96 DPI，预览保存在 `test/build/settings-*-page-*.bmp`。这组测试无需 Explorer 提供真实托盘图标，在本地完整回归和 GitHub Actions 中都会执行。
 
-`run-all.ps1` 顺序执行独立模块、恢复生命周期、集成检查、完整托盘/设置页回归和截图模块测试。先执行根目录 `build.ps1`，并正常退出正在运行的 TrayGroups；桌面测试需要 Windows Explorer。`capture-integration.ps1` 使用本进程自己的隐藏工具栏核对状态扫描与图片扫描的身份、提示和可见状态一致性，检查图标句柄释放，并记录扫描耗时；不依赖 Explorer 的其他图标。它也验证默认 INI、截图消息、托盘点击恢复、恢复记录保留和日志轮换。
+`run-all.ps1` 顺序执行独立模块、恢复生命周期、集成检查、完整托盘/设置页回归和截图模块测试。先执行根目录 `build.ps1`，并正常退出正在运行的 TrayGroups；桌面测试需要 Windows Explorer。`capture-integration.ps1` 使用本进程自己的隐藏工具栏核对状态扫描与图片扫描的身份、提示和可见状态一致性，检查图标句柄释放，并记录扫描耗时；不依赖 Explorer 的其他图标。它也验证默认 YAML、截图消息、托盘点击恢复、恢复记录保留和日志轮换。
 
 `core-modules.ps1` 独立链接配置、图标身份和规则诊断模块，检查多个实例隔离、窗口位置局部保存、暂停开关、身份歧义和进程重建。此项及截图和集成测试也由 GitHub Actions 执行。
 

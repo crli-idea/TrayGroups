@@ -20,10 +20,6 @@ struct Snapshot {
     DESKTOP_WALLPAPER_POSITION position  = DWPOS_FILL;
     bool                       slideshow = false;
 };
-struct Change {
-    Monitor      monitor;
-    std::wstring image;
-};
 // 未编辑的屏幕直接显示系统当前值。空字符串是待校验的输入，不能等同于未编辑。
 // 只借用本插件草稿。宿主执行暂存与提交，失败时由壁纸服务撤销系统改动。
 struct Save {
@@ -44,11 +40,8 @@ struct Draft {
     bool Refresh(std::vector<Monitor> monitors);
     bool Apply(const std::wstring& directory, std::wstring& error, Save* update = nullptr);
 };
-HBITMAP Thumbnail(const std::wstring& path, SIZE size);
-bool    Read(Snapshot& snapshot, std::wstring& error);
-// 在调用系统前重新验证设备路径、硬件身份和图片；不以显示编号重新绑定。
-bool         Apply(const std::vector<Change>& changes, DESKTOP_WALLPAPER_POSITION position, bool changePosition, std::wstring& error,
-                   const std::wstring& saveDirectory = L"", Save* update = nullptr);
+HBITMAP      Thumbnail(const std::wstring& path, SIZE size);
+bool         Read(Snapshot& snapshot, std::wstring& error);
 bool         Reapply(const std::wstring& directory, std::wstring& error, const Config::Node& options);
 std::wstring Label(const Monitor& monitor);
 // defaults/groups.yml 打包为程序旁 groups.yml；相对路径以程序目录为基准。

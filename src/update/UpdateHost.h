@@ -18,9 +18,6 @@ inline bool Start(const std::wstring& root) {
     ++testRequests;
     return true;
 #else
-    if (Running())
-        return true;
-    child.Reset();
     HRSRC   resource = FindResourceW(nullptr, MAKEINTRESOURCEW(ResourceId), RT_RCDATA);
     HGLOBAL loaded   = resource ? LoadResource(nullptr, resource) : nullptr;
     auto    bytes    = loaded ? LockResource(loaded) : nullptr;

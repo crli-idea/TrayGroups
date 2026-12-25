@@ -20,27 +20,46 @@ struct SshfsSelection {
     SshfsTarget           Resolve(const std::wstring& drive, const std::wstring& remote) const;
 };
 
-class DriveWatch {
-    NativeHandles::Handle cancel, worker;
-    NativeHandles::Handle probes[2], repair;
-    bool                  restorePending{};
-    std::wstring          probeVolume, repairVolume;
+// 同一卷最多有两次未完成读取，至少两次失败且连续五秒才允许进一步核对。
+struct ProbeWindow {
+    ULONGLONG confirmAt{}, retryAt{}, nextRepair{}, hourlyLimit{};
+    enum Step { Probe, Wait, Cooldown, Verify };
+    Step Next(ULONGLONG started, ULONGLONG now, bool pending) {
+        if (!started)
+            return Probe;
+        if (pending && now - started < 2500)
+            return Wait;
+        if (!confirmAt) {
+            confirmAt = started + 5000;
+            return Probe;
+        }
+        if (now < confirmAt)
+            return Wait;
+        return now < nextRepair ? Cooldown : Verify;
+    }
+    void Repaired(ULONGLONG now) {
+        nextRepair  = std::max(now + 600000, hourlyLimit);
+        hourlyLimit = now + 3600000;
+    }
+};
+struct DriveWatch {
     SshfsTarget           target;
-    ULONGLONG             lastAttempt{}, previousAttempt{};
-    static DWORD WINAPI   Run(void* context);
-    void                  CancelProbes();
-    void                  Monitor();
-
-  public:
-    ~DriveWatch() { Stop(); }
-    void Start(const SshfsTarget& next);
-    void Stop();
+    std::wstring          volume;
+    NativeHandles::Handle probes[2], sftp, repair;
+    ProbeWindow           timing;
+    ULONGLONG             started{};
+    bool                  healthy{}, restorePending{};
+    ~DriveWatch() { Reset(); }
+    void Reset();
+    void Tick(ULONGLONG now, const std::wstring& current, bool active);
 };
 
 class SshfsWatch {
     SshfsSelection                     selection;
     std::map<std::wstring, DriveWatch> drives;
     HWND                               owner{};
+
+    ULONGLONG discoverAt{};
 
   public:
     static constexpr UINT ScanTimer = WM_APP + 52;

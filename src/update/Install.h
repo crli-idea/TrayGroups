@@ -21,24 +21,6 @@ inline bool Launch(const std::wstring& file) {
     auto process = TraySupport::LaunchProcess(file, L"--background", file.substr(0, file.find_last_of(L'\\')));
     return process && WaitForSingleObject(process, 2500) == WAIT_TIMEOUT;
 }
-// 替换前备份原文件。启动失败时原子还原，绝不解压或写入个人配置。
-inline bool Install(const std::wstring& target, TraySupport::PendingFile& staged, const std::wstring& backup, std::wstring& error,
-                    bool (*start)(const std::wstring&) = Launch) {
-    if (!staged.Commit(target)) {
-        error = L"无法替换程序，请检查文件是否被占用。";
-        if (!start(target))
-            error += L"请手动启动原版本。";
-        return false;
-    }
-    if (start(target))
-        return true;
-    if (TraySupport::ReplaceFileAtomically(backup, target)) {
-        error = start(target) ? L"新版未能启动，已恢复并运行原版本。" : L"已恢复原版本，请手动启动。";
-    } else {
-        error = L"新版未能启动，请从以下备份恢复程序：\n" + backup;
-    }
-    return false;
-}
 inline bool Apply(HWND window, HANDLE parent, const std::wstring& target, const std::wstring& data, const Bytes& bytes, const Release& release,
                   std::wstring& error, bool (*start)(const std::wstring&) = Launch) {
     TraySupport::PendingFile staged;
@@ -67,18 +49,24 @@ inline bool Apply(HWND window, HANDLE parent, const std::wstring& target, const 
                               nullptr));
     Bytes  saved(bytes.size());
     DWORD  read = 0;
-    if ((guard && (!GetExitCodeProcess(guard, &guardStatus) || guardStatus != 0)) || !verify || GetFileSize(verify, nullptr) != bytes.size() ||
-        !ReadFile(verify, saved.data(), (DWORD)saved.size(), &read, nullptr) || read != bytes.size() || saved != bytes) {
-        error = L"图标恢复或安装文件复核失败，已取消更新。";
-        start(target);
-        return false;
-    }
+    // 退出后任一步失败，都从仍在原位置的旧程序恢复运行。
+    auto restart = [&](std::wstring message) {
+        if (!start(target))
+            message += L"请手动启动原版本。";
+        return TraySupport::Fail(error, message);
+    };
+    if ((guard && (!GetExitCodeProcess(guard, &guardStatus) || guardStatus)) || !verify || GetFileSize(verify, nullptr) != bytes.size() ||
+        !ReadFile(verify, saved.data(), (DWORD)saved.size(), &read, nullptr) || read != bytes.size() || saved != bytes)
+        return restart(L"图标恢复或安装文件复核失败，已取消更新。");
+    if (!TraySupport::ReplaceFileAtomically(temp, backup))
+        return restart(L"无法保存备份，已取消更新。");
+    if (!staged.Commit(target))
+        return restart(L"无法替换程序，请检查文件是否被占用。");
     verify.Reset();
-    if (!TraySupport::ReplaceFileAtomically(temp, backup)) {
-        error = L"无法保存备份，已取消更新。";
-        start(target);
-        return false;
-    }
-    return Install(target, staged, backup, error, start);
+    if (start(target))
+        return true;
+    if (!TraySupport::ReplaceFileAtomically(backup, target))
+        return TraySupport::Fail(error, L"新版未能启动，请从以下备份恢复程序：\n" + backup);
+    return restart(L"新版未能启动，已恢复原版本。");
 }
 } // namespace Update

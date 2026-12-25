@@ -211,7 +211,7 @@ static bool TrayMenuRegression(std::wstring &report, const TrayItem &fixture, bo
     CaptureTimer::testOpenFolder = ButtonFolder;
     buttonFolderRequest.clear();
     check(choose(IDC_CAPTURE_FOLDER) &&
-              buttonFolderRequest == CaptureTimer::GetPreferences().directory,
+              buttonFolderRequest == CaptureTimer::api.preferences().directory,
           L"tray Open Folder requests the configured screenshot directory");
     CaptureTimer::testOpenFolder = nullptr;
     CaptureTimer::paused = paused;
@@ -395,7 +395,7 @@ static bool SettingsButtonsRegression(std::wstring &report) {
     buttonCaptureCount = 0;
     check(click(2, IDC_CAPTURE_NOW) && PumpButtonMessages([] { return !CaptureTimer::IsBusy(); }) &&
               buttonCaptureCount == 1 &&
-              CaptureTimer::StatusText().find(L"已保存") != std::wstring::npos,
+              CaptureTimer::api.status(false).find(L"已保存") != std::wstring::npos,
           L"Capture Now button completes one worker request and updates visible capture status");
     CaptureTimer::testCapture = encoder;
     CaptureTimer::testOpenFolder = ButtonFolder;

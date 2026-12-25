@@ -1,6 +1,6 @@
-param([switch]$HostOnly)
+param([switch]$HostOnly, [switch]$UpdaterOnly)
 $ErrorActionPreference = 'Stop'
-if (!$HostOnly) {
+if (!$HostOnly -and !$UpdaterOnly) {
     foreach ($plugin in @('TrayIcon','Groups','Capture','Resources','Wallpaper','Sshfs','Update')) {
         & "$PSScriptRoot\build-plugin.ps1" -Name $plugin
     }
@@ -17,6 +17,7 @@ try {
     if ($LASTEXITCODE -ne 0) { throw 'Update resource build failed.' }
     & $compiler @compileFlags -s -municode -mwindows '-Wl,--nxcompat,--dynamicbase' -o $updater "$PSScriptRoot\src\update\Updater.cpp" $updateResource -lcomctl32 -lwinhttp -lbcrypt -lversion
     if ($LASTEXITCODE -ne 0) { throw 'Updater build failed.' }
+    if ($UpdaterOnly) { return }
     & (Join-Path $mingwBin 'windres.exe') -D EMBED_UPDATER -i TrayGroups.rc -o $resourceObject
     if ($LASTEXITCODE -ne 0) { throw 'Icon resource build failed.' }
 } finally { Pop-Location }
