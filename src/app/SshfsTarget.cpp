@@ -1,13 +1,10 @@
 #include "../common/Win32.h"
-#include "../config/PortableIni.h"
 #include "SshfsWatch.h"
 
 constexpr wchar_t Prefix[] = L"\\\\sshfs.k\\";
-SshfsTarget       SshfsTarget::Parse(const std::wstring& text) {
-    auto        fields = PortableIni::Section(text, L"[sshfs]");
-    auto        drive = fields[L"drive"], remote = fields[L"remote"];
-    auto        switches = PortableIni::Section(text, L"[plugins]");
-    const auto& enabled  = switches.contains(L"sshfs") ? switches.at(L"sshfs") : fields[L"enabled"];
+SshfsTarget       SshfsTarget::Parse(const PortableIni::SectionRows& settings, const PortableIni::SectionRows& switches) {
+    auto drive = settings.Get(L"drive"), remote = settings.Get(L"remote");
+    auto enabled = switches.Get(L"sshfs", settings.Get(L"enabled"));
     if (enabled != L"1" || drive.size() != 2 || drive[1] != L':' || !remote.starts_with(Prefix) || remote.size() > 240)
         return {};
     CharUpperBuffW(drive.data(), 1);

@@ -4,8 +4,6 @@
 
 static constexpr int ReFoldChecks = 6;
 static bool          Forward(Application& app, const TrayItem& identity, int action, POINT pos) {
-    if (!app.plugins.Has(PluginId::Groups))
-        return false;
     auto [ok, anchored] = app.tray.SendClick(identity, action, pos);
     bool refold         = ok && app.tray.rules.config.foldIcons && app.window;
     if (refold && SetTimer(app.window, ReFoldTimer, app.tray.openedOverflow ? 80 : 250, nullptr))
@@ -17,7 +15,7 @@ static bool          Forward(Application& app, const TrayItem& identity, int act
     return ok;
 }
 static void CheckAfterClick(Application& app) {
-    if (!app.plugins.Has(PluginId::Groups) || app.refoldAttempts <= 0)
+    if (app.refoldAttempts <= 0)
         return;
     if (app.tray.openedOverflow) {
         app.tray.CloseClickOverflow();
@@ -48,17 +46,14 @@ void DisableGroups(Application& app) {
 }
 } // namespace
 
+static constexpr MenuAction commands[]{
+    {IDC_RESTORE_ALL, L"恢复本程序隐藏的全部图标", [](Application& app) { app.RestoreAllOwnedIcons(); }},
+};
 const Plugin GroupsPlugin{
-    .id   = PluginId::Groups,
-    .key  = L"Groups",
-    .menu = [](const Application&, HMENU menu) { AppendMenuW(menu, MF_STRING, IDC_RESTORE_ALL, L"恢复本程序隐藏的全部图标"); },
-    .command =
-        [](Application& app, UINT id) {
-            if (id != IDC_RESTORE_ALL)
-                return false;
-            app.RestoreAllOwnedIcons();
-            return true;
-        },
+    .id      = PluginId::Groups,
+    .key     = L"Groups",
+    .menu    = PluginMenu<commands>::Append,
+    .command = PluginMenu<commands>::Dispatch,
     .configure =
         [](Application& app, const std::wstring&, bool start) {
             if (!start || app.tray.recovery.Complete())

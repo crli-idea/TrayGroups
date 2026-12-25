@@ -1,11 +1,16 @@
 #pragma once
 #include "../common/NativeHandles.h"
+#include "../config/PortableIni.h"
 #include <string>
 
 struct SshfsTarget {
     std::wstring       drive, remote, login, port;
-    static SshfsTarget Parse(const std::wstring& text);
-    bool               Matches(const std::wstring& device) const;
+    static SshfsTarget Parse(const PortableIni::SectionRows& settings, const PortableIni::SectionRows& switches);
+    static SshfsTarget Parse(const std::wstring& text) {
+        auto ini = PortableIni::PluginSections(text);
+        return Parse(ini[L"[sshfs]"], ini[L"[plugins]"]);
+    }
+    bool Matches(const std::wstring& device) const;
 };
 
 class SshfsWatch {

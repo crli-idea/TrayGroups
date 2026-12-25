@@ -120,7 +120,7 @@ void DynamicPlugins::Scan(const std::wstring& root) {
     std::erase_if(modules, [&](const auto& entry) { return !entry.second.api && !present.contains(entry.first); });
 }
 
-void DynamicPlugins::Configure(Application& app, const std::wstring& text) {
+void DynamicPlugins::Configure(Application& app, const PortableIni::SectionRows& switches) {
     if (dispatching)
         return;
     if (!initialized) {
@@ -129,10 +129,8 @@ void DynamicPlugins::Configure(Application& app, const std::wstring& text) {
     }
     Scan(app.tray.root);
     dispatching = true;
-    auto fields = PortableIni::Section(text, L"[plugins]");
     for (auto& [key, item] : modules) {
-        auto setting = fields.find(Lower(item.Key()));
-        bool on      = setting == fields.end() ? item.command == TrayIconToggle : setting->second == L"1";
+        bool on = switches.Get(Lower(item.Key()), item.command == TrayIconToggle ? L"1" : L"0") == L"1";
         if (on && !item.api)
             item.Load(app);
         if (!on)
@@ -157,7 +155,7 @@ bool DynamicPlugins::Command(Application& app, UINT command) {
     auto&                    item   = it->second;
     bool                     enable = !item.api;
     PortableIni::Transaction change(app.tray.ini);
-    Plugins::SetSwitch(change.text, item.Key(), enable);
+    PortableIni::SetFlag(change.text, L"[Plugins]", item.Key(), enable);
     std::wstring error;
     dispatching = true;
     if (enable && !item.Load(app)) {

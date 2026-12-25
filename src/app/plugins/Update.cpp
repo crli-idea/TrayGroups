@@ -12,17 +12,14 @@ static void CheckForUpdates(Application& app) {
     }
 }
 
+static constexpr MenuAction commands[]{
+    {IDC_CHECK_UPDATE, L"检查更新…", CheckForUpdates},
+};
 const Plugin UpdatePlugin{
-    .id   = PluginId::Update,
-    .key  = L"Update",
-    .menu = [](const Application&, HMENU menu) { AppendMenuW(menu, MF_STRING, IDC_CHECK_UPDATE, L"检查更新…"); },
-    .command =
-        [](Application& app, UINT id) {
-            if (id != IDC_CHECK_UPDATE)
-                return false;
-            CheckForUpdates(app);
-            return true;
-        },
+    .id      = PluginId::Update,
+    .key     = L"Update",
+    .menu    = PluginMenu<commands>::Append,
+    .command = PluginMenu<commands>::Dispatch,
     .message = [](Application& app, UINT msg, WPARAM w, LPARAM) -> std::optional<LRESULT> {
         if (msg != Update::RequestExit)
             return {};

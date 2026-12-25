@@ -10,6 +10,26 @@ struct Application;
 struct PanelWindow;
 struct TrayItem;
 
+// A command's label and handler share one ID. The table stays inside its DLL.
+struct MenuAction {
+    UINT           id;
+    const wchar_t* title;
+    void (*run)(Application&);
+};
+template <const auto& actions> struct PluginMenu {
+    static void Append(const Application&, HMENU menu) {
+        for (const auto& action : actions)
+            AppendMenuW(menu, MF_STRING, action.id, action.title);
+    }
+    static bool Dispatch(Application& app, UINT id) {
+        auto action = std::ranges::find(actions, id, &MenuAction::id);
+        if (action == std::end(actions))
+            return false;
+        action->run(app);
+        return true;
+    }
+};
+
 struct CaptureApi {
     decltype(&CaptureTimer::GetPreferences)   preferences;
     decltype(&CaptureTimer::StagePreferences) stage;
@@ -80,7 +100,6 @@ class Plugins {
   public:
     DynamicPlugins extensions;
     Plugins();
-    static void     SetSwitch(std::wstring& text, const std::wstring& key, bool on);
     static bool     Reserved(const std::wstring& key);
     bool            InCallback() const { return calls || changing || extensions.Dispatching(); }
     SettingsApis    Apis() const;
@@ -101,7 +120,7 @@ class Plugins {
     bool                   Command(Application& app, UINT command);
     std::optional<LRESULT> Message(Application& app, UINT msg, WPARAM w, LPARAM l);
     bool                   Busy() const;
-    bool                   CanReconfigure() const;
+    bool                   CanReconfigure(const Application& app) const;
     void                   PrepareStop(Application& app);
     void                   Shutdown(Application& app);
 };

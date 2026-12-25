@@ -76,10 +76,35 @@ struct Reader {
         return true;
     }
 };
+// 只替换最后生效的键，保留其他节、注释、BOM 和换行。
+inline void SetFlag(std::wstring& text, const std::wstring& section, const std::wstring& key, bool on) {
+    auto         target = Lower(section);
+    std::wstring value  = key + (on ? L"=1" : L"=0");
+    auto         name   = Lower(key);
+    size_t       header = std::wstring::npos, field = std::wstring::npos, length = 0;
+    for (Reader row{text}; row.Next();) {
+        if (row.section != target)
+            continue;
+        if (row.header)
+            header = row.next;
+        if (row.Field() && row.key == name) {
+            field  = text.find(row.line, row.start);
+            length = row.line.size();
+        }
+    }
+    std::wstring nl = text.find(L"\r\n") == text.npos ? L"\n" : L"\r\n";
+    if (field != text.npos)
+        text.replace(field, length, value);
+    else if (header != text.npos)
+        text.insert(header, (header && text[header - 1] != L'\n' ? nl : L"") + value + nl);
+    else
+        text += (text.empty() ? L"" : nl) + section + nl + value + nl;
+}
+
 // 单次读取多个节。顺序和重复键留给调用方处理，只有明确要求映射时才覆盖旧值。
 struct SectionRows {
     std::vector<std::pair<std::wstring, std::wstring>> rows;
-    std::wstring Get(const wchar_t* key, const std::wstring& fallback = {}, bool (*accept)(const std::wstring&) = nullptr) const {
+    std::wstring Get(const std::wstring& key, const std::wstring& fallback = {}, bool (*accept)(const std::wstring&) = nullptr) const {
         for (auto it = rows.rbegin(); it != rows.rend(); ++it)
             if (it->first == key && (!accept || accept(it->second)))
                 return it->second;
@@ -92,12 +117,15 @@ struct SectionRows {
         return result;
     }
 };
-inline auto Sections(const std::wstring& text) {
+inline auto Sections(const std::wstring& text, std::initializer_list<const wchar_t*> only = {}) {
     std::map<std::wstring, SectionRows> sections;
     for (Reader row{text}; row.Next();)
-        if (row.Field())
+        if ((!only.size() || std::find(only.begin(), only.end(), row.section) != only.end()) && row.Field())
             sections[row.section].rows.emplace_back(std::move(row.key), std::move(row.value));
     return sections;
+}
+inline auto PluginSections(const std::wstring& text) {
+    return Sections(text, {L"[plugins]", L"[sshfs]"});
 }
 inline Entries Section(const std::wstring& text, const std::wstring& name) {
     Entries result;

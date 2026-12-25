@@ -2,6 +2,7 @@
 #include "../common/Win32.h"
 #include "../common/NativeHandles.h"
 #include "../common/PluginApi.h"
+#include "../config/PortableIni.h"
 #include <map>
 
 struct Application;
@@ -26,7 +27,7 @@ class DynamicPlugins {
 
   public:
     void Scan(const std::wstring& root);
-    void Configure(Application& app, const std::wstring& text);
+    void Configure(Application& app, const PortableIni::SectionRows& switches);
     void AppendSwitches(HMENU menu) const;
     bool Command(Application& app, UINT command);
     void Notify(UINT event, WPARAM w = 0, LPARAM l = 0);

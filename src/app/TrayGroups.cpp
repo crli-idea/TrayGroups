@@ -15,7 +15,7 @@ std::wstring Application::LoadSettings(bool reloadPlugins) {
         tray.LogError(L"无法读取 groups.ini，保留当前设置");
         return {};
     }
-    if (reloadPlugins && (!plugins.CanReconfigure() || sheet.HasChanges() || (sheet.window && !IsWindowEnabled(sheet.window)))) {
+    if (reloadPlugins && !plugins.CanReconfigure(*this)) {
         tray.LogError(L"请在后台任务完成并应用或取消设置后重新加载插件");
         return {};
     }

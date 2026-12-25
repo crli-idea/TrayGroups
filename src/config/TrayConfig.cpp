@@ -120,26 +120,8 @@ bool Settings::SaveWindowPosition(const std::wstring& configPath, int left, int 
 }
 
 bool PauseFolding(const std::wstring& configPath) {
-    // 只替换开关，保留其他设置、换行和文件开头的 BOM。
     PortableIni::Transaction change(configPath);
-    auto&                    text = change.text;
-    size_t                   at = std::wstring::npos, length = 0;
-    for (PortableIni::Reader row{text}; row.Next();) {
-        if (row.section != L"[settings]")
-            continue;
-        if (row.header && !length)
-            at = row.next;
-        if (row.Field() && row.key == L"foldoriginalicons") {
-            at     = text.find(row.line, row.start);
-            length = row.line.size();
-        }
-    }
-    if (length)
-        text.replace(at, length, L"FoldOriginalIcons=0");
-    else if (at != std::wstring::npos)
-        text.insert(at, L"\nFoldOriginalIcons=0\n");
-    else
-        text.insert(!text.empty() && text.front() == 0xfeff ? 1 : 0, L"[Settings]\nFoldOriginalIcons=0\n\n");
+    PortableIni::SetFlag(change.text, L"[Settings]", L"FoldOriginalIcons", false);
     return change.Save();
 }
 } // namespace TrayConfig

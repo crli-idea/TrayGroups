@@ -2,17 +2,14 @@
 
 #include "../Application.h"
 
+static constexpr MenuAction commands[]{
+    {IDC_RESOURCES, L"资源占用", [](Application& app) { app.resources.Show(app.tray, app.icon); }},
+};
 const Plugin ResourcesPlugin{
-    .id   = PluginId::Resources,
-    .key  = L"Resources",
-    .menu = [](const Application&, HMENU menu) { AppendMenuW(menu, MF_STRING, IDC_RESOURCES, L"资源占用"); },
-    .command =
-        [](Application& app, UINT id) {
-            if (id != IDC_RESOURCES)
-                return false;
-            app.resources.Show(app.tray, app.icon);
-            return true;
-        },
+    .id      = PluginId::Resources,
+    .key     = L"Resources",
+    .menu    = PluginMenu<commands>::Append,
+    .command = PluginMenu<commands>::Dispatch,
     .stop =
         [](Application& app) {
             if (app.resources.window)

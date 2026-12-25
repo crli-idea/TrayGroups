@@ -22,44 +22,19 @@ constexpr size_t Index(PluginId id) {
 }
 } // namespace
 
-// Edit only the effective key. Preserve unknown plugins, comments, BOM and CRLF.
-void Plugins::SetSwitch(std::wstring& text, const std::wstring& key, bool on) {
-    std::wstring value  = key + (on ? L"=1" : L"=0");
-    auto         name   = TraySupport::Lower(key);
-    size_t       header = std::wstring::npos, field = std::wstring::npos, length = 0;
-    for (PortableIni::Reader row{text}; row.Next();) {
-        if (row.section != L"[plugins]")
-            continue;
-        if (row.header)
-            header = row.next;
-        if (row.Field() && row.key == name) {
-            field  = text.find(row.line, row.start);
-            length = row.line.size();
-        }
-    }
-    std::wstring nl = text.find(L"\r\n") == text.npos ? L"\n" : L"\r\n";
-    if (field != text.npos)
-        text.replace(field, length, value);
-    else if (header != text.npos)
-        text.insert(header, (header && text[header - 1] != L'\n' ? nl : L"") + value + nl);
-    else
-        text += (text.empty() ? L"" : nl) + L"[Plugins]" + nl + value + nl;
-}
-
 bool Plugins::Reserved(const std::wstring& key) {
     return std::ranges::any_of(catalog, [&](const auto& item) { return Lower(item.key) == key; });
 }
-PluginSet Plugins::Read(const std::wstring& text) {
-    auto      fields = PortableIni::Section(text, L"[plugins]");
+static PluginSet ReadFeatures(const PortableIni::SectionRows& switches, const PortableIni::SectionRows& sshfs) {
     PluginSet result;
-    for (auto& item : catalog) {
-        auto key = Lower(item.key);
-        bool on  = !fields.contains(key) || fields[key] == L"1";
-        if (item.id == PluginId::Sshfs)
-            on = !SshfsTarget::Parse(text).drive.empty();
-        result.flags[Index(item.id)] = on;
-    }
+    for (auto& item : catalog)
+        result.flags[Index(item.id)] = switches.Get(Lower(item.key), L"1") == L"1";
+    result.flags[Index(PluginId::Sshfs)] = !SshfsTarget::Parse(sshfs, switches).drive.empty();
     return result;
+}
+PluginSet Plugins::Read(const std::wstring& text) {
+    auto ini = PortableIni::PluginSections(text);
+    return ReadFeatures(ini[L"[plugins]"], ini[L"[sshfs]"]);
 }
 
 Plugins::Plugins() {
@@ -123,7 +98,7 @@ std::optional<int> Plugins::Helper(const std::wstring& args, const std::wstring&
     if (!args.starts_with(L"--sshfs-"))
         return {};
     auto root = config.substr(0, config.find_last_of(L'\\'));
-    if (!Read(TraySupport::ReadText(config)).Has(PluginId::Sshfs) || !Load(PluginId::Sshfs, root))
+    if (SshfsTarget::Parse(TraySupport::ReadText(config)).drive.empty() || !Load(PluginId::Sshfs, root))
         return ERROR_INVALID_PARAMETER;
     auto helper = features[Index(PluginId::Sshfs)]->helper;
     return helper ? helper(args, config) : ERROR_PROC_NOT_FOUND;
@@ -132,9 +107,11 @@ std::optional<int> Plugins::Helper(const std::wstring& args, const std::wstring&
 void Plugins::Configure(Application& app, const std::wstring& text, bool reload) {
     if (InCallback())
         return;
-    changing = true;
-    extensions.Configure(app, text);
-    auto next = Read(text);
+    changing             = true;
+    auto        ini      = PortableIni::PluginSections(text);
+    const auto& switches = ini[L"[plugins]"];
+    extensions.Configure(app, switches);
+    auto next = ReadFeatures(switches, ini[L"[sshfs]"]);
     for (auto& item : catalog)
         if (next.Has(item.id) && !Load(item.id, app.tray.root))
             next.flags[Index(item.id)] = false;
@@ -194,46 +171,40 @@ void Plugins::PopulatePanel(PanelWindow& panel) const {
 }
 
 bool Plugins::Command(Application& app, UINT command) {
-    if (command >= PluginToggleBase && command <= 0xffff) {
-        if (InCallback())
-            return true;
-        if (extensions.Command(app, command))
-            return true;
-        for (auto& item : catalog) {
-            if (command != ToggleId(item.id))
-                continue;
-            if (app.sheet.HasChanges() || !CanReconfigure() || (app.sheet.window && !IsWindowEnabled(app.sheet.window))) {
-                MessageBoxW(app.sheet.window ? app.sheet.window : app.window, L"请先完成截图或更新任务，并应用或取消正在编辑的设置。", L"插件",
-                            MB_ICONINFORMATION);
+    if (command < PluginToggleBase || command > 0xffff) {
+        Call guard(*this);
+        for (auto item : features)
+            if (item && Has(item->id) && item->command && item->command(app, command))
                 return true;
-            }
-            PortableIni::Transaction change(app.tray.ini);
-            bool                     on = !Has(item.id);
-            SetSwitch(change.text, item.key, on);
-            if (on && !Read(change.text).Has(item.id)) {
-                MessageBoxW(app.window, L"请先在 groups.ini 的 [SSHFS] 中填写 Drive 盘符和 Remote 密钥映射路径。", item.title, MB_ICONINFORMATION);
-                return true;
-            }
-            if (on && !Load(item.id, app.tray.root)) {
-                MessageBoxW(app.window, L"请检查 plugins 文件夹中的 DLL 和接口版本。", item.title, MB_ICONERROR);
-                return true;
-            }
-            std::wstring error;
-            if (!change.Save(error)) {
-                if (on)
-                    Unload(item.id);
-                MessageBoxW(app.window, error.c_str(), L"无法保存插件设置", MB_ICONERROR);
-                return true;
-            }
-            Configure(app, change.text, false);
-            return true;
-        }
+        return false;
     }
-    Call guard(*this);
-    for (auto item : features)
-        if (item && Has(item->id) && item->command && item->command(app, command))
-            return true;
-    return false;
+    if (InCallback() || extensions.Command(app, command))
+        return true;
+    auto item = std::ranges::find_if(catalog, [command](const Feature& feature) { return ToggleId(feature.id) == command; });
+    if (item == std::end(catalog))
+        return false;
+    HWND owner = app.sheet.window ? app.sheet.window : app.window;
+    if (!CanReconfigure(app)) {
+        MessageBoxW(owner, L"请先完成截图或更新任务，并应用或取消正在编辑的设置。", L"插件", MB_ICONINFORMATION);
+        return true;
+    }
+
+    PortableIni::Transaction change(app.tray.ini);
+    bool                     on = !Has(item->id);
+    PortableIni::SetFlag(change.text, L"[Plugins]", item->key, on);
+    std::wstring error;
+    if (on && item->id == PluginId::Sshfs && SshfsTarget::Parse(change.text).drive.empty())
+        MessageBoxW(owner, L"请先在 groups.ini 的 [SSHFS] 中填写 Drive 盘符和 Remote 密钥映射路径。", item->title, MB_ICONINFORMATION);
+    else if (on && !Load(item->id, app.tray.root))
+        MessageBoxW(owner, L"请检查 plugins 文件夹中的 DLL 和接口版本。", item->title, MB_ICONERROR);
+    else if (change.Save(error))
+        Configure(app, change.text, false);
+    else {
+        if (on)
+            Unload(item->id);
+        MessageBoxW(owner, error.c_str(), L"无法保存插件设置", MB_ICONERROR);
+    }
+    return true;
 }
 std::optional<LRESULT> Plugins::Message(Application& app, UINT msg, WPARAM w, LPARAM l) {
     Call guard(*this);
@@ -251,8 +222,8 @@ bool Plugins::Busy() const {
     return false;
 }
 
-bool Plugins::CanReconfigure() const {
-    if (InCallback() || Busy())
+bool Plugins::CanReconfigure(const Application& app) const {
+    if (InCallback() || Busy() || app.sheet.HasChanges() || (app.sheet.window && !IsWindowEnabled(app.sheet.window)))
         return false;
     for (auto item : features)
         if (item && Has(item->id) && item->preventUnload && item->preventUnload())

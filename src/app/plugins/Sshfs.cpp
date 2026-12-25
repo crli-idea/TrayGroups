@@ -42,9 +42,5 @@ const Plugin SshfsPlugin{
         return {};
     },
     .prepareStop = Stop,
-    .helper      = [](const std::wstring& args, const std::wstring& config) -> std::optional<int> {
-        if (!args.starts_with(L"--sshfs-"))
-            return {};
-        return SshfsWatch::Helper(args, config);
-    },
+    .helper      = [](const std::wstring& args, const std::wstring& config) -> std::optional<int> { return SshfsWatch::Helper(args, config); },
 };

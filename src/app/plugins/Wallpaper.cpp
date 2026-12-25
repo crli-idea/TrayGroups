@@ -17,23 +17,14 @@ static const WallpaperApi settings{WallpaperPage::Initialize, WallpaperPage::Ref
                                    [](Wallpaper::Draft& draft, const std::wstring& directory, std::wstring& error, PortableIni::Transaction* update) {
                                        return draft.Apply(directory, error, update);
                                    }};
-const Plugin              WallpaperPlugin{
-    .id  = PluginId::Wallpaper,
-    .key = L"Wallpaper",
-    .menu =
-        [](const Application&, HMENU menu) {
-            AppendMenuW(menu, MF_STRING, WallpaperCommand, L"显示器壁纸…");
-            AppendMenuW(menu, MF_STRING, ReapplyWallpaperCommand, L"重新应用壁纸");
-        },
-    .command =
-        [](Application& app, UINT id) {
-            if (id == WallpaperCommand)
-                app.ShowSettings(MonitorsPage);
-            else if (id == ReapplyWallpaperCommand)
-                ReapplyWallpaper(app);
-            else
-                return false;
-            return true;
-        },
+static constexpr MenuAction commands[]{
+    {WallpaperCommand, L"显示器壁纸…", [](Application& app) { app.ShowSettings(MonitorsPage); }},
+    {ReapplyWallpaperCommand, L"重新应用壁纸", ReapplyWallpaper},
+};
+const Plugin WallpaperPlugin{
+    .id        = PluginId::Wallpaper,
+    .key       = L"Wallpaper",
+    .menu      = PluginMenu<commands>::Append,
+    .command   = PluginMenu<commands>::Dispatch,
     .wallpaper = &settings,
 };
