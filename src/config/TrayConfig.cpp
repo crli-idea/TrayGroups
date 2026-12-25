@@ -1,6 +1,6 @@
 #include "TrayConfig.h"
 #include "../common/TraySupport.h"
-#include "PortableIni.h"
+#include "Profile.h"
 #include <algorithm>
 
 namespace TrayConfig {
@@ -13,115 +13,107 @@ std::set<std::wstring> Settings::GroupNames() const {
                 groups.insert(rule.second);
     return groups;
 }
-static bool ValidMatch(const std::wstring& value) {
-    return std::find(std::begin(MatchModes), std::end(MatchModes), value) != std::end(MatchModes);
+void Settings::Load(const std::wstring& path) {
+    Config::Node profile;
+    if (Config::Read(path, profile))
+        Parse(profile);
 }
-
-static void ReadPanel(Panel& panel, const PortableIni::SectionRows& fields) {
-    auto number = [&](const wchar_t* key, int fallback, Range range) {
-        auto value = fields.Get(key, std::to_wstring(fallback));
-        return std::clamp(_wtoi(value.c_str()), range.min, range.max);
+void Settings::Parse(const Config::Node& profile) {
+    *this        = Settings{};
+    auto& groups = profile.Plugin(L"groups");
+    auto& host   = profile.At(L"host");
+    debugLogging = host.Flag(L"debug_logging", true);
+    foldIcons    = groups.Flag(L"fold_original_icons", true);
+    auto mode    = groups.Get(L"icon_match");
+    if (std::find(std::begin(MatchModes), std::end(MatchModes), mode) != std::end(MatchModes))
+        iconMatch = mode;
+    auto& fields = groups.At(L"panel");
+    auto  number = [&](const wchar_t* key, int& value, Range range) {
+        if (auto& text = fields.At(key).value)
+            value = std::clamp(_wtoi(text->c_str()), range.min, range.max);
     };
-    panel.width       = number(L"width", panel.width, Panel::Width);
-    panel.iconSize    = number(L"iconsize", panel.iconSize, Panel::IconSize);
-    panel.columns     = number(L"columns", panel.columns, Panel::Columns);
-    panel.showNames   = fields.Get(L"shownames", L"1") != L"0";
-    panel.showCapture = fields.Get(L"showcapture", L"1") != L"0";
-}
-
-// 顺序以行在文件中的位置为准，编号可以重复。同名分组只保留第一次。
-static void ReadOrder(Panel& panel, const PortableIni::SectionRows& order) {
-    if (order.rows.empty())
-        return;
-    panel.groupOrder.clear();
-    std::set<std::wstring> seen;
-    for (const auto& [index, name] : order.rows)
-        if (!name.empty() && seen.insert(name).second)
-            panel.groupOrder.push_back(name);
-}
-
-void Settings::Load(const std::wstring& configPath) {
-    Parse(ReadText(configPath));
-}
-
-void Settings::Parse(const std::wstring& text) {
-    *this               = Settings{};
-    auto        ini     = PortableIni::Sections(text);
-    const auto& general = ini[L"[settings]"];
-    foldIcons           = general.Get(L"foldoriginalicons", L"1") == L"1";
-    debugLogging        = general.Get(L"debuglogging", L"1") == L"1";
-    iconMatch           = general.Get(L"iconmatch", iconMatch, ValidMatch);
-
-    ReadPanel(panel, ini[L"[panel]"]);
-    ReadOrder(panel, ini[L"[grouporder]"]);
-    programAssignments = ini[L"[programs]"].AsMap();
-    pathAssignments    = ini[L"[paths]"].AsMap();
-    assignments        = ini[L"[icons]"].AsMap(); // 空值表示主动取消分组。
-
-    auto window = ini[L"[window]"].AsMap();
-    if (window.count(L"left") && window.count(L"top"))
-        position = WindowPosition{_wtoi(window.at(L"left").c_str()), _wtoi(window.at(L"top").c_str())};
-}
-static std::wstring WindowSection(int settingsX, int settingsY) {
-    return L"[Window]\nLeft=" + std::to_wstring(settingsX) + L"\nTop=" + std::to_wstring(settingsY) + L"\n";
-}
-// 后台细分规则时只替换目标键，保留手写注释、组名和其他设置。
-bool RefineIconRule(const std::wstring& path, const std::wstring& oldKey, const std::wstring& newKey, const std::wstring& group) {
-    PortableIni::Transaction change(path);
-    size_t                   offset = std::wstring::npos;
-    for (PortableIni::Reader row{change.text}; row.Next();) {
-        if (row.section != L"[icons]" || !row.Field())
-            continue;
-        if (row.key == newKey)
-            return false;
-        if (row.key == oldKey) {
-            if (offset != std::wstring::npos || row.value != group)
-                return false;
-            offset = change.text.find(row.line, row.start);
+    number(L"width", panel.width, Panel::Width);
+    number(L"icon_size", panel.iconSize, Panel::IconSize);
+    number(L"columns", panel.columns, Panel::Columns);
+    panel.showNames   = fields.Flag(L"show_names", true);
+    panel.showCapture = fields.Flag(L"show_capture", true);
+    if (auto& order = groups.At(L"order"); order.sequence) {
+        panel.groupOrder.clear();
+        std::set<std::wstring> seen;
+        for (size_t n = 0; n < order.fields.size(); ++n) {
+            auto name = order.Get(std::to_wstring(n));
+            if (!name.empty() && seen.insert(name).second)
+                panel.groupOrder.push_back(name);
         }
     }
-    if (offset == std::wstring::npos)
+    auto read = [&](const wchar_t* name, auto& rules) {
+        for (auto& [key, item] : groups.At(name).fields)
+            if (item.value)
+                rules[key] = *item.value;
+    };
+    read(L"programs", programAssignments);
+    read(L"paths", pathAssignments);
+    read(L"icons", assignments);
+    auto& window = host.At(L"window");
+    if (window.At(L"left").value && window.At(L"top").value)
+        position = WindowPosition{_wtoi(window.Get(L"left").c_str()), _wtoi(window.Get(L"top").c_str())};
+}
+void Settings::Stage(Config::Node& groups) const {
+    groups.FlagTo(L"fold_original_icons", foldIcons);
+    groups.Set(L"icon_match", iconMatch);
+    auto& fields = groups[L"panel"];
+    fields.Set(L"width", std::to_wstring(panel.width));
+    fields.Set(L"icon_size", std::to_wstring(panel.iconSize));
+    fields.Set(L"columns", std::to_wstring(panel.columns));
+    fields.FlagTo(L"show_names", panel.showNames);
+    fields.FlagTo(L"show_capture", panel.showCapture);
+    auto& order    = groups[L"order"];
+    order          = {};
+    order.sequence = true;
+    for (size_t i = 0; i < panel.groupOrder.size(); ++i)
+        order.Set(std::to_wstring(i), panel.groupOrder[i]);
+    auto write = [&](const wchar_t* name, const auto& rules) {
+        auto& target = groups[name];
+        target       = {};
+        for (auto& [key, value] : rules)
+            target.Set(Lower(key), value);
+    };
+    write(L"programs", programAssignments);
+    write(L"paths", pathAssignments);
+    write(L"icons", assignments);
+}
+bool RefineIconRule(const std::wstring& path, const std::wstring& oldKey, const std::wstring& newKey, const std::wstring& group) {
+    Config::Transaction change(path);
+    auto&               rules = change.root[L"plugins"][L"groups"][L"icons"];
+    if (rules.At(oldKey).value != group || rules.fields.contains(newKey))
         return false;
-    change.text.replace(offset, oldKey.size(), newKey);
+    rules.fields.erase(oldKey);
+    rules.Set(newKey, group);
     return change.Save();
 }
-bool Settings::Save(const std::wstring& configPath) const {
-    PortableIni::Transaction change(configPath);
-    change.text = Merge(change.text);
-    return change.Save();
+static void Position(Config::Node& host, int left, int top) {
+    host[L"window"].Set(L"left", std::to_wstring(left));
+    host[L"window"].Set(L"top", std::to_wstring(top));
 }
-std::wstring Settings::Merge(const std::wstring& original) const {
-    auto text = L"; TrayGroups UTF-8. Right-click T -> Reload after manual edits.\n[Settings]\nFoldOriginalIcons=" + std::to_wstring(foldIcons) +
-                L"\nDebugLogging=" + std::to_wstring(debugLogging) + L"\nIconMatch=" + iconMatch + L"\n";
-    text += PortableIni::Serialize(L"\n[Programs]", programAssignments);
-    text += PortableIni::Serialize(L"\n[Paths]", pathAssignments);
-    text += PortableIni::Serialize(L"\n[Icons]\n; Empty value means explicitly ungrouped.", assignments);
-    text += L"\n[Panel]\nWidth=" + std::to_wstring(panel.width) + L"\nIconSize=" + std::to_wstring(panel.iconSize) + L"\nColumns=" +
-            std::to_wstring(panel.columns) + L"\nShowNames=" + std::to_wstring(panel.showNames) + L"\nShowCapture=" +
-            std::to_wstring(panel.showCapture) + L"\n\n[GroupOrder]\n";
-    for (size_t n = 0; n < panel.groupOrder.size(); ++n)
-        text += std::to_wstring(n + 1) + L"=" + Escape(panel.groupOrder[n]) + L"\n";
+bool Settings::Save(const std::wstring& path) const {
+    Config::Transaction change(path);
+    Stage(change.root[L"plugins"][L"groups"]);
+    change.root[L"host"].FlagTo(L"debug_logging", debugLogging);
     if (position)
-        text += L"\n" + WindowSection(position->left, position->top);
-    auto extra = PortableIni::Without(original, {L"[settings]", L"[programs]", L"[paths]", L"[icons]", L"[panel]", L"[grouporder]", L"[window]"});
-    if (!extra.empty())
-        text += L"\n" + extra;
-    return text;
+        Position(change.root[L"host"], position->left, position->top);
+    return change.Save();
 }
-bool Settings::SaveWindowPosition(const std::wstring& configPath, int left, int top) {
-    PortableIni::Transaction change(configPath);
-    auto                     saved = PortableIni::Section(change.text, L"[window]");
-    if (saved[L"left"] != std::to_wstring(left) || saved[L"top"] != std::to_wstring(top))
-        change.text = PortableIni::Replace(change.text, {L"[window]"}, WindowSection(left, top));
+bool Settings::SaveWindowPosition(const std::wstring& path, int left, int top) {
+    Config::Transaction change(path);
+    Position(change.root[L"host"], left, top);
     if (!change.Save())
         return false;
     position = WindowPosition{left, top};
     return true;
 }
-
-bool PauseFolding(const std::wstring& configPath) {
-    PortableIni::Transaction change(configPath);
-    PortableIni::SetFlag(change.text, L"[Settings]", L"FoldOriginalIcons", false);
+bool PauseFolding(const std::wstring& path) {
+    Config::Transaction change(path);
+    change.root[L"plugins"][L"groups"].FlagTo(L"fold_original_icons", false);
     return change.Save();
 }
 } // namespace TrayConfig

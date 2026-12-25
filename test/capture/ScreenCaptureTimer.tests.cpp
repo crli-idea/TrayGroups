@@ -4,15 +4,12 @@
 #include "../TestFiles.h"
 using namespace CaptureTimer;
 using TraySupport::WriteText;
-static std::wstring configPath;
+static Config::Node options;
 static bool Save(const Preferences &value) {
     std::wstring error;
-    PortableIni::Transaction change(configPath);
-    return StagePreferences(value, change.text, error) && change.Save(error);
+    return StagePreferences(value,options,error);
 }
-static void Reload() {
-    Load(TraySupport::ReadText(configPath));
-}
+static void Reload() { Load(options); }
 
 static bool IntervalTests() {
     bool ok = true;
@@ -59,16 +56,16 @@ static bool IntervalTests() {
     settings.intervalMinutes = 60;
     Reload();
     ok &= settings.intervalMinutes == 15 && settings.format == L"HH-mm-ss";
-    WriteText(configPath, L"[Capture]\nFileNameFormat=HH-mm\n");
+    options = {};
+    options.Set(L"file_name_format",L"HH-mm");
     Reload();
     ok &= settings.intervalMinutes == 10;
-    for (const auto *invalid :
-         {L"0", L"1441", L"-1", L"1.5", L"\"15\"", L"15junk", L"999999999999999999999999"}) {
-        WriteText(configPath, L"[Capture]\nIntervalMinutes=" + std::wstring(invalid) + L"\n");
+    for (const auto *invalid : {L"0", L"1441", L"-1", L"1.5", L"\"15\"", L"15junk", L"999999999999999999999999"}) {
+        options.Set(L"interval_minutes",invalid);
         Reload();
         ok &= settings.intervalMinutes == 10;
     }
-    WriteText(configPath, L"[Capture]\nIntervalMinutes= 60 \n");
+    options.Set(L"interval_minutes",L"60");
     Reload();
     ok &= settings.intervalMinutes == 60;
     settings.intervalMinutes = 0;
@@ -121,7 +118,7 @@ static int SelfTest() {
             row[x * 3 + 1] = (y * x * x + 42) % 256;
             row[x * 3 + 2] = (x * 7 + y * y * x) % 256;
         }
-        ok &= writer.Row(row.data(), width);
+        ok &= writer.Row(row.data());
     }
     ok &= writer.Finish();
     h.Reset();
@@ -148,7 +145,6 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, LPWSTR command, int) {
     GetModuleFileNameW(nullptr, exe, 32768);
     root = exe;
     root.resize(root.find_last_of(L'\\'));
-    configPath = PortableIni::Path(root);
     SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
     return SelfTest();
 }

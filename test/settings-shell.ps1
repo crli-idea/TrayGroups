@@ -42,7 +42,7 @@ $plugins = Join-Path $portable 'plugins'
 New-Item -ItemType Directory -Path $plugins -Force | Out-Null
 Copy-Item -Path "$PSScriptRoot\build\plugins\*.dll" -Destination $plugins -Force
 Copy-Item -LiteralPath (Join-Path $projectRoot 'test\build\TrayGroups.exe') -Destination $binary -Force
-(Get-Content (Join-Path $projectRoot 'defaults\groups.ini') -Encoding UTF8 -Raw).Replace('IntervalMinutes=10','IntervalMinutes=1440') | Set-Content -LiteralPath (Join-Path $portable 'groups.ini') -Encoding UTF8
+(Get-Content (Join-Path $projectRoot 'defaults\groups.yml') -Encoding UTF8 -Raw).Replace('interval_minutes: 10','interval_minutes: 1440') | Set-Content -LiteralPath (Join-Path $portable 'groups.yml') -Encoding UTF8
 $checks = [System.Collections.Generic.List[string]]::new()
 $app = $null
 try {

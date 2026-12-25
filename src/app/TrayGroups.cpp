@@ -8,28 +8,24 @@
 #include "Application.h"
 #include "TrayCli.h"
 using namespace TraySupport;
-// 主程序仅负责将配置变化同步到日志及窗口，不承担 INI 解析。
-std::wstring Application::LoadSettings(bool reloadPlugins) {
-    std::wstring text;
-    if (!ReadText(tray.ini, text)) {
-        tray.LogError(L"无法读取 groups.ini，保留当前设置");
+// 主程序仅负责将配置变化同步到日志及窗口，不承担 YAML 解析。
+std::optional<Config::Node> Application::LoadSettings(bool reloadPlugins) {
+    Config::Node profile;
+    if (!Config::Read(tray.profilePath, profile)) {
+        tray.LogError(L"无法读取 groups.yml，保留当前设置");
         return {};
     }
     if (reloadPlugins && !plugins.CanReconfigure(*this)) {
         tray.LogError(L"请在后台任务完成并应用或取消设置后重新加载插件");
         return {};
     }
-    tray.rules.config.Parse(text);
+    tray.rules.config.Parse(profile);
     if (reloadPlugins) {
-        plugins.Configure(*this, text, true);
+        plugins.Configure(*this, profile, true);
         sheet.Reload();
     }
     DebugLog::enabled = tray.rules.config.debugLogging;
-    return text;
-}
-bool Application::SaveSettings() {
-    tray.rules.config.debugLogging = DebugLog::enabled.load();
-    return tray.rules.config.Save(tray.ini);
+    return profile;
 }
 HICON MakeAppIcon() {
     HICON embedded = (HICON)LoadImageW(GetModuleHandleW(nullptr), MAKEINTRESOURCEW(1), IMAGE_ICON, 32, 32, 0);
@@ -232,7 +228,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, LPWSTR cmd, int) {
     auto&       tray   = app.tray;
     const auto  exe    = ExePath();
     tray.root          = exe.substr(0, exe.find_last_of(L'\\'));
-    tray.ini           = PortableIni::Path(tray.root);
+    tray.profilePath   = Config::Path(tray.root);
     tray.recovery.path = AppPaths::Data(tray.root) + L"\\restore-icons.ini";
     SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
     auto args = Trim(cmd ? cmd : L"");
@@ -243,7 +239,12 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, LPWSTR cmd, int) {
     HWND existing = FindWindowW(Update::HostClass, nullptr);
     if (args == L"--list" || args == L"--panel") {
         // 独立只读快照：不调用 Refresh，避免注册 T、折叠、恢复或写入配置。
-        tray.rules.config.Load(tray.ini);
+        Config::Node profile;
+        if (GetFileAttributesW(tray.profilePath.c_str()) == INVALID_FILE_ATTRIBUTES)
+            profile = Config::Import(ReadText(tray.root + L"\\groups.ini"));
+        else if (!Config::Read(tray.profilePath, profile))
+            return 2;
+        tray.rules.config.Parse(profile);
         if (GetFileAttributesW(AppPaths::Data(tray.root).c_str()) != INVALID_FILE_ATTRIBUTES &&
             !ReadRecoveryFile(tray.recovery.path, tray.recovery.records)) {
             TrayCli::Output("Cannot read restore-icons.ini\r\n", STD_ERROR_HANDLE);
@@ -263,10 +264,18 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, LPWSTR cmd, int) {
         return restore ? 1 : 0;
     AppPaths::EnsureData(tray.root);
     DebugLog::Initialize(AppPaths::Data(tray.root));
-    auto configText = app.LoadSettings();
+    if (!Config::Migrate(tray.root) && !restore) {
+        tray.LogError(L"无法创建 groups.yml，原配置未改动");
+        return 1;
+    }
+    auto profile = app.LoadSettings();
     if (restore) {
         tray.PauseFolding();
         return tray.RetryRestore() ? 0 : 1;
+    }
+    if (!profile) {
+        tray.RestoreHidden();
+        return 2;
     }
     INITCOMMONCONTROLSEX common = {sizeof(common), ICC_LISTVIEW_CLASSES | ICC_TAB_CLASSES};
     InitCommonControlsEx(&common);
@@ -274,9 +283,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, LPWSTR cmd, int) {
     UiStyle::Register(Update::HostClass, MainProc, app.icon);
     UiStyle::Register(PopupClass, PopupProc, app.icon, CS_DBLCLKS | CS_DROPSHADOW, COLOR_BTNFACE);
     app.taskbarCreated = RegisterWindowMessageW(L"TaskbarCreated");
-    DebugLog::Write(L"START version=" TRAYGROUPS_VERSION_W L" exe=" + exe + L" config=" + tray.ini);
-    if (GetFileAttributesW(tray.ini.c_str()) == INVALID_FILE_ATTRIBUTES && app.SaveSettings())
-        configText = ReadText(tray.ini);
+    DebugLog::Write(L"START version=" TRAYGROUPS_VERSION_W L" exe=" + exe + L" config=" + tray.profilePath);
     tray.RestoreHidden();
     app.window =
         CreateWindowExW(WS_EX_TOOLWINDOW, Update::HostClass, L"TrayGroups 托盘分组器", WS_POPUP, 0, 0, 0, 0, nullptr, nullptr, instance, &app);
@@ -288,7 +295,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, LPWSTR cmd, int) {
         SetTimer(app.window, RestoreTimer, 200, nullptr);
     }
     SetTimer(app.window, RefreshTimer, RefreshInterval, nullptr);
-    app.plugins.Configure(app, configText, false);
+    app.plugins.Configure(app, *profile, false);
     if (args == L"--menu")
         PostMessageW(app.window, WM_COMMAND, IDC_FEATURE_MENU, 0);
     else if (args != L"--background")

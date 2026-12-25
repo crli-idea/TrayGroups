@@ -47,7 +47,7 @@ class Plugins {
         bool                                        External() const { return command >= TrayIconToggle; }
         bool                                        Loaded() const { return feature || extension; }
         std::wstring                                Open(Application& app);
-        std::wstring                                Load(Application& app, const std::wstring& text);
+        std::wstring                                Load(Application& app, const Config::Node& profile);
         void                                        Unload(bool stop = true);
     };
     // 顺序同时决定菜单和启动顺序；关闭时反向遍历。
@@ -74,7 +74,7 @@ class Plugins {
     const PluginSet&       Enabled() const { return enabled; }
     std::optional<int>     Helper(Application& app, const std::wstring& args);
     void                   Scan(const std::wstring& root);
-    void                   Configure(Application& app, const std::wstring& text, bool reload);
+    void                   Configure(Application& app, const Config::Node& profile, bool reload);
     void                   AppendToMenu(HMENU menu) const;
     void                   PopulatePanel(PanelWindow& panel) const;
     void                   Command(Application& app, UINT command);

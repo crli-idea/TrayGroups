@@ -27,11 +27,11 @@ void Menu(HMENU menu) {
     if (AppendMenuW(menu, MF_POPUP, reinterpret_cast<UINT_PTR>(static_cast<HMENU>(sub)), L"定时截图"))
         sub.Release();
 }
-void Configure(FeatureHost& app, const std::wstring& text, bool start) {
+void Configure(FeatureHost& app, const Config::Node& options, bool start) {
     if (start)
-        CaptureTimer::Initialize(app.Window(), app.Root(), text);
+        CaptureTimer::Initialize(app.Window(), app.Root(), options);
     else
-        CaptureTimer::ReloadPreferences(text);
+        CaptureTimer::ReloadPreferences(options);
 }
 std::optional<LRESULT> Message(FeatureHost& app, UINT msg, WPARAM w, LPARAM) {
     switch (msg) {

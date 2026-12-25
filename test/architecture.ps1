@@ -17,6 +17,11 @@ $hostSources = @(& "$source\Sources.ps1" -Production)
 if ($hostSources -match '\\(SshfsTarget|SshfsWatch|TrayForwarding|ResourceWindow|ScreenCaptureTimer|WallpaperPage|DesktopWallpaper)\.cpp$') {
     throw 'A plugin implementation leaked into the production host.'
 }
+foreach ($plugin in 'Groups','Capture','Wallpaper','Sshfs','Resources','Update') {
+    if (@(& "$source\Sources.ps1" -Plugin $plugin) -match '\\(Profile|TrayConfig|TraySession|TrayRecovery)\.cpp$') {
+        throw "Host settings writer leaked into $plugin"
+    }
+}
 $featureHeaders = @{
     Groups = 'GroupApi.h'
     Capture = 'CaptureTimer.h'

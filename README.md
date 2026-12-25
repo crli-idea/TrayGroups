@@ -8,38 +8,37 @@ SSH 地址：`git@github.com:crli-idea/TrayGroups.git`
 
 ## 插件管理
 
-TrayGroups 将七项功能分别编译到 `plugins/` 下的 DLL 中。右键 **T → 插件**，勾选时加载，取消时停止并卸载。开关保存在程序目录内的 `groups.ini`。有未应用的设置时先应用或取消，正在截图时等本次任务完成。手动改文件后使用“重新加载配置并刷新”。
+TrayGroups 将七项功能分别编译到 `plugins/` 下的 DLL 中。右键 **T → 插件**，勾选时加载，取消时停止并卸载。开关保存在程序目录内的 `groups.yml`。有未应用的设置时先应用或取消，正在截图时等本次任务完成。手动改文件后使用“重新加载配置并刷新”。
 
 | 插件 | 配置键 | 启用后的入口 |
 | --- | --- | --- |
-| T 托盘图标 | `TrayIcon` | 左键打开分组面板或设置，右键打开功能菜单 |
-| 图标分组与隐藏 | `Groups` | 左键 T 打开面板，设置中显示分组、外观和高级页 |
-| 定时截图 | `Capture` | 定时截图菜单、截图页及分组面板底部截图区 |
-| 显示器壁纸 | `Wallpaper` | 壁纸页和重新应用壁纸命令 |
-| 资源占用 | `Resources` | 资源窗口，启用截图时附带截图内存采样 |
-| SSHFS 自动恢复 | `SSHFS` | 自动发现本机持久密钥映射，可暂停或继续监测 |
-| 检查更新 | `Update` | 托盘菜单和关于页的检查更新按钮 |
+| T 托盘图标 | `trayicon` | 左键打开分组面板或设置，右键打开功能菜单 |
+| 图标分组与隐藏 | `groups` | 左键 T 打开面板，设置中显示分组、外观和高级页 |
+| 定时截图 | `capture` | 定时截图菜单、截图页及分组面板底部截图区 |
+| 显示器壁纸 | `wallpaper` | 壁纸页和重新应用壁纸命令 |
+| 资源占用 | `resources` | 资源窗口，启用截图时附带截图内存采样 |
+| SSHFS 自动恢复 | `sshfs` | 自动发现本机持久密钥映射，可暂停或继续监测 |
+| 检查更新 | `update` | 托盘菜单和关于页的检查更新按钮 |
 
-开关位于 `[Plugins]`，值为 `1` 表示启用，`0` 表示关闭。旧配置沿用原来的功能。SSHFS 默认读取 `[SSHFS]` 的 `Enabled`，显式设置 `[Plugins]` 中的 `SSHFS` 后以插件开关为准，盘符和网络路径仍从 `[SSHFS]` 读取。
+每个插件在 `plugins` 下有独立节点，`enabled: true` 启用，`enabled: false` 关闭。插件接收自己的配置，主程序统一合并和保存。
 
 关闭图标分组时，程序会恢复自己隐藏的图标，保留分组规则及折叠偏好。左键 T 此时打开设置。关闭 T 后，双击 `TrayGroups.exe`，通过 **关于 → 功能菜单 → 插件** 重新启用。也可以运行 `TrayGroups.exe --menu`。分组插件仍启用时，功能菜单可打开分组面板。全部插件关闭后还能进入设置、管理插件、编辑配置、查看日志和退出。
 
-**更新单个插件** 时，在菜单中取消勾选，替换对应的 DLL，再次勾选。宿主持续运行。新增 DLL 放入 `plugins/` 后重新打开菜单即可发现。独立扩展默认关闭，首次勾选后记录为 `[Plugins]` 下的 `DLL.文件名=1`，文件名省略扩展名。
+**更新单个插件**：在菜单中取消勾选，替换匹配当前接口的 DLL，再次勾选。新增 DLL 放入 `plugins/` 后重新打开菜单即可发现。独立扩展默认关闭，首次勾选后在 `plugins` 下创建 `dll.文件名` 节点。
 
 ## SSHFS 自动恢复
 
-右键 **T → 插件 → SSHFS 自动恢复** 即可开启。默认关闭。每次启动、重新加载以及运行中每 15 秒检查当前 Windows 用户保存的映射。`Drive` 和 `Remote` 同时留空时，插件按盘符分别监测本机的 SSHFS-Win 密钥映射，不会把发现的主机名或用户写进配置。换电脑后只需在新电脑建立持久映射，并确认系统 OpenSSH 的 `sftp` 可以免交互连接、主机密钥已验证。
+右键 **T → 插件 → SSHFS 自动恢复** 即可开启。默认关闭。每次启动、重新加载以及运行中每 15 秒检查当前 Windows 用户保存的映射。`drive` 和 `remote` 同时留空时，插件按盘符分别监测本机的 SSHFS-Win 密钥映射，不会把发现的主机名或用户写进配置。换电脑后只需在新电脑建立持久映射，并确认系统 OpenSSH 的 `sftp` 可以免交互连接、主机密钥已验证。
 
-```ini
-[Plugins]
-SSHFS=1
+~~~yaml
+plugins:
+  sshfs:
+    enabled: true
+    drive: ''
+    remote: ''
+~~~
 
-[SSHFS]
-Drive=
-Remote=
-```
-
-要只监测一个盘，请同时填写 `Drive` 和 `Remote`，例如 `Drive=R:`、`Remote=\\sshfs.k\user@host!2222`。原有的指定映射仍然生效；只填一项或格式错误时不启用。支持 `\\sshfs.k\用户@主机` 和 `\\sshfs.kr\用户@主机`，可带 `!端口`，暂不支持附带子目录的映射。普通共享、WebDAV、密码映射和无持久记录的盘会被跳过。程序只对已匹配的挂载进行故障恢复，不主动连接未挂载的盘。手动断开、锁屏或盘符被占用时暂停处理。
+要只监测一个盘，请同时填写 `drive` 和 `remote`，例如 `drive: 'R:'`、`remote: '\\sshfs.k\user@host!2222'`。原有的指定映射仍然生效；只填一项或格式错误时不启用。支持 `\\sshfs.k\用户@主机` 和 `\\sshfs.kr\用户@主机`，可带 `!端口`，暂不支持附带子目录的映射。普通共享、WebDAV、密码映射和无持久记录的盘会被跳过。程序只对已匹配的挂载进行故障恢复，不主动连接未挂载的盘。手动断开、锁屏或盘符被占用时暂停处理。
 
 独立进程每隔 3 秒读一次根目录，单次超时 2.5 秒。首次失败立即复查，连续失败满 5 秒后复核同一卷和直连 SFTP，并观察后台 SSHFS 与 SSH 进程活动。检测到持续传输时推迟恢复。空闲采样只能反映观察期间的活动，挂起的文件操作仍可能失败。恢复使用 Windows 非强制断开，保留持久映射，等待旧卷释放后再挂载，完成后立即检查目录。每次恢复尝试后冷却 10 分钟，每个受监测的映射每小时最多尝试两次。
 
@@ -47,11 +46,15 @@ Remote=
 
 ## 检查更新
 
+从内部插件 V2 升级到 V3 时，请使用完整 ZIP 同步替换 EXE 和项目 DLL。仅更新 EXE 不会替换旧 DLL。
+
 从 1.12.0 起，右键托盘的 **T → 检查更新**，或者打开 **设置 → 关于 → 检查更新**。仅在手动点击时连接 GitHub，可在检查或下载时取消。发现新版会显示当前版本与新版本，确认后才下载并安装。首次安装请下载 ZIP。
 
-更新器会核对下载的 SHA-256 和程序版本。安装前请应用或取消编辑中的设置。程序会等待截图写完、还原图标、退出恢复看护，然后只替换 `TrayGroups.exe` 并在后台重新启动。`groups.ini`、已有截图和壁纸沿用原文件。单独运行新版 EXE 且程序旁缺少 `plugins/` 目录时，首次启动会从内嵌资源初始化七个 DLL。已有目录沿用当前插件版本，升级整套程序时请同时复制便携包内的 DLL。更新器运行文件位于 `data/TrayGroups.Update.exe`，旧版备份为 `data/backup/TrayGroups-previous.exe`。如果新版启动失败或在最初 2.5 秒内退出，更新器会尝试回退并启动旧版。
+更新器会核对下载的 SHA-256 和程序版本。安装前请应用或取消编辑中的设置。程序会等待截图写完、还原图标、退出恢复看护，然后只替换 `TrayGroups.exe` 并在后台重新启动。`groups.yml`、已有截图和壁纸沿用原文件。单独运行新版 EXE 且程序旁缺少 `plugins/` 目录时，首次启动会从内嵌资源初始化七个 DLL。已有目录沿用当前插件版本，升级整套程序时请同时复制便携包内的 DLL。更新器运行文件位于 `data/TrayGroups.Update.exe`，旧版备份为 `data/backup/TrayGroups-previous.exe`。如果新版启动失败或在最初 2.5 秒内退出，更新器会尝试回退并启动旧版。
 
 ## 版本记录
+
+1.19.0 配置改为分插件的 YAML，宿主统一保存并保留手写注释。首次启动导入旧 INI，原文件保留。内部插件接口升级到 V3，升级时须同时使用本版本 EXE 和七个 DLL。截图改用 libpng 逐行写入。
 
 1.18.1 合并两套插件管理逻辑。设置页和分组面板根据同一份已加载插件列表显示功能，截图与 SSHFS 共用 Windows 会话检查。
 
@@ -122,7 +125,7 @@ Remote=
 
 ## 测试样例
 
-从仓库根目录运行 `.\test\cli.ps1`。需要 MinGW g++，不需要退出常驻程序或打开桌面窗口。该脚本编译独立的命令行测试程序，用 [样例配置](test/fixtures/panel.ini) 和 [模拟托盘数据](test/tray-cli.tests.cpp) 复现图标状态变化。失败会列出具体场景并返回非零退出码。
+从仓库根目录运行 `.\test\cli.ps1`。需要 MinGW g++，不需要退出常驻程序或打开桌面窗口。该脚本编译独立的命令行测试程序，用 [样例配置](test/fixtures/panel.yml) 和 [模拟托盘数据](test/tray-cli.tests.cpp) 复现图标状态变化。失败会列出具体场景并返回非零退出码。
 
 | 样例 | 应有结果 |
 |---|---|
@@ -138,7 +141,7 @@ Remote=
 可在测试后直接查看样例输出。
 
 ```powershell
-(.\test\build\cli\tray-cli.tests.exe .\test\fixtures\panel.ini --list | ConvertFrom-Json).icons | Format-Table
+(.\test\build\cli\tray-cli.tests.exe .\test\fixtures\panel.yml --list | ConvertFrom-Json).icons | Format-Table
 ```
 
 单独检查界面可运行 `.\test\run.ps1 -LayoutOnly`。脚本使用 24 个样例图标，核对 T 面板只显示已分组的 14 个图标，检查六个页面的控件边界、重叠和列表容量。此测试不依赖当前托盘的图标数量，在 GitHub Actions 打包前自动执行。
@@ -171,7 +174,7 @@ Remote=
 
 1.5.0 使用 Win32 系统控件重新实现界面。分组面板由 ListView 和 ImageList 负责排列、选中效果、滚动和提示；字体、组标题、按钮、边框和颜色遵循 Windows 系统主题。默认宽度 420 逻辑像素、图标 28 逻辑像素、每行 4 个、显示名称和底部截图区。保留原有图标身份、分组、隐藏恢复及截图调度，不嵌入浏览器。
 
-程序旁 `groups.ini` 的 `[Panel]` 可设置 `Width`、`IconSize`、`Columns`、`ShowNames`、`ShowCapture`；这些选项也可以在设置的“外观”页修改。尺寸随 DPI 缩放。`[GroupOrder]` 按文件顺序写入 `1=效率工具`、`2=影音娱乐`、`3=连接服务`，只排序真实分组，未列出的分组接在后面。手工编辑后从 T 菜单重新加载。
+`plugins.groups.panel` 包含 `width`、`icon_size`、`columns`、`show_names`、`show_capture`。尺寸随 DPI 缩放。`plugins.groups.order` 按列表顺序排列已有分组，未列出的分组接在后面。
 
 组标题使用系统字体和排版。
 
@@ -214,9 +217,9 @@ Remote=
 
 ## 图标识别
 
-默认自动模式沿用 `IconMatch=path-guid`。新分组会根据当前托盘选择能唯一区分图标的最短规则，已有精确规则继续生效。
+默认自动模式沿用 `icon_match: path-guid`。新分组会根据当前托盘选择能唯一区分图标的最短规则，已有精确规则继续生效。
 
-| 当前情况 | `[Icons]` 下保存的键 |
+| 当前情况 | `plugins.groups.icons` 下保存的键 |
 |---|---|
 | 该路径只有一个图标 | `path\|完整路径` |
 | 同一路径有多个图标，目标有真实 GUID | `path-guid\|完整路径\|GUID` |
@@ -233,7 +236,7 @@ GUID 来自 Explorer 的注册信息。窗口类别中的随机地址会去除�
 
 读取采用本机验证的内部 `ITrayNotify8` 接口，不增加其他 Windows 版本的接口回退。同步取得快照后立即注销，不增加固定等待或自建常驻线程。隐藏后的图标不在新快照中，因此隐藏前必须保存地址。隐藏/恢复使用 `Shell_NotifyIcon(NIM_MODIFY)`；有 GUID 时用 `NIF_GUID`，普通注册使用窗口＋编号。操作后扫描真实工具栏状态，不以接口返回成功或矩形仍存在作为隐藏依据。
 
-默认启用 `FoldOriginalIcons=1`。在“高级”页、T 面板或右键菜单点击“恢复全部图标”可恢复本程序隐藏的图标并暂停折叠。分组页的“已折叠”表示可在 T 面板操作，“系统已隐藏”表示 Windows 已隐藏此图标，但当前缺少可用的分组或注册信息。恢复依据包括磁盘上的恢复记录。
+默认启用 `fold_original_icons: true`。在“高级”页、T 面板或右键菜单点击“恢复全部图标”可恢复本程序隐藏的图标并暂停折叠。分组页的“已折叠”表示可在 T 面板操作，“系统已隐藏”表示 Windows 已隐藏此图标，但当前缺少可用的分组或注册信息。恢复依据包括磁盘上的恢复记录。
 
 程序收到操作后自行显示托盘图标时，会在短时复查及后续刷新中再次折叠；复用同一恢复记录，不会重复记录。退出仍会恢复原图标。
 
@@ -247,66 +250,51 @@ GUID 来自 Explorer 的注册信息。窗口类别中的随机地址会去除�
 
 ## 本地配置
 
-所有用户设置都保存在程序目录的 `groups.ini`，采用 UTF-8。右键 T 选择「编辑 groups.ini 配置文件」即可打开，保存后选择「重新加载配置并刷新」。壁纸设置通过「重新应用壁纸」应用到桌面。
+所有用户设置都保存在程序目录的 `groups.yml`，采用 UTF-8。右键 T 选择「编辑 groups.yml 配置文件」即可打开，保存后选择「重新加载配置并刷新」。壁纸设置通过「重新应用壁纸」应用到桌面。
 
-| 设置 | 配置节 |
-|---|---|
-| 托盘分组与匹配 | `[Settings]`、`[Icons]`、`[Paths]`、`[Programs]` |
-| 面板外观与窗口位置 | `[Panel]`、`[GroupOrder]`、`[Window]` |
-| 定时截图 | `[Capture]` |
-| 壁纸显示方式、分辨率默认图、每台显示器的选择 | `[Wallpaper]`、`[ByResolution]`、`[Monitors]` |
+新装时，主程序从内嵌模板创建 `groups.yml`。压缩包里的 `defaults/groups.yml` 仅供参考，解压升级不会替换个人配置。若没有 `groups.yml` 而有 `groups.ini`，首次正常启动会自动导入并保留旧文件；两者同时存在时只使用 YAML。`--list`、`--panel` 不触发迁移。
 
-升级前先在原程序中恢复图标并正常退出。1.13 起只从 `groups.ini` 读取设置。仍使用 `config.json`、`wallpapers.ini` 或 `wallpaper-selection.ini` 的安装，可先运行 1.12.12 完成迁移。
+`host` 管理调试日志和设置窗口位置，`plugins` 下每个插件独立保存开关和参数。使用空格缩进的块映射、单行标量和 `-` 列表；空映射用 `{}`，空列表用 `[]`。键不区分大小写，不可重复。不要使用锚点、别名、显式标签、多文档、非空行内集合或多行字符串。Windows 路径推荐用单引号，内部单引号写成两个。`#` 可写整行或行尾注释。
 
-在设置中同时修改分组、截图和壁纸时，点击「应用」会生成一份草稿。Windows 成功应用壁纸后，程序才会一次替换 `groups.ini` 并更新截图计时器。保存期间如发现文件被外部修改，会保留外部版本并尝试撤销本次壁纸更改。没有修改时跳过写入。
+设置页只提交改过的插件。主程序读取当前文件，对照打开设置或上次应用时的快照，拒绝覆盖被外部改动的同一插件。其他插件的改动会保留。保存时在原文中局部修改，再解析核对、写临时文件，提交前复查原文件，最后原子替换。壁纸应用或文件提交失败会尝试回滚系统壁纸；保存成功后才更新分组和截图计时器。出现冲突时取消草稿、重新加载后再编辑。
 
 运行数据统一放在 `data/`。恢复时只读取 `data/restore-icons.ini` 的第 3 版记录。遇到格式错误或版本不符的文件，程序会保留原件并暂停新的隐藏操作。
 
 | 相对路径 | 用途 |
 | --- | --- |
-| `groups.ini` | 分组、面板、截图与壁纸设置 |
+| `groups.yml` | 分组、面板、截图与壁纸设置 |
 | `data/restore-icons.ini` | 主程序与看护进程共用的恢复记录 |
 | `data/last-capture.json` | 最近截图的文件路径、屏幕布局、耗时与内存采样峰值 |
 | `data/TrayGroups.debug.log` | 调试日志，保留一份 `.log.1` 历史日志 |
 | `data/backup/` | 程序更新备份及已有历史备份 |
 | `Captures/yyyy-MM-dd/HH-mm.png` | 默认截图路径，可在截图设置中修改 |
 
-~~~ini
-[Settings]
-FoldOriginalIcons=1
-IconMatch=path-class-id
-
-[Programs]
-; 显式规则：同名程序的全部图标
-; Everything.exe=工具
-
-[Paths]
-; 显式规则：此完整路径的全部图标
-; C:\Tools\app.exe=工具
-
-[Icons]
-; 路径、窗口类别及 ID；以实际列表标识为准
-; path-class-id|c:\windows\explorer.exe|atl@sndvolsso.dll|100=音量
-; 单图标留空值表示取消分组，覆盖上面的整体规则
-
-[Panel]
-Width=420
-IconSize=28
-Columns=4
-ShowNames=1
-ShowCapture=1
-
-[GroupOrder]
-1=效率工具
-2=影音娱乐
-3=连接服务
-
-[Window]
-Left=100
-Top=100
+~~~yaml
+host:
+  debug_logging: true
+plugins:
+  groups:
+    enabled: true
+    fold_original_icons: true
+    icon_match: 'path-guid'
+    programs:
+      'example.exe': '工具'
+    paths:
+      'c:\tools\app.exe': '常用'
+    icons:
+      'path|c:\tools\app.exe': ''  # 明确取消分组
+    panel:
+      width: 420
+      icon_size: 28
+      columns: 4
+      show_names: true
+      show_capture: true
+    order:
+      - '工具'
+      - '常用'
 ~~~
 
-单图标规则优先于路径规则，路径规则优先于程序名规则。界面保存使用临时文件后原子替换。组名不宜包含 INI 保留字符（等号、换行）。
+单图标规则优先于路径规则，路径规则优先于程序名规则。
 
 ## 资源、恢复与编译
 
@@ -350,17 +338,19 @@ flowchart TD
 | 设置窗口、资源窗口 | `src/app/SettingsWindow.cpp` 持有编辑草稿。`src/app/plugins/Resources.cpp` 自行管理资源窗口，按需读取宿主返回的统计值 |
 | 托盘菜单和共用命令 | `src/app/TrayMenu.cpp`。窗口通过 `WM_COMMAND` 请求宿主执行菜单操作，命令编号与同名按钮共用 |
 | 共用控件、图标详情和壁纸属性页 | `src/ui/`。`UiStyle.h` 管理通用控件，`TrayList.h` 供设置列表和 T 面板绘制图标、提供提示。窗口接收数据或草稿引用 |
-| 设置应用与文件格式 | `src/app/SettingsDraft.h` 管理图标列表、编辑预览和各页提交，`src/config/PortableIni.h` 提供逐行读取和文件事务。`TrayConfig.cpp` 读写分组配置，`TrayRecovery.cpp` 单独校验恢复记录 |
+| 设置应用与文件格式 | `src/app/SettingsDraft.h` 管理图标列表、编辑预览和各页提交，`src/config/Profile.cpp` 只在宿主中解析 YAML、导入旧配置和提交文件，`Node.h` 提供单个插件的内存配置。`TrayConfig.cpp` 读写分组配置，`TrayRecovery.cpp` 单独校验恢复记录 |
 | 截图、壁纸、更新 | 分别在 `src/capture/`、`src/wallpaper/` 和 `src/update/` |
 | 版本、文件、句柄、资源采样和日志 | `src/common/`。主程序、更新器和资源脚本共用 `AppVersion.h` |
 | 程序资源、默认配置、测试 | `resources/`、`defaults/`、`test/`。临时文件放在 `test/build/` |
+
+运行 `.\test\plugin-lines.ps1` 统计插件入口、实现和头文件的物理行数，包括注释和空行。共享托盘核心、配置和宿主分别列出，每个文件只计一次。
 
 ### 开发和替换 DLL
 
 Win32 宿主负责消息循环、插件菜单、共享设置窗口和退出恢复。只读命令行和紧急图标恢复可在插件缺失时使用。
 
 - 独立扩展采用 `src/common/PluginApi.h` 的 C 接口。参考 `plugins/TrayIcon.cpp` 或最小样例 `test/PluginFixture.cpp`。导出 `TrayGroupsPluginV1`，提供 `start`、`stop` 及可选的 `notify`。回调运行在宿主 UI 线程，启动失败应清理已申请的资源。停止回调返回前要释放窗口、定时器、钩子并结束工作线程。
-- 分组、资源、截图、壁纸、SSHFS 和更新使用项目内部的 `TrayGroupsFeatureV2` 接口。项目插件只依赖 `src/app/FeatureApi.h` 和自身模块，不得包含宿主或其他插件的实现头。只有分组插件的专用回调接收托盘会话。各 DLL 在同一个进程运行，接口隔离不提供进程级故障隔离。每个 DLL 使用同一版本的项目头文件及 MinGW 工具链。宿主检查接口版本、编译器版本、结构大小和插件身份。更改共享接口布局时同步升级接口和相关模块。
+- 分组、资源、截图、壁纸、SSHFS 和更新使用项目内部的 `TrayGroupsFeatureV3` 接口。项目插件只依赖 `src/app/FeatureApi.h` 和自身模块，不得包含宿主或其他插件的实现头。只有分组插件的专用回调接收托盘会话。各 DLL 在同一个进程运行，接口隔离不提供进程级故障隔离。每个 DLL 使用同一版本的项目头文件及 MinGW 工具链。宿主检查接口版本、编译器版本、结构大小和插件身份。更改共享接口布局时同步升级接口和相关模块。
 - 既有 DLL 可单独构建。项目源码只改一个功能时，用 `-Name` 指定对应插件。自定义扩展用 `-Source` 指定源文件，文件名可使用英文字母、数字、下划线和短横线。默认输出目录为 `test/build/plugins/`。
 
 ```powershell
@@ -377,7 +367,7 @@ Win32 宿主负责消息循环、插件菜单、共享设置窗口和退出恢�
 
 `src/common/NativeHandles.h` 提供小型 RAII 封装。进程/文件句柄、远程读取缓冲区和截图 GDI 资源按作用域自动释放。托盘图标按值复制时调用 `CopyIcon`，移动时转移所有权，容器销毁时自动释放，避免裸 `HICON` 浅拷贝；系统借用图标先复制再持有。
 
-`resources/TrayGroups.manifest` 启用系统控件主题，使用当前用户权限运行。`build.ps1` 依赖支持 C++20 的 MinGW g++、windres 和 zlib，以 `-Os -s` 构建发布版，输出 `test/build/TrayGroups.exe`。运行 `test/run-all.ps1` 顺序验证独立模块、截图集成、图标身份、隐藏与恢复、原左右键、设置页和截图编码；测试不会点击其他程序的图标。
+`resources/TrayGroups.manifest` 启用系统控件主题，使用当前用户权限运行。`build.ps1` 依赖支持 C++20 的 MinGW g++、windres、libyaml、libpng 和 zlib，以 `-Os -s` 构建发布版，输出 `test/build/TrayGroups.exe`。运行 `test/run-all.ps1` 顺序验证独立模块、截图集成、图标身份、隐藏与恢复、原左右键、设置页和截图编码；测试不会点击其他程序的图标。
 
 1.1.2 将后台状态扫描与界面图片加载分开：后台刷新、隐藏/恢复核对和点击转发不复制图标图片，打开弹窗或设置时才加载。扫描缓存仅在当轮有效，避免跨轮复用 PID。资源面板复用一次内存/CPU 采样，线程数量改为每 5 秒统计。在本机隔离的 24 图标工具栏上连续扫描 20 次，加载图片约 99.5 ms，只读状态约 7.7 ms；这仅反映该扫描步骤，不代表整个程序或截图速度。
 
@@ -400,17 +390,19 @@ Win32 宿主负责消息循环、插件菜单、共享设置窗口和退出恢�
 
 图片可以分别设置；“居中 / 平铺 / 拉伸 / 适应 / 填充 / 跨屏”是 Windows 的全局设置，会影响所有屏幕。独立图片编辑时需要使用非跨屏模式；复制显示模式需要先在 Windows 改为扩展显示。Windows 正在轮换壁纸时页面会提示，应用静态图片可能改变该轮换状态。
 
-ZIP 附带两张原图：`resources/wallpaper_4717x2984.jpg`（横图）和 `resources/wallpaper_2832x4256.jpg`（竖图），文件名标注的是图片实际像素尺寸，不是显示器分辨率。`groups.ini` 的 `[ByResolution]` 按显示器物理分辨率选择默认图片。默认映射如下。
+ZIP 附带两张原图：`resources/wallpaper_4717x2984.jpg`（横图）和 `resources/wallpaper_2832x4256.jpg`（竖图），文件名标注的是图片实际像素尺寸，不是显示器分辨率。`groups.yml` 的 `plugins.wallpaper.by_resolution` 按显示器物理分辨率选择默认图片。默认映射如下。
 
-~~~ini
-[ByResolution]
-3840x2160=resources\wallpaper_4717x2984.jpg
-1080x1920=resources\wallpaper_2832x4256.jpg
+~~~yaml
+plugins:
+  wallpaper:
+    by_resolution:
+      '3840x2160': 'resources\wallpaper_4717x2984.jpg'
+      '1080x1920': 'resources\wallpaper_2832x4256.jpg'
 ~~~
 
-在壁纸页选屏幕后点“默认图片”会读取对应项，点击“应用”后生效。可在 INI 中为其他分辨率增添路径；相对路径始终以 EXE 所在目录为基准，不受启动时工作目录影响。没有匹配的分辨率时会提示，并保留当前选择。整包解压和移动时请保留 `resources` 文件夹；升级时保留原 `groups.ini`。
+在壁纸页选屏幕后点“默认图片”会读取对应项，点击“应用”后生效。可在 YAML 中为其他分辨率增添路径；相对路径始终以 EXE 所在目录为基准，不受启动时工作目录影响。没有匹配的分辨率时会提示，并保留当前选择。整包解压和移动时请保留 `resources` 文件夹；升级时保留原 `groups.yml`。
 
-在壁纸页点击「应用」或「确定」后，TrayGroups 会把显示方式写到 `[Wallpaper]`，把各显示器的图片写到 `[Monitors]`。右键 T 选择「重新应用壁纸」可恢复上次选择，尚未选择图片的显示器使用 `[ByResolution]` 中对应的默认图。
+在壁纸页点击「应用」或「确定」后，TrayGroups 会把显示方式写到 `plugins.wallpaper.position`，把各显示器的图片写到 `plugins.wallpaper.monitors`。右键 T 选择「重新应用壁纸」可恢复上次选择，尚未选择图片的显示器使用 `plugins.wallpaper.by_resolution` 中对应的默认图。
 
 Windows 保存实际桌面背景。你自行浏览选择的图片保留原路径，不额外复制；移动/删除原图后需重新选择。只在打开该页时读取显示信息和生成有限尺寸缩略图，关闭后释放图片句柄。壁纸模块在 `src/wallpaper/`，页面在 `src/ui/WallpaperPage.cpp`。
 
@@ -420,36 +412,38 @@ Windows 保存实际桌面背景。你自行浏览选择的图片保留原路径
 
 截图分条读取，各条带的采样时间略有不同。PNG 完成后才在目标目录显示正式文件名。遇到同名图片时依次添加 `_2`、`_3` 等后缀。两个资源占用菜单打开同一窗口，其中显示最近一次截图期间进程专用工作集的采样峰值。
 
-在 `groups.ini` 中配置截图，`OutputDirectory` 支持完整路径以及相对程序目录的路径。默认配置如下。
+在 `groups.yml` 中配置截图，`output_directory` 支持完整路径以及相对程序目录的路径。默认配置如下。
 
-```ini
-[Capture]
-OutputDirectory=Captures
-FileNameFormat=HH-mm
-IntervalMinutes=10
-```
+~~~yaml
+plugins:
+  capture:
+    enabled: true
+    output_directory: 'Captures'
+    file_name_format: 'HH-mm'
+    interval_minutes: 10
+~~~
 
 程序按下一次截图时间设置计时器。暂停或锁屏时停止计时，恢复、解锁、系统改时或从休眠唤醒后重新计算下一个时间点。
 
-截图设置中的“截图间隔”支持 1–1440 分钟，在 `[Capture]` 中保存为数字字段 `IntervalMinutes`，旧配置缺省为 10。按当地当天零点对齐：15 分钟为 00、15、30、45 分；90 分钟为 00:00、01:30、03:00……。间隔不整除一天（例如 7 分钟）时，末段在次日零点结束并重新对齐。保存后立即重新计算下次时间；锁屏和休眠错过的时点不补拍。
+截图设置中的“截图间隔”支持 1–1440 分钟，在 `plugins.capture` 中保存为数字字段 `interval_minutes`，旧配置缺省为 10。按当地当天零点对齐：15 分钟为 00、15、30、45 分；90 分钟为 00:00、01:30、03:00……。间隔不整除一天（例如 7 分钟）时，末段在次日零点结束并重新对齐。保存后立即重新计算下次时间；锁屏和休眠错过的时点不补拍。
 
 运行 `build.ps1` 构建宿主及七个插件 DLL。截图源码在 `src/capture/`，截图测试在 `test/capture/`，所有新编译产物写入 `test/build/`。运行 `test/run-all.ps1` 执行全部测试。
 
-运行 `.\package.ps1 -Version v1.18.1` 生成 `.\TrayGroups-v1.18.1-windows-x64.zip`。便携包包含 `TrayGroups.exe`、`plugins/` 下的七个 DLL、干净的默认 `groups.ini`、README 和两张 `resources/` 壁纸。INI 模板位于 `defaults/`，不包含个人分组或恢复记录。升级时保留自己已有的配置和恢复文件。打包脚本检查文件是否齐全，并校验版本标签与 EXE 版本一致。
+运行 `.\package.ps1 -Version v1.19.0` 生成 `.\TrayGroups-v1.19.0-windows-x64.zip`。便携包包含 `TrayGroups.exe`、`plugins/` 下的七个 DLL、干净的默认模板 `defaults/groups.yml`、README 和两张 `resources/` 壁纸。YAML 模板位于 `defaults/`，不包含个人分组或恢复记录。升级时保留自己已有的配置和恢复文件。打包脚本检查文件是否齐全，并校验版本标签与 EXE 版本一致。
 
 提交到 `main` 的 PR、推送到 `main` 和推送 `v*` 标签都会通过 GitHub Actions 先构建和测试，通过后才打包。在对应运行页面的 Artifacts 中可下载 Windows 便携包。推送 `v*` 标签时会额外自动创建 Release，上传便携包、同一次构建的 `TrayGroups.exe` 和 `TrayGroups-update.txt`。更新清单只有一行，格式为 `v主版本.次版本.修订号 SHA256小写十六进制`。Release 需要仓库允许 Actions 的 `GITHUB_TOKEN` 写入内容。
 
 发布约定：每次完成 bug 修复或新增功能，都必须递增版本号、验证后提交，并为该提交创建及推送 `v版本号` 标签，触发自动构建和 Release。bug 修复递增补丁版本（例如 `v1.1.2`），新增功能递增次版本（例如 `v1.7.2`）；修改 `src/common/AppVersion.h` 中的数字与文本版本即可同步 EXE 资源、启动日志和托盘提示。标签发布后不覆盖或复用，后续修复使用新版本。仅推送 `main` 不算完成上述发布流程。
 
-每次版本发布前，必须在本地 Windows 上以发布模式运行 `.\build.ps1`，再运行 `.\package.ps1 -Version v版本号`，生成 `.\TrayGroups-v版本号-windows-x64.zip`，方便本地自测，直接在项目根目录查找。ZIP 必须包含对应版本的 `TrayGroups.exe`、七个插件 DLL、默认 `groups.ini`、README 和两张带原图分辨率的壁纸；生成后校验包内容与 EXE 版本，并在发布说明中给出本地 ZIP 路径。更新版本号或包内文件后，重新生成本地 ZIP。
+每次版本发布前，必须在本地 Windows 上以发布模式运行 `.\build.ps1`，再运行 `.\package.ps1 -Version v版本号`，生成 `.\TrayGroups-v版本号-windows-x64.zip`，方便本地自测，直接在项目根目录查找。ZIP 必须包含对应版本的 `TrayGroups.exe`、七个插件 DLL、默认模板 `defaults/groups.yml`、README 和两张带原图分辨率的壁纸；生成后校验包内容与 EXE 版本，并在发布说明中给出本地 ZIP 路径。更新版本号或包内文件后，重新生成本地 ZIP。
 
-本机发布版构建并验证通过后，更新 `C:\Small Soft\Tiny\TrayGroups\`。先用旧版 `TrayGroups.exe --stop` 正常退出，等待托盘图标恢复及主进程、恢复看护进程退出，再用 `test\build\TrayGroups.exe` 替换安装目录里的 EXE，同步 `test/build/plugins/` 下的七个项目 DLL，最后运行安装目录里的 `TrayGroups.exe --background` 并确认新版本已启动。沿用安装目录中的 `groups.ini`、恢复记录、截图及壁纸资源。更新前后核对配置文件哈希。
+本机发布版构建并验证通过后，更新 `C:\Small Soft\Tiny\TrayGroups\`。先用旧版 `TrayGroups.exe --stop` 正常退出，等待托盘图标恢复及主进程、恢复看护进程退出，再用 `test\build\TrayGroups.exe` 替换安装目录里的 EXE，同步 `test/build/plugins/` 下的七个项目 DLL，最后运行安装目录里的 `TrayGroups.exe --background` 并确认新版本已启动。沿用安装目录中的 `groups.yml`、恢复记录、截图及壁纸资源。更新前后核对配置文件哈希。
 
-以本次版本为例，提交后执行 `git tag -a v1.13.5 -m "TrayGroups v1.13.5"`，再执行 `git push origin main v1.13.5`，最后确认 Actions 成功且 Release 的便携包可下载。
+以本次版本为例，提交后执行 `git tag -a v1.19.0 -m "TrayGroups v1.19.0"`，再执行 `git push origin main v1.19.0`，最后确认 Actions 成功且 Release 的便携包可下载。
 
 ## 本地调试日志
 
-新安装和缺少 `DebugLogging` 的配置默认开启调试日志，升级保留用户设置。日志写入 `data/TrayGroups.debug.log`，包含版本与实际运行路径、T 点击回调、登记状态、面板/菜单打开、截图排队、完成和 Win32 错误码。日志不记录截图像素。单文件达到约 1 MiB 时轮换为 `.log.1`，保留一份历史日志。右键 T 可打开日志或切换记录；也可在 `groups.ini` 的 `[Settings]` 下设置 `DebugLogging=0` 关闭记录。
+新安装和缺少 `debug_logging` 的配置默认开启调试日志，升级保留用户设置。日志写入 `data/TrayGroups.debug.log`，包含版本与实际运行路径、T 点击回调、登记状态、面板/菜单打开、截图排队、完成和 Win32 错误码。日志不记录截图像素。单文件达到约 1 MiB 时轮换为 `.log.1`，保留一份历史日志。右键 T 可打开日志或切换记录；也可在 `groups.yml` 的 `host` 下设置 `debug_logging: false` 关闭记录。
 
 `ADDRESS source=shell-window-id` 记录通过 Shell 补充核验的普通图标。`FOLD` 的 `accepted=1` 表示 Windows 接受请求，`FOLD verified` 的 `found=1 hidden=1` 表示再次扫描已确认图标隐藏。
 

@@ -7,11 +7,12 @@
 #include "../common/DesktopState.h"
 #include "../common/NativeHandles.h"
 #include "../common/NativeResources.h"
-#include "../config/PortableIni.h"
+#include "../common/TraySupport.h"
 #include "CaptureTimer.h"
 #include <atomic>
+#include <png.h>
+#include <shlobj.h>
 #include <string_view>
-#include <zlib.h>
 
 namespace CaptureTimer {
 static Preferences           settings;
@@ -38,13 +39,10 @@ static void Log(const std::wstring& message) {
 static bool MakeDirectories(const std::wstring& p) {
     if (p.empty())
         return false;
-    DWORD a = GetFileAttributesW(p.c_str());
-    if (a != INVALID_FILE_ATTRIBUTES)
-        return (a & FILE_ATTRIBUTE_DIRECTORY) != 0;
-    size_t slash = p.find_last_of(L"\\/");
-    if (slash != std::wstring::npos && slash > 2 && !MakeDirectories(p.substr(0, slash)))
-        return false;
-    return CreateDirectoryW(p.c_str(), nullptr) || GetLastError() == ERROR_ALREADY_EXISTS;
+    auto attributes = GetFileAttributesW(p.c_str());
+    if (attributes == INVALID_FILE_ATTRIBUTES && SHCreateDirectoryExW(nullptr, p.c_str(), nullptr) == ERROR_SUCCESS)
+        return true;
+    return attributes != INVALID_FILE_ATTRIBUTES && (attributes & FILE_ATTRIBUTE_DIRECTORY);
 }
 static ULONGLONG Ticks(const SYSTEMTIME& t) {
     FILETIME f;
@@ -118,22 +116,16 @@ static std::wstring FormatName(const std::wstring& format, const SYSTEMTIME& t) 
         return L"";
     return r;
 }
-static std::wstring CaptureSection(const Preferences& value) {
-    auto directory = TraySupport::RelativeTo(root, value.directory);
-    return L"[Capture]\nOutputDirectory=" + directory + L"\nFileNameFormat=" + value.format + L"\nIntervalMinutes=" +
-           std::to_wstring(value.intervalMinutes) + L"\n";
-}
-static void Load(const std::wstring& text) {
-    auto        fields = PortableIni::Section(text, L"[capture]");
+static void Load(const Config::Node& options) {
     Preferences next;
-    next.directory = fields[L"outputdirectory"];
+    next.directory = options.Get(L"output_directory");
     if (next.directory.empty())
         next.directory = L"Captures";
     if (!next.directory.starts_with(L"\\\\") && !(next.directory.size() > 1 && next.directory[1] == L':'))
         next.directory = root + L"\\" + next.directory;
-    if (!fields[L"filenameformat"].empty())
-        next.format = fields[L"filenameformat"];
-    auto interval = fields[L"intervalminutes"];
+    if (auto format = options.Get(L"file_name_format"); !format.empty())
+        next.format = std::move(format);
+    auto interval = options.Get(L"interval_minutes");
     if (!interval.empty() && interval.find_first_not_of(L"0123456789") == std::wstring::npos) {
         auto minutes = wcstoul(interval.c_str(), nullptr, 10);
         if (ValidInterval(minutes))
@@ -159,72 +151,46 @@ static void SampleCapture() {
     capturePeak = std::max(capturePeak.load(), NativeResources::Read().privateWorking);
 }
 
+// 逐行写入同一临时文件。每次调用单独设置错误返回点，不跨越 C++ 资源的生命周期。
 class PngWriter {
-    HANDLE                     file;
-    z_stream                   stream = {};
-    std::vector<unsigned char> output, filtered;
-    bool                       Chunk(const char* type, const unsigned char* data, unsigned size) {
-        uint32_t length = _byteswap_ulong(size);
-        auto     crc    = crc32(0, (const Bytef*)type, 4);
-        if (size)
-            crc = crc32(crc, data, size);
-        uint32_t      tail = _byteswap_ulong(crc);
-        unsigned char header[8];
-        memcpy(header, &length, 4);
-        memcpy(header + 4, type, 4);
-        return WriteAll(file, header, 8) && (!size || WriteAll(file, data, size)) && WriteAll(file, &tail, 4);
-    }
-    bool Compress(int flush) {
-        // 多行共用同一输出块，填满或结束时才写 IDAT。
-        for (;;) {
-            int result = deflate(&stream, flush);
-            if (result != Z_OK && result != Z_STREAM_END)
-                return false;
-            if (!stream.avail_out || result == Z_STREAM_END) {
-                unsigned n = output.size() - stream.avail_out;
-                if (n && !Chunk("IDAT", output.data(), n))
-                    return false;
-                stream.next_out  = output.data();
-                stream.avail_out = output.size();
-            }
-            if (result == Z_STREAM_END || (flush == Z_NO_FLUSH && !stream.avail_in))
-                return true;
-        }
+    HANDLE      file;
+    png_structp png  = png_create_write_struct(PNG_LIBPNG_VER_STRING, nullptr, nullptr, nullptr);
+    png_infop   info = nullptr;
+    static void Write(png_structp writer, png_bytep data, png_size_t size) {
+        if (size > MAXDWORD || !WriteAll(png_get_io_ptr(writer), data, (DWORD)size))
+            png_error(writer, "PNG write failed");
     }
 
   public:
-    PngWriter(HANDLE f) : file(f), output(32768) {}
-    ~PngWriter() {
-        if (stream.state)
-            deflateEnd(&stream);
-    }
+    explicit PngWriter(HANDLE h) : file(h) {}
+    ~PngWriter() { png_destroy_write_struct(&png, &info); }
     bool Begin(int width, int height) {
-        const unsigned char magic[]      = {137, 80, 78, 71, 13, 10, 26, 10};
-        unsigned char       header[13]   = {};
-        uint32_t            dimensions[] = {_byteswap_ulong(width), _byteswap_ulong(height)};
-        memcpy(header, dimensions, sizeof(dimensions));
-        header[8] = 8;
-        header[9] = 2; // 8 位 RGB
-        if (!WriteAll(file, magic, 8) || !Chunk("IHDR", header, sizeof(header)))
+        if (!png || setjmp(png_jmpbuf(png)))
             return false;
-        filtered.resize((size_t)width * 3 + 1);
-        if (deflateInit2(&stream, 3, Z_DEFLATED, 15, 7, Z_DEFAULT_STRATEGY) != Z_OK)
+        info = png_create_info_struct(png);
+        if (!info)
             return false;
-        stream.next_out  = output.data();
-        stream.avail_out = output.size();
+        png_set_write_fn(png, file, Write, nullptr);
+        png_set_IHDR(png, info, width, height, 8, PNG_COLOR_TYPE_RGB, PNG_INTERLACE_NONE, PNG_COMPRESSION_TYPE_DEFAULT, PNG_FILTER_TYPE_DEFAULT);
+        png_set_filter(png, 0, PNG_FILTER_SUB);
+        png_set_compression_level(png, 3);
+        png_set_compression_mem_level(png, 7);
+        png_write_info(png, info);
+        png_set_bgr(png);
         return true;
     }
-    bool Row(const unsigned char* bgr, int width) {
-        filtered[0] = 1;
-        auto dst    = filtered.data() + 1;
-        for (int x = 0; x < width; ++x, bgr += 3)
-            for (int c : {2, 1, 0})
-                *dst++ = bgr[c] - (x ? bgr[c - 3] : 0);
-        stream.next_in  = filtered.data();
-        stream.avail_in = filtered.size();
-        return Compress(Z_NO_FLUSH);
+    bool Row(const unsigned char* bgr) {
+        if (setjmp(png_jmpbuf(png)))
+            return false;
+        png_write_row(png, bgr);
+        return true;
     }
-    bool Finish() { return Compress(Z_FINISH) && Chunk("IEND", nullptr, 0); }
+    bool Finish() {
+        if (setjmp(png_jmpbuf(png)))
+            return false;
+        png_write_end(png, info);
+        return true;
+    }
 };
 static bool EncodeDesktop(HANDLE file, const std::vector<Monitor>& monitors, RECT bounds) {
     int width = bounds.right - bounds.left, height = bounds.bottom - bounds.top;
@@ -264,7 +230,7 @@ static bool EncodeDesktop(HANDLE file, const std::vector<Monitor>& monitors, REC
         }
         GdiFlush();
         for (int row = 0; row < count; ++row)
-            if (!writer.Row(static_cast<unsigned char*>(pixels) + row * stride, width))
+            if (!writer.Row(static_cast<unsigned char*>(pixels) + row * stride))
                 return false;
         if (y == 0 || y + rows >= height)
             SampleCapture();
@@ -324,8 +290,8 @@ static std::wstring Capture(const Preferences& s) {
                 L",\"top\":" + std::to_wstring(m.rect.top) + L",\"width\":" + std::to_wstring(m.rect.right - m.rect.left) + L",\"height\":" +
                 std::to_wstring(m.rect.bottom - m.rect.top) + L"}";
     }
-    PortableIni::Save(AppPaths::Data(root) + L"\\last-capture.json",
-                      json + L"],\"durationMs\":" + std::to_wstring(GetTickCount64() - started) + L"}");
+    TraySupport::SaveText(AppPaths::Data(root) + L"\\last-capture.json",
+                          json + L"],\"durationMs\":" + std::to_wstring(GetTickCount64() - started) + L"}");
     Log(L"SAVED " + path + L" native-streaming monitors=" + std::to_wstring(monitors.size()) + L" size=" +
         std::to_wstring(bounds.right - bounds.left) + L"x" + std::to_wstring(bounds.bottom - bounds.top) + L" durationMs=" +
         std::to_wstring(GetTickCount64() - started));
@@ -389,7 +355,7 @@ void OpenFolder() {
 #endif
     ShellExecuteW(mainWindow, L"open", settings.directory.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
 }
-void Initialize(HWND owner, const std::wstring& directory, const std::wstring& text) {
+void Initialize(HWND owner, const std::wstring& directory, const Config::Node& options) {
     if (mainWindow)
         return;
     mainWindow    = owner;
@@ -397,7 +363,7 @@ void Initialize(HWND owner, const std::wstring& directory, const std::wstring& t
     locked        = WTSRegisterSessionNotification(owner, NOTIFY_FOR_THIS_SESSION) && DesktopState::Current().locked;
     root          = directory;
     AppPaths::EnsureData(root);
-    Load(text);
+    Load(options);
     Reschedule();
     Log(L"START integrated capture; locked=" + std::to_wstring(locked) + L" fileFormat=" + settings.format + L" output=" + settings.directory);
 }
@@ -410,7 +376,7 @@ Preferences GetPreferences() {
 SIZE_T PeakPrivateWorkingSet() {
     return capturePeak.load();
 }
-bool StagePreferences(const Preferences& value, std::wstring& text, std::wstring& error) {
+bool StagePreferences(const Preferences& value, Config::Node& options, std::wstring& error) {
     error.clear();
     SYSTEMTIME now;
     GetLocalTime(&now);
@@ -422,7 +388,9 @@ bool StagePreferences(const Preferences& value, std::wstring& text, std::wstring
     if (value.directory.find_first_of(L"\r\n") != std::wstring::npos || value.format.find_first_of(L"\r\n") != std::wstring::npos ||
         !MakeDirectories(value.directory))
         return TraySupport::Fail(error, L"截图目录或设置无效。");
-    text = PortableIni::Replace(text, {L"[capture]"}, CaptureSection(value));
+    options.Set(L"output_directory", TraySupport::RelativeTo(root, value.directory));
+    options.Set(L"file_name_format", value.format);
+    options.Set(L"interval_minutes", std::to_wstring(value.intervalMinutes));
     return true;
 }
 void ApplyPreferences(const Preferences& value) {
@@ -441,9 +409,9 @@ void Reschedule(ULONGLONG now) {
     if (!stopRequested && !locked && !paused && !SetTimer(mainWindow, IntegratedTimer, DelayUntil(now, nextTime), nullptr))
         Log(L"ERROR SetTimer win32=" + std::to_wstring(GetLastError()));
 }
-void ReloadPreferences(const std::wstring& text) {
+void ReloadPreferences(const Config::Node& options) {
     if (mainWindow) {
-        Load(text);
+        Load(options);
         Reschedule();
     }
 }

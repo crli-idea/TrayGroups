@@ -86,3 +86,15 @@ TraySession::ClickResult TraySession::SendClick(const TrayItem& identity, int ac
                         std::to_wstring(match ? match->version : identity.version) + L" anchor=" + std::to_wstring(anchored));
     return {ok, anchored};
 }
+// 点击后有些程序会延迟重新显示图标。中间几次仅查看工具栏状态，
+// 旧命令号只用于提示需要重扫，绝不据此直接隐藏或恢复图标。
+bool TraySession::NeedsReFoldScan() const {
+    for (const auto& icon : icons) {
+        if (icon.group.empty() || icon.pending)
+            continue;
+        DWORD_PTR state = 0;
+        if (!(icon.state & TBSTATE_HIDDEN) || !Send(icon.toolbar, TB_GETSTATE, icon.command, 0, state) || state > 0xff || !(state & TBSTATE_HIDDEN))
+            return true;
+    }
+    return false;
+}

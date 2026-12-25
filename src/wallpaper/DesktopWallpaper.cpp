@@ -1,7 +1,6 @@
 #include "../common/Win32.h"
 
 #include "../common/TraySupport.h"
-#include "../config/PortableIni.h"
 #include "DesktopWallpaper.h"
 #include <cwctype>
 #include <map>
@@ -72,15 +71,10 @@ std::wstring ResolveImage(const std::wstring& directory, std::wstring value) {
         return L"";
     if (!Absolute(value))
         value = directory + L"\\" + value;
-    DWORD length = GetFullPathNameW(value.c_str(), 0, nullptr, nullptr);
-    if (!length)
-        return L"";
-    std::wstring resolved(length, L'\0');
-    DWORD        written = GetFullPathNameW(value.c_str(), length, resolved.data(), nullptr);
-    if (!written || written >= length)
-        return L"";
-    resolved.resize(written);
-    return resolved;
+    auto         length = GetFullPathNameW(value.c_str(), 0, nullptr, nullptr);
+    std::wstring result(length, L'\0');
+    auto         written = GetFullPathNameW(value.c_str(), length, result.data(), nullptr);
+    return written && written < length ? result.substr(0, written) : L"";
 }
 void ReadEdid(Monitor& monitor) {
     const GUID monitorClass = {0xe6f07b5f, 0xee97, 0x4a90, {0xb0, 0x76, 0x33, 0xf5, 0x7b, 0xf4, 0xea, 0xa7}};
@@ -164,9 +158,8 @@ HBITMAP Thumbnail(const std::wstring& path, SIZE size) {
     HBITMAP bitmap = nullptr;
     auto    hr     = factory->GetImage(size, SIIGBF_THUMBNAILONLY, &bitmap);
     factory->Release();
-    if (FAILED(hr) && bitmap)
-        DeleteObject(bitmap);
-    return SUCCEEDED(hr) ? bitmap : nullptr;
+    NativeHandles::Unique<HBITMAP, DeleteObject> image(bitmap);
+    return SUCCEEDED(hr) ? image.Release() : nullptr;
 }
 bool DecodeEdid(const std::vector<unsigned char>& bytes, Monitor& monitor) {
     const unsigned char header[] = {0, 255, 255, 255, 255, 255, 255, 0};
@@ -211,29 +204,27 @@ bool DecodeEdid(const std::vector<unsigned char>& bytes, Monitor& monitor) {
     return true;
 }
 void AssignIdentities(std::vector<Monitor>& monitors) {
+    std::map<std::wstring, size_t> frequencies;
     for (auto& m : monitors) {
         auto serial        = Lower(Trim(m.serial));
         bool useful        = !serial.empty() && serial != L"0" && serial != L"00000000" && serial != L"unknown" && serial != L"none";
         m.portableIdentity = useful && !m.manufacturer.empty() && !m.product.empty();
         m.identity =
             m.portableIdentity ? L"edid|" + Lower(m.manufacturer) + L"|" + m.product + L"|" + Escape(serial) : L"device|" + Lower(m.devicePath);
+        ++frequencies[m.identity];
     }
     // 重复硬件序列号不能当唯一身份；两台都明确绑定当前连接路径。
-    std::vector<std::wstring> ids;
-    for (const auto& m : monitors)
-        ids.push_back(m.identity);
-    for (size_t n = 0; n < monitors.size(); ++n)
-        if (std::count(ids.begin(), ids.end(), ids[n]) > 1) {
-            monitors[n].portableIdentity = false;
-            monitors[n].identity         = L"device|" + Lower(monitors[n].devicePath);
+    for (auto& m : monitors)
+        if (frequencies[m.identity] > 1) {
+            m.portableIdentity = false;
+            m.identity         = L"device|" + Lower(m.devicePath);
         }
 }
 std::wstring Label(const Monitor& m) {
     return (m.name.empty() ? L"显示器" : m.name) + (m.serial.empty() ? L"" : L" · " + m.serial) + (m.primary ? L"（主屏）" : L"");
 }
-std::wstring DefaultImage(const std::wstring& directory, int width, int height) {
-    auto defaults = PortableIni::Section(TraySupport::ReadText(PortableIni::Path(directory)), L"[byresolution]");
-    return ResolveImage(directory, defaults[std::to_wstring(width) + L"x" + std::to_wstring(height)]);
+std::wstring DefaultImage(const std::wstring& directory, int width, int height, const Config::Node& options) {
+    return ResolveImage(directory, options.At(L"by_resolution").Get(std::to_wstring(width) + L"x" + std::to_wstring(height)));
 }
 static bool ReadSnapshot(Service& service, Snapshot& snapshot, std::wstring& error) {
 #ifdef NATIVE_TEST_BUILD
@@ -290,7 +281,7 @@ bool Read(Snapshot& snapshot, std::wstring& error) {
 }
 
 static bool ApplySnapshot(Service& service, const Snapshot& current, const std::vector<Change>& changes, DESKTOP_WALLPAPER_POSITION position,
-                          bool changePosition, std::wstring& error, const std::wstring& saveDirectory, PortableIni::Transaction* update) {
+                          bool changePosition, std::wstring& error, const std::wstring& saveDirectory, Save* update) {
     if (!MatchChanges(current, changes, error))
         return false;
     if (changePosition && (position < DWPOS_CENTER || position > DWPOS_SPAN))
@@ -299,13 +290,11 @@ static bool ApplySnapshot(Service& service, const Snapshot& current, const std::
     if (!changes.empty() && appliedPosition == DWPOS_SPAN)
         return TraySupport::Fail(error, L"请先选择填充、适应等显示方式，再应用独立壁纸。");
     if (update) {
-        auto& original = update->text;
-        auto  images   = PortableIni::Section(original, L"[monitors]");
+        update->options.Set(L"position", std::to_wstring(appliedPosition));
         for (const auto& change : changes)
-            images[Escape(change.monitor.identity)] = TraySupport::RelativeTo(saveDirectory, change.image);
-        auto text = L"[Wallpaper]\nPosition=" + std::to_wstring(appliedPosition) + L"\n\n" + PortableIni::Serialize(L"[Monitors]", images);
-        original  = PortableIni::Replace(original, {L"[wallpaper]", L"[monitors]"}, text);
-        if (!update->Prepare(error))
+            update->options[L"monitors"].Set(TraySupport::Lower(Escape(change.monitor.identity)),
+                                             TraySupport::RelativeTo(saveDirectory, change.image));
+        if (!update->prepare())
             return false;
     }
     // Windows 的显示方式是全局设置；先记住原值，失败时尝试撤销本次已完成的更改。
@@ -315,7 +304,7 @@ static bool ApplySnapshot(Service& service, const Snapshot& current, const std::
         hr = service.SetPosition(position);
     for (; SUCCEEDED(hr) && applied < changes.size(); ++applied)
         hr = service.SetImage(changes[applied].monitor.devicePath, changes[applied].image);
-    bool saveFailed = SUCCEEDED(hr) && update && !update->Commit(error);
+    bool saveFailed = SUCCEEDED(hr) && update && !update->commit();
     if (FAILED(hr) || saveFailed) {
         bool restored = true;
         for (size_t n = 0; n < applied; ++n) {
@@ -337,22 +326,15 @@ static bool ApplySnapshot(Service& service, const Snapshot& current, const std::
 }
 
 bool Apply(const std::vector<Change>& changes, DESKTOP_WALLPAPER_POSITION position, bool changePosition, std::wstring& error,
-           const std::wstring& saveDirectory, PortableIni::Transaction* update) {
+           const std::wstring& saveDirectory, Save* update) {
     error.clear();
     if (changes.empty() && !changePosition)
-        return !update || update->Save(error);
-    if (!update && !saveDirectory.empty()) {
-        PortableIni::Transaction local(PortableIni::Path(saveDirectory));
-        return Apply(changes, position, changePosition, error, saveDirectory, &local);
-    }
+        return true;
     Service  service;
     Snapshot current;
     return ReadSnapshot(service, current, error) && ApplySnapshot(service, current, changes, position, changePosition, error, saveDirectory, update);
 }
 
-bool Draft::Edited() const {
-    return position.has_value() || std::any_of(rows.begin(), rows.end(), [](const Row& row) { return row.edit.has_value(); });
-}
 bool Draft::Refresh(std::vector<Monitor> monitors) {
     // 同时匹配设备路径和硬件身份，避免把已拔下屏幕的草稿交给新屏幕。
     std::map<std::pair<std::wstring, std::wstring>, std::wstring> pending;
@@ -371,9 +353,9 @@ bool Draft::Refresh(std::vector<Monitor> monitors) {
     return pending.empty();
 }
 
-bool Draft::Apply(const std::wstring& directory, std::wstring& error, PortableIni::Transaction* update) {
+bool Draft::Apply(const std::wstring& directory, std::wstring& error, Save* update) {
     if (!Edited())
-        return !update || update->Save(error);
+        return true;
     std::vector<Change> changes;
     for (const auto& row : rows)
         if (row.edit)
@@ -389,10 +371,9 @@ bool Draft::Apply(const std::wstring& directory, std::wstring& error, PortableIn
     return true;
 }
 
-bool Reapply(const std::wstring& directory, std::wstring& error) {
-    auto     profile  = PortableIni::Sections(TraySupport::ReadText(PortableIni::Path(directory)));
-    auto     images   = profile[L"[monitors]"].AsMap();
-    auto     defaults = profile[L"[byresolution]"].AsMap();
+bool Reapply(const std::wstring& directory, std::wstring& error, const Config::Node& options) {
+    auto&    images   = options.At(L"monitors");
+    auto&    defaults = options.At(L"by_resolution");
     Service  service;
     Snapshot current;
     if (!ReadSnapshot(service, current, error))
@@ -401,16 +382,16 @@ bool Reapply(const std::wstring& directory, std::wstring& error) {
     for (const auto& monitor : current.monitors) {
         if (!monitor.connected)
             continue;
-        auto saved      = images.find(Escape(monitor.identity));
+        auto saved      = images.At(TraySupport::Lower(Escape(monitor.identity))).value;
         auto resolution = std::to_wstring(monitor.rect.right - monitor.rect.left) + L"x" + std::to_wstring(monitor.rect.bottom - monitor.rect.top);
-        auto image      = ResolveImage(directory, saved == images.end() ? defaults[resolution] : saved->second);
+        auto image      = ResolveImage(directory, saved.value_or(defaults.Get(resolution)));
         if (!image.empty())
             changes.push_back({monitor, std::move(image)});
     }
     if (changes.empty())
         return TraySupport::Fail(error, L"当前连接的显示器没有壁纸配置。请在「显示器壁纸」里选择图片并应用。");
     auto position      = current.position;
-    auto savedPosition = profile[L"[wallpaper]"].Get(L"position");
+    auto savedPosition = options.Get(L"position");
     if (savedPosition.size() == 1 && savedPosition[0] >= L'0' && savedPosition[0] <= L'5')
         position = static_cast<DESKTOP_WALLPAPER_POSITION>(savedPosition[0] - L'0');
     if (position == DWPOS_SPAN)

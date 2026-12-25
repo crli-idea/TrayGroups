@@ -159,7 +159,7 @@ template <class Check> static void CheckRecoveryJournal(Check check) {
     check(session.recovery.records.size() == 1 && !ReadText(session.recovery.path).empty(), L"refresh preserves a pending disk recovery record");
     std::vector<Hidden> parsed;
     check(ReadRecoveryFile(session.recovery.path, parsed) && parsed.size() == 1 && !parsed[0].originalHidden,
-          L"readable recovery INI retains the original visibility state");
+          L"readable recovery YAML retains the original visibility state");
     check(parsed.size() == 1 && parsed[0].usesGuid && IsEqualGUID(parsed[0].guid, record.guid),
           L"real GUID survives recovery serialization and memory loss");
     std::wstring complete = ReadText(session.recovery.path), broken = complete;
@@ -225,7 +225,7 @@ template <class Check> static void CheckRecoveryJournal(Check check) {
 }
 template <class Check> static void CheckRuleRefinement(Check check) {
     TraySession session;
-    session.ini = app.tray.root + L"\\auto-keys.ini";
+    session.profilePath = app.tray.root + L"\\auto-keys.yml";
     TrayItem first;
     first.path         = ExePath();
     first.owner        = app.window;
@@ -241,7 +241,7 @@ template <class Check> static void CheckRuleRefinement(Check check) {
     std::vector<TrayItem> previous{first};
     auto                  shortKey             = TrayIdentity::IconIndex(previous, L"path-guid").Unique(0);
     session.rules.config.assignments[shortKey] = L"Tools";
-    session.rules.config.Save(session.ini);
+    session.rules.config.Save(session.profilePath);
     session.rules.ResolveGroups(previous);
     std::vector<TrayItem> current{second, first};
     session.ResolveAndRefine(previous, current);
@@ -251,7 +251,7 @@ template <class Check> static void CheckRuleRefinement(Check check) {
     current.push_back(third);
     session.ResolveAndRefine(previous, current);
     session.rules.bindings = {};
-    session.rules.config.Load(session.ini);
+    session.rules.config.Load(session.profilePath);
     session.rules.ResolveGroups(current);
     check(session.rules.config.assignments.size() == 1 && current[0].group.empty() && current[1].group == L"Tools" &&
               current[1].key == IconKey(first, L"path-class-id") && current[2].group.empty(),
@@ -260,13 +260,13 @@ template <class Check> static void CheckRuleRefinement(Check check) {
 template <class Check> static void CheckSettingsCommit(Check check) {
     using Result = SettingsDraft::Result;
     WallpaperTest::Backend backend;
-    auto                   ini    = app.tray.root + L"\\draft.ini";
+    auto                   ini    = app.tray.root + L"\\draft.yml";
     auto                   before = CaptureTimer::GetPreferences();
     TrayIdentity::Grouping live;
     SettingsDraft          session{live, before};
     session.plugins = app.plugins.Enabled();
     auto&                  next = session.capture;
-    WriteText(ini, L"[Custom]\nExtra=keep\n");
+    WriteText(ini, L"custom:\n  extra: keep\n");
     auto         original = ReadText(ini);
     std::wstring error;
     auto         apply                                   = [&] { return session.Apply(live, true, ini, app.tray.root, error); };
@@ -287,12 +287,25 @@ template <class Check> static void CheckSettingsCommit(Check check) {
         CloseHandle(file);
     check(apply() == Result::RefreshTray && !session.wallpaper.Edited() && live.config.programAssignments.count(L"demo.exe") &&
               CaptureTimer::GetPreferences().intervalMinutes == 17 && WallpaperTest::snapshot.position == DWPOS_FIT &&
-              ReadText(ini).find(L"Extra=keep") != std::wstring::npos,
+              ReadText(ini).find(L"extra: keep") != std::wstring::npos,
           L"retry publishes all three drafts together and preserves unrelated sections");
     WallpaperTest::Reset();
     next = before;
     check(apply() == Result::Applied && !WallpaperTest::reads && CaptureTimer::GetPreferences().intervalMinutes == before.intervalMinutes,
           L"capture-only edit skips wallpaper service and tray refresh");
+    auto external = ReadText(ini);
+    Config::Transaction externalEdit(ini);
+    externalEdit.root[L"plugins"][L"capture"].Set(L"interval_minutes", L"44");
+    next.intervalMinutes = 45;
+    check(externalEdit.Save() && apply() == Result::SaveFailed && ReadText(ini).find(L"interval_minutes: 44") != std::wstring::npos,
+          L"a settings draft cannot overwrite external edits to the same plugin");
+    WriteText(ini, external + L"\n# 手动注释\n");
+    Config::Transaction unrelated(ini);
+    unrelated.root[L"plugins"][L"resources"].FlagTo(L"enabled", false);
+    check(unrelated.Save() && apply() == Result::Applied && ReadText(ini).find(L"# 手动注释") != std::wstring::npos &&
+              ReadText(ini).find(L"enabled: false") != std::wstring::npos, L"unrelated plugin edits and comments survive capture Apply");
+    next = before;
+    check(apply() == Result::Applied, L"second Apply uses the last committed baseline");
     auto& wall     = session.wallpaper;
     auto  monitors = WallpaperTest::snapshot.monitors;
     wall.Refresh(monitors);
@@ -310,8 +323,9 @@ template <class Check> static void CheckPlugins(Check check) {
     auto legacy = app.plugins.Enabled();
     check(legacy.Has(PluginId::Groups) && legacy.Has(PluginId::Capture) && !legacy.Has(PluginId::Sshfs),
           L"legacy profiles keep original features and leave unconfigured SSHFS off");
-    auto config = ReadText(app.tray.ini) + L"\r\n[Plugins]\r\n; custom entry\r\nFuture=keep\r\nCapture=1\r\n";
-    WriteText(app.tray.ini, config);
+    auto config = ReadText(app.tray.profilePath);
+    auto sample = config + L"\n# custom entry\nfuture: keep\n";
+    WriteText(app.tray.profilePath, sample);
     auto original = CaptureTimer::GetPreferences();
     toggle(PluginId::Capture);
     app.HandleTrayCommand(IDC_CAPTURE_NOW);
@@ -342,16 +356,16 @@ template <class Check> static void CheckPlugins(Check check) {
               CaptureTimer::mainWindow == app.window, L"standalone capture restarts and maps its settings to the first tab");
     SetDlgItemInt(capture, IDC_CAPTURE_INTERVAL, 23, FALSE);
     bool applied = PropSheet_Apply(app.sheet.window);
-    auto saved = ReadText(app.tray.ini);
-    auto switches = PortableIni::Section(saved, L"[plugins]");
-    check(applied && CaptureTimer::GetPreferences().intervalMinutes == 23 && app.tray.rules.config.foldIcons == fold &&
-              saved.find(L"path|fixture=工具") != saved.npos && saved.find(L"test=chosen.jpg") != saved.npos &&
-              saved.find(L"; custom entry") != saved.npos && saved.find(L"Future=keep") != saved.npos &&
-              switches[L"capture"] == L"1" && switches[L"groups"] == L"0" && switches[L"resources"] == L"0" &&
-              switches[L"wallpaper"] == L"0" && switches[L"update"] == L"0", L"capture-only Apply preserves groups, wallpaper and other plugins on disk");
+    auto saved = ReadText(app.tray.profilePath);
+    Config::Node switches;
+    check(Config::Parse(saved,switches) && applied && CaptureTimer::GetPreferences().intervalMinutes == 23 && app.tray.rules.config.foldIcons == fold &&
+              switches.Plugin(L"groups").At(L"icons").Get(L"path|fixture") == L"工具" && switches.Plugin(L"wallpaper").At(L"monitors").Get(L"test") == L"chosen.jpg" &&
+              saved.find(L"# custom entry") != saved.npos && saved.find(L"future: keep") != saved.npos &&
+              switches.Plugin(L"capture").Flag(L"enabled") && !switches.Plugin(L"groups").Flag(L"enabled",true) && !switches.Plugin(L"resources").Flag(L"enabled",true) &&
+              !switches.Plugin(L"wallpaper").Flag(L"enabled",true) && !switches.Plugin(L"update").Flag(L"enabled",true), L"capture-only Apply preserves groups, wallpaper and other plugins on disk");
     if (app.sheet.window)
         DestroyWindow(app.sheet.window);
-    WriteText(app.tray.ini, config);
+    WriteText(app.tray.profilePath, config);
     app.LoadSettings(true);
     check(app.plugins.Enabled() == legacy && CaptureTimer::GetPreferences().intervalMinutes != 23 &&
               CaptureTimer::GetPreferences().directory == original.directory, L"external reload restores the legacy set and timer settings");
@@ -362,7 +376,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, LPWSTR, int) {
     app.tray.root.resize(app.tray.root.find_last_of(L'\\'));
     app.tray.root += L"\\capture-integration";
     CaptureTimer::MakeDirectories(app.tray.root);
-    app.tray.ini           = app.tray.root + L"\\groups.ini";
+    app.tray.profilePath           = app.tray.root + L"\\groups.yml";
     app.tray.recovery.path = app.tray.root + L"\\restore-icons.ini";
     AppPaths::EnsureData(app.tray.root);
     DebugLog::Initialize(AppPaths::Data(app.tray.root));
@@ -382,22 +396,22 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, LPWSTR, int) {
     CheckTrayScanning(check, report);
     CheckRuleRefinement(check);
     CheckRecoveryJournal(check);
-    std::wstring originalConfig = app.tray.ini;
-    app.tray.ini                     = app.tray.root + L"\\..\\..\\..\\defaults\\groups.ini";
+    std::wstring originalConfig = app.tray.profilePath;
+    app.tray.profilePath                     = app.tray.root + L"\\..\\..\\..\\defaults\\groups.yml";
     app.LoadSettings();
     check(app.tray.rules.config.debugLogging && DebugLog::enabled.load() && TrayConfig::Settings{}.debugLogging,
-          L"both a new profile and the shipped INI enable debug logging by default");
-    check(!ReadText(app.tray.ini).empty() && app.tray.rules.config.assignments.empty() && app.tray.rules.config.pathAssignments.empty() &&
+          L"both a new profile and the shipped YAML enable debug logging by default");
+    check(!ReadText(app.tray.profilePath).empty() && app.tray.rules.config.assignments.empty() && app.tray.rules.config.pathAssignments.empty() &&
               app.tray.rules.config.programAssignments.empty() && app.tray.rules.config.iconMatch == L"path-guid" && app.tray.rules.config.foldIcons,
-          L"shipped INI loads portable defaults without personal grouping rules");
-    app.tray.ini = originalConfig;
+          L"shipped YAML loads portable defaults without personal grouping rules");
+    app.tray.profilePath = originalConfig;
     check(NativeResources::ThreadCount() > 0, L"shared resource sampler reports this process's threads");
-    const std::wstring config = L"[Icons]\npath|fixture=工具\n[Settings]\nDebugLogging=1\n"
-                                L"[Capture]\nOutputDirectory=C:\\测试\nFileNameFormat=HH-mm-ss\nIntervalMinutes=30\n"
-                                L"[ByResolution]\n640x480=resources\\default.jpg\n[Wallpaper]\nPosition=3\n[Monitors]\ntest=chosen.jpg\n";
-    WriteText(app.tray.ini, config);
+    const std::wstring config = L"host:\n  debug_logging: true\nplugins:\n  groups:\n    icons:\n      'path|fixture': 工具\n"
+                                L"  capture:\n    output_directory: C:\\测试\n    file_name_format: HH-mm-ss\n    interval_minutes: 30\n"
+                                L"  wallpaper:\n    by_resolution:\n      640x480: resources\\default.jpg\n    position: 3\n    monitors:\n      test: chosen.jpg\n";
+    WriteText(app.tray.profilePath, config);
     WriteText(app.tray.root + L"\\config.json", L"obsolete");
-    app.plugins.Configure(app, ReadText(app.tray.ini), false);
+    app.plugins.Configure(app, app.LoadSettings().value(), false);
     CaptureTimer::testCapture = FakeCapture;
     if (DesktopState::Current().locked) {
         app.HandleTrayCommand(IDC_CAPTURE_NOW);
@@ -407,26 +421,27 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, LPWSTR, int) {
     CaptureTimer::OnSessionChange(WTS_SESSION_UNLOCK);
     KillTimer(app.window, CaptureTimer::IntegratedTimer);
     auto prefs = CaptureTimer::GetPreferences();
-    check(prefs.intervalMinutes == 30 && prefs.directory == L"C:\\测试" && prefs.format == L"HH-mm-ss" && ReadText(app.tray.ini) == config &&
-              ReadText(app.tray.root + L"\\config.json") == L"obsolete", L"startup reads the unified INI without modifying files");
+    check(prefs.intervalMinutes == 30 && prefs.directory == L"C:\\测试" && prefs.format == L"HH-mm-ss" && ReadText(app.tray.profilePath) == config &&
+              ReadText(app.tray.root + L"\\config.json") == L"obsolete", L"startup reads the unified YAML without modifying files");
     app.LoadSettings();
-    bool saved = app.SaveSettings();
-    auto merged = PortableIni::Sections(ReadText(app.tray.ini));
-    check(app.tray.rules.config.assignments[L"path|fixture"] == L"工具" && saved && merged[L"[capture]"].Get(L"intervalminutes") == L"30" &&
-              merged[L"[wallpaper]"].Get(L"position") == L"3" && merged[L"[monitors]"].Get(L"test") == L"chosen.jpg" &&
-              merged[L"[byresolution]"].Get(L"640x480") == L"resources\\default.jpg", L"saving groups preserves current capture and wallpaper sections");
+    bool saved = app.tray.rules.config.Save(app.tray.profilePath);
+    Config::Node merged;
+    saved &= Config::Read(app.tray.profilePath,merged);
+    check(app.tray.rules.config.assignments[L"path|fixture"] == L"工具" && saved && merged.Plugin(L"capture").Get(L"interval_minutes") == L"30" &&
+              merged.Plugin(L"wallpaper").Get(L"position") == L"3" && merged.Plugin(L"wallpaper").At(L"monitors").Get(L"test") == L"chosen.jpg" &&
+              merged.Plugin(L"wallpaper").At(L"by_resolution").Get(L"640x480") == L"resources\\default.jpg", L"saving groups preserves current capture and wallpaper sections");
     SetCurrentDirectoryW(app.tray.root.c_str());
     CaptureTimer::settings.directory = app.tray.root + L"\\Captures";
     auto draft                       = CaptureTimer::GetPreferences();
     draft.intervalMinutes            = 15;
     std::wstring             error;
-    PortableIni::Transaction update(app.tray.ini);
-    check(CaptureTimer::StagePreferences(draft, update.text, error) && CaptureTimer::settings.intervalMinutes == 30 && update.Save(error),
+    Config::Transaction update(app.tray.profilePath);
+    check(CaptureTimer::StagePreferences(draft, update.root[L"plugins"][L"capture"], error) && CaptureTimer::settings.intervalMinutes == 30 && update.Save(error),
           L"staging the capture draft does not change the running timer");
     app.LoadSettings(true);
     check(CaptureTimer::settings.intervalMinutes == 15 && CaptureTimer::FromTicks(CaptureTimer::nextTime).wMinute % 15 == 0,
           L"reload reads the saved interval and aligns the next capture");
-    check(ReadText(app.tray.ini).find(L"path|fixture=工具") != std::wstring::npos && ReadText(app.tray.ini).find(L"test=chosen.jpg") != std::wstring::npos,
+    check(ReadText(app.tray.profilePath).find(L"path|fixture': 工具") != std::wstring::npos && ReadText(app.tray.profilePath).find(L"test: chosen.jpg") != std::wstring::npos,
           L"saving capture settings preserves the other sections");
     CheckSettingsCommit(check);
     auto due = CaptureTimer::nextTime;

@@ -2,7 +2,7 @@ param([string]$Version = 'main')
 $ErrorActionPreference = 'Stop'
 if ($Version -notmatch '^(main|v\d+\.\d+\.\d+)$') { throw 'Use main or a vMAJOR.MINOR.PATCH version.' }
 $binary = Join-Path $PSScriptRoot 'test\build\TrayGroups.exe'
-$ini = Join-Path $PSScriptRoot 'defaults\groups.ini'
+$profileTemplate = Join-Path $PSScriptRoot 'defaults\groups.yml'
 $readme = Join-Path $PSScriptRoot 'README.md'
 if ($Version -ne 'main' -and ('v' + (Get-Item -LiteralPath $binary).VersionInfo.FileVersion) -ne $Version) {
     throw 'Release tag and executable version do not match.'
@@ -12,7 +12,8 @@ $archive = Join-Path $PSScriptRoot $archiveName
 # Explicit entries prevent personal config, screenshots and build artifacts leaking.
 $entries = [ordered]@{
     'TrayGroups.exe'=$binary
-    'groups.ini'=$ini
+    'defaults/groups.yml'=$profileTemplate
+    'THIRD-PARTY.txt'=(Join-Path $PSScriptRoot 'defaults\THIRD-PARTY.txt')
     'README.md'=$readme
     'resources/wallpaper_4717x2984.jpg'=(Join-Path $PSScriptRoot 'resources\wallpaper_4717x2984.jpg')
     'resources/wallpaper_2832x4256.jpg'=(Join-Path $PSScriptRoot 'resources\wallpaper_2832x4256.jpg')
@@ -45,4 +46,4 @@ try {
     if (@($zip.Entries | Where-Object { $_.Length -eq 0 }).Count) { throw 'Portable package contains an empty file.' }
 } finally { $zip.Dispose() }
 Move-Item -LiteralPath $temporary -Destination $archive -Force
-Write-Output "Verified portable package: .\$archiveName (EXE, seven plugin DLLs, default groups.ini, README, two wallpaper images)"
+Write-Output "Verified portable package: .\$archiveName (EXE, seven plugin DLLs, default groups.yml, README, two wallpaper images)"

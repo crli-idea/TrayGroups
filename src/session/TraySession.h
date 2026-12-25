@@ -23,7 +23,7 @@ struct TraySession {
     TrayIdentity::Grouping rules;
     std::vector<TrayItem>  icons;
     RecoveryState          recovery;
-    std::wstring           root, ini, lastError;
+    std::wstring           root, profilePath, lastError;
     bool                   refreshing = false;
     HWND                   openedOverflow{};
     unsigned               forwardingFailures = 0;

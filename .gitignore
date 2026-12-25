@@ -1,7 +1,8 @@
 groups.ini
 wallpaper-selection.ini
 wallpaper-selection.ini.tmp
-!defaults/groups.ini
+/groups.yml
+/groups.yml.*.tmp
 config.json
 Captures/
 activity.log

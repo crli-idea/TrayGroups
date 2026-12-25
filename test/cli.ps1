@@ -9,8 +9,8 @@ New-Item -ItemType Directory -Path $output -Force | Out-Null
 $sources = @(Join-Path $PSScriptRoot 'tray-cli.tests.cpp')
 $sources += & "$project\src\Sources.ps1" | Where-Object { $_ -match '\\(session|explorer|tray|config)\\' }
 $binary = Join-Path $output 'tray-cli.tests.exe'
-$fixture = Join-Path $PSScriptRoot 'fixtures\panel.ini'
-& $compiler @compileFlags -s -municode -o $binary @sources -luser32 -lgdi32 -lole32 -luuid -lshell32 -lpsapi
+$fixture = Join-Path $PSScriptRoot 'fixtures\panel.yml'
+& $compiler @compileFlags -s -municode -o $binary @sources -luser32 -lgdi32 -lole32 -luuid -lshell32 -lpsapi -lyaml
 if ($LASTEXITCODE) { throw 'Tray CLI build failed.' }
 & $binary $fixture
 if ($LASTEXITCODE) { throw 'Tray CLI cases failed.' }
@@ -36,7 +36,7 @@ if ($Executable) {
     $sandbox = Join-Path $output ([Guid]::NewGuid().ToString('N'))
     New-Item -ItemType Directory -Path $sandbox | Out-Null
     $program = Join-Path $sandbox 'TrayGroups.exe'
-    $ini = Join-Path $sandbox 'groups.ini'
+    $ini = Join-Path $sandbox 'groups.yml'
     Copy-Item -LiteralPath $Executable -Destination $program
     Copy-Item -LiteralPath $fixture -Destination $ini
     $before = (Get-FileHash -LiteralPath $ini).Hash

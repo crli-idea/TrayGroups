@@ -1,6 +1,7 @@
 // 只链接配置和身份模块；不包含主程序，也不枚举/修改真实托盘图标。
 #include "../src/common/TraySupport.h"
 #include "../src/config/TrayConfig.h"
+#include "../src/config/Profile.h"
 #include "../src/tray/TrayDiagnostics.h"
 #include "../src/tray/TrayIdentity.h"
 #include <commctrl.h>
@@ -21,7 +22,7 @@ int main() {
     folder += L"\\core-modules";
     if (!CreateDirectoryW(folder.c_str(), nullptr) && GetLastError() != ERROR_ALREADY_EXISTS)
         return 2;
-    std::wstring path = folder + L"\\settings.ini";
+    std::wstring path = folder + L"\\settings.yml";
     // 同一套临时文件用于配置、截图和更新。模拟写了一半才失败的编码器。
     std::wstring partial;
     Check(WriteText(path, L"original"), "create the original file for the failed-write fixture");
@@ -40,9 +41,9 @@ int main() {
           "abandoning a partial write removes only the temporary file");
 
     TrayConfig::Settings parsed;
-    parsed.Parse(L"\ufeff[SETTINGS]\r\nIconMatch=path-id\r\nIconMatch=unknown\r\nDebugLogging=0\r\n"
+    parsed.Parse(Config::Import(L"\ufeff[SETTINGS]\r\nIconMatch=path-id\r\nIconMatch=unknown\r\nDebugLogging=0\r\n"
                  L"[GroupOrder]\n8=影音\n3=工具\n8=其他\n1=影音\n[Panel]\nWidth=480\n[panel]\nwidth=510\n"
-                 L"[Icons]\nX=工具\nx=\n[Window]\nLeft=-1920\nTop=-80\n");
+                 L"[Icons]\nX=工具\nx=\n[Window]\nLeft=-1920\nTop=-80\n"));
     Check(parsed.iconMatch == L"path-id" && !parsed.debugLogging && parsed.panel.width == 510,
           "repeated scalar fields take the last valid value across case-insensitive sections");
     Check(parsed.panel.groupOrder == std::vector<std::wstring>{L"影音", L"工具", L"其他"} && parsed.assignments.count(L"x") &&
@@ -50,7 +51,7 @@ int main() {
           "group order follows file order even with repeated keys, and an empty rule stays explicit");
     Check(parsed.position && parsed.position->left == -1920 && parsed.position->top == -80,
           "saved positions support negative coordinates on both axes");
-    parsed.Parse(L"[GroupOrder]\n1=\n[Window]\nTop=10\n");
+    parsed.Parse(Config::Import(L"[GroupOrder]\n1=\n[Window]\nTop=10\n"));
     Check(!parsed.position && parsed.panel.groupOrder.empty() && parsed.assignments.empty() && parsed.panel.width == 420 && parsed.debugLogging &&
               parsed.iconMatch == L"path-guid",
           "reload resets unspecified values and requires both window coordinates");
@@ -67,7 +68,7 @@ int main() {
 
     TrayConfig::Settings config;
     config.assignments[key]   = L"工具";
-    WriteText(path, L"[Settings]\nDefaultGroupLabelSize=17\n[Capture]\nIntervalMinutes=7\n");
+    WriteText(path, L"plugins:\n  capture:\n    interval_minutes: 7  # keep 🖥️\n");
     bool                 saved = config.Save(path);
     TrayConfig::Settings loaded;
     loaded.Load(path);
@@ -75,29 +76,46 @@ int main() {
     Check(saved && loaded.assignments[key] == L"工具", "independent settings objects retain Unicode rules without shared globals");
 
     auto merged = ReadText(path);
-    Check(merged.find(L"DefaultGroupLabelSize") == std::wstring::npos && merged.find(L"IntervalMinutes=7") != std::wstring::npos &&
-              loaded.Merge(merged) == merged, "saving omits retired settings and preserves the capture section");
-    WriteText(path, ReadText(path) + L"\n[Custom]\nValue=keep\n");
+    Check(merged.find(L"interval_minutes: 7  # keep 🖥️") != std::wstring::npos && loaded.Save(path) && ReadText(path) == merged,
+          "saving the same YAML twice preserves capture settings and comments exactly");
+    WriteText(path, ReadText(path) + L"\ncustom:\n  value: keep\n");
     bool positioned = config.SaveWindowPosition(path, -500, 80);
     loaded.Load(path);
     Check(positioned && loaded.assignments[key] == L"工具" && loaded.position && loaded.position->left == -500 && loaded.position->top == 80 &&
-              ReadText(path).find(L"Value=keep") != std::wstring::npos,
+              ReadText(path).find(L"value: keep") != std::wstring::npos,
           "saving position preserves unapplied groups and unknown settings");
     bool paused = TrayConfig::PauseFolding(path);
     loaded.Load(path);
     Check(paused && !loaded.foldIcons && loaded.position && loaded.position->left == -500 && loaded.assignments[key] == L"工具" &&
-              ReadText(path).find(L"Value=keep") != std::wstring::npos,
+              ReadText(path).find(L"value: keep") != std::wstring::npos,
           "restore pause changes only the folding flag");
 
-    const std::wstring bom = L"\ufeff[Settings]\r\nFoldOriginalIcons=1\r\n[Icons]\r\n  PATH|abc = 工具\r\n";
+    const std::wstring bom = L"\ufeffplugins:\r\n  groups:\r\n    fold_original_icons: true  # keep\r\n    icons:\r\n      'PATH|abc': '工具'\r\n";
     WriteText(path, bom);
     Check(TrayConfig::PauseFolding(path) && TrayConfig::RefineIconRule(path, L"path|abc", L"path-class|abc|x", L"工具") &&
-              ReadText(path) == L"\ufeff[Settings]\r\nFoldOriginalIcons=0\r\n[Icons]\r\n  path-class|abc|x = 工具\r\n",
+              ReadText(path).starts_with(L"\ufeffplugins:\r\n  groups:\r\n    fold_original_icons: false  # keep\r\n") &&
+              ReadText(path).find(L"'path-class|abc|x': '工具'") != std::wstring::npos,
           "pause and refine preserve BOM, indentation, CRLF and Unicode group");
-    const auto duplicateRules = bom + L"path|abc=工具\n";
-    WriteText(path, duplicateRules);
-    Check(!TrayConfig::RefineIconRule(path, L"path|abc", L"path-class|abc|x", L"工具") && ReadText(path) == duplicateRules,
-          "conflicting icon keys cannot be replaced during refinement");
+    for (auto bad : {bom + L"      'path|abc': 工具\n",std::wstring(L"plugins: [broken"),std::wstring(L"host: &h\n  debug: false\nplugins: *h")}) {
+        WriteText(path, bad);
+        Check(!TrayConfig::PauseFolding(path) && ReadText(path) == bad,"invalid YAML refuses writes and preserves all bytes");
+    }
+    WriteText(path, L"");
+    Config::Transaction tx(path);
+    tx.root[L"plugins"][L"capture"].Set(L"output_directory",L"C:\\我的图 #1\\O'Brien=✨");
+    tx.root[L"plugins"][L"groups"][L"icons"].Set(L"path|c:\\🖥️: #='file'", L"");
+    std::wstring error;
+    Config::Node back;
+    Check(tx.Save(error) && Config::Read(path,back) && back == tx.root, "YAML preserves punctuation, emoji, Windows paths and explicit empty values");
+    {
+        Config::Transaction stale(path), retry(path);
+        stale.root[L"plugins"][L"capture"].Set(L"interval_minutes",L"43");
+        retry.root.Set(L"retry",L"ready");
+        auto outside = ReadText(path) + L"# 外部编辑\n";
+        Check(stale.Prepare(error) && retry.Prepare(error) && WriteText(path,outside) && !stale.Commit(error) && ReadText(path)==outside,
+              "external change after staging wins over the stale transaction");
+    }
+    WriteText(path,L"");
 
     TrayItem another   = icon;
     another.ownerClass = L"SecondClass";
@@ -125,10 +143,10 @@ int main() {
     automaticMatcher.ResolveGroups(fresh);
     Check(fresh[0].pending && fresh[1].pending && fresh[0].group.empty() && fresh[1].group.empty(),
           "an ambiguous path never silently becomes a whole-program assignment");
-    auto automaticPath = folder + L"\\refine.ini";
-    WriteText(automaticPath, L"[Icons]\n" + shortest + L"=工具\n; keep\n[Other]\nSetting=custom\n");
+    auto automaticPath = folder + L"\\refine.yml";
+    WriteText(automaticPath,L"plugins:\n  groups:\n    icons:\n      '"+shortest+L"': 工具\n# keep\nother:\n  setting: custom\n");
     Check(TrayConfig::RefineIconRule(automaticPath, shortest, byClass, L"工具") &&
-              ReadText(automaticPath) == L"[Icons]\n" + byClass + L"=工具\n; keep\n[Other]\nSetting=custom\n",
+              ReadText(automaticPath).find(L"'"+byClass+L"': '工具'") != std::wstring::npos && ReadText(automaticPath).ends_with(L"# keep\nother:\n  setting: custom\n"),
           "conflict refinement updates just the original key and preserves manual settings");
     auto beforeConflict = ReadText(automaticPath);
     Check(!TrayConfig::RefineIconRule(automaticPath, byClass, byNumber, L"已改动") && ReadText(automaticPath) == beforeConflict,
@@ -192,7 +210,7 @@ int main() {
     auto outdated                   = TrayDiagnostics::UnmatchedRules(auditConfig, {liveIcon});
     Check(outdated.size() == 1 && outdated[0].reason.find(L"已经变化") != std::wstring::npos,
           "diagnostics detects changed identity under an existing executable path");
-    std::wstring error;
+    error.clear();
     auto         draft   = auditConfig;
     bool         rebound = outdated.size() == 1 && TrayDiagnostics::Rebind(draft, outdated[0], liveIcon, {liveIcon}, error);
     Check(rebound && draft.assignments[currentKey] == L"工具" && !draft.assignments.count(oldKey) && auditConfig.assignments.count(oldKey),
@@ -282,11 +300,15 @@ int main() {
     compactLoaded.Load(path);
     Check(compactLoaded.panel.groupOrder == compactDefaults.panel.groupOrder && compactLoaded.panel.width == 480 && !compactLoaded.panel.showCapture,
           "panel dimensions, footer visibility and group order persist through config save and reload");
-    WriteText(path, L"[Panel]\nWidth=9\nRadius=900\nIconSize=900\nColumns=0\nAccent=broken\n[GroupOrder]\n1=连接服务\n2=连接服务\n3=效率工具\n");
+    WriteText(path, L"plugins:\n  groups:\n    panel:\n      width: 9\n      icon_size: 900\n      columns: 0\n    order:\n      - 连接服务\n      - 连接服务\n      - 效率工具\n");
     compactLoaded.Load(path);
     Check(compactLoaded.panel.width == 340 && compactLoaded.panel.iconSize == 44 && compactLoaded.panel.columns == 3 &&
               compactLoaded.panel.groupOrder.size() == 2,
           "invalid panel values are bounded and duplicate group order entries are ignored");
+    compactLoaded.panel.groupOrder.push_back(L"新增");
+    Check(compactLoaded.Save(path) && ReadText(path).find(L"新增") != std::wstring::npos, "appending to an ordered YAML list preserves existing positions");
+    compactLoaded.panel.groupOrder.insert(compactLoaded.panel.groupOrder.end(),{L"A",L"B",L"C",L"D",L"E",L"F",L"G",L"H",L"I"});
+    Check(compactLoaded.Save(path),"sequence growth past ten entries preserves numeric order");
     DeleteFileW(path.c_str());
     return passed ? 0 : 1;
 }

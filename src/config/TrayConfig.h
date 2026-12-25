@@ -1,10 +1,10 @@
 #pragma once
-#include <map>
+#include "Node.h"
 #include <optional>
 #include <set>
 #include <string>
 #include <vector>
-// 只管理 groups.ini 的可持久化设置；运行时绑定和恢复日志不属于配置。
+// 只管理 groups.yml 的可持久化设置；运行时绑定和恢复日志不属于配置。
 namespace TrayConfig {
 inline constexpr const wchar_t* MatchModes[] = {L"path-class-id", L"path-id", L"path-class-tip", L"path-guid"};
 struct Range {
@@ -28,8 +28,8 @@ struct Settings {
     bool                                 foldIcons = true, debugLogging = true;
     std::map<std::wstring, std::wstring> assignments, programAssignments, pathAssignments;
     void                                 Load(const std::wstring& path);
-    void                                 Parse(const std::wstring& text);
-    std::wstring                         Merge(const std::wstring& original) const;
+    void                                 Parse(const Config::Node& profile);
+    void                                 Stage(Config::Node& groups) const;
     bool                                 Save(const std::wstring& path) const;
     std::set<std::wstring>               GroupNames() const;
     // 关闭设置窗口只合并位置，不能顺带保存用户尚未应用的分组编辑。

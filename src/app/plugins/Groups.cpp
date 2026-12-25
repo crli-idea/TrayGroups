@@ -8,7 +8,7 @@ static bool          Forward(GroupContext app, const TrayItem& identity, int act
         app.refoldAttempts = ReFoldChecks;
     else if (refold || anchored) {
         app.tray.CloseClickOverflow();
-        app.tray.Refresh();
+        app.refresh(app.tray);
     }
     return ok;
 }
@@ -21,15 +21,11 @@ static void CheckAfterClick(GroupContext app) {
     }
     // 首次收回临时显示的图标，即使设置窗口仍开着。后续检查避开正在编辑的窗口。
     if (app.refoldAttempts == ReFoldChecks || (!app.editing && (app.refoldAttempts == 1 || app.tray.NeedsReFoldScan())))
-        app.tray.Refresh();
+        app.refresh(app.tray);
     if (--app.refoldAttempts <= 0)
         KillTimer(app.window, ReFoldTimer);
 }
-static void Configure(TraySession& tray, bool start) {
-    if (!start || tray.recovery.Complete())
-        tray.Refresh(!start && !tray.rules.config.foldIcons);
-}
-static const GroupApi       actions{Forward, CheckAfterClick, Configure};
+static const GroupApi       actions{Forward, CheckAfterClick};
 static constexpr MenuAction commands[]{
     {IDC_RESTORE_ALL, L"恢复本程序隐藏的全部图标", [](FeatureHost& app) { SendMessageW(app.Window(), RestoreAllApp, 0, 0); }, L"恢复全部"},
 };

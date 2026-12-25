@@ -4,4 +4,4 @@ if (-not (Test-Path -LiteralPath (Join-Path $mingwBin 'g++.exe'))) {
 }
 $compiler = Join-Path $mingwBin 'g++.exe'
 $compileFlags = '-std=c++20', '-Os', '-static', '-fno-exceptions', '-fno-rtti'
-$hostLibraries = '-lcomctl32', '-lshell32', '-luser32', '-lgdi32', '-lpsapi', '-luxtheme', '-lz', '-lwtsapi32', '-ladvapi32', '-lole32', '-luuid', '-lsetupapi', '-lcomdlg32', '-lmpr'
+$hostLibraries = '-lcomctl32', '-lshell32', '-luser32', '-lgdi32', '-lpsapi', '-luxtheme', '-lpng16', '-lz', '-lwtsapi32', '-ladvapi32', '-lole32', '-luuid', '-lsetupapi', '-lcomdlg32', '-lmpr', '-lyaml'

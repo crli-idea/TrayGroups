@@ -4,7 +4,7 @@
 
 static void ReapplyWallpaper(FeatureHost& app) {
     std::wstring error;
-    if (Wallpaper::Reapply(app.Root(), error)) {
+    if (Wallpaper::Reapply(app.Root(), error, app.WallpaperSettings())) {
         WallpaperPage::Refresh(app.Page(MonitorsPage));
     } else {
         app.LogError(error);
@@ -12,10 +12,10 @@ static void ReapplyWallpaper(FeatureHost& app) {
     }
 }
 
-static const WallpaperApi settings{WallpaperPage::Initialize, WallpaperPage::Refresh, WallpaperPage::Destroy, WallpaperPage::Command,
-                                   [](Wallpaper::Draft& draft, const std::wstring& directory, std::wstring& error, PortableIni::Transaction* update) {
+static const WallpaperApi   settings{WallpaperPage::Initialize, WallpaperPage::Refresh, WallpaperPage::Destroy, WallpaperPage::Command,
+                                     [](Wallpaper::Draft& draft, const std::wstring& directory, std::wstring& error, Wallpaper::Save* update) {
                                        return draft.Apply(directory, error, update);
-                                   }};
+                                     }};
 static constexpr MenuAction commands[]{
     {WallpaperCommand, L"显示器壁纸…", [](FeatureHost& app) { app.ShowSettings(MonitorsPage); }},
     {ReapplyWallpaperCommand, L"重新应用壁纸", ReapplyWallpaper},

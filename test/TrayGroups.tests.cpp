@@ -362,8 +362,8 @@ static int SelfTest() {
     // Round-trip Unicode group assignments, stable keys, and removal.
     WriteText(app.tray.root + L"\\test-progress.txt", L"configuration round-trip\n");
     auto         original  = app.tray.rules.config.assignments;
-    std::wstring oldConfig = app.tray.ini;
-    app.tray.ini                = app.tray.root + L"\\test-groups.tmp";
+    std::wstring oldConfig = app.tray.profilePath;
+    app.tray.profilePath                = app.tray.root + L"\\test-groups.tmp";
     TrayItem network;
     network.path                 = L"c:\\tools\\network.exe";
     network.process              = L"network.exe";
@@ -374,15 +374,15 @@ static int SelfTest() {
     app.tray.rules.config.assignments = {{IconKey(network, app.tray.rules.config.iconMatch), L"网络"}, {IconKey(notes, app.tray.rules.config.iconMatch), L"工具"}};
     bool folded                  = app.tray.rules.config.foldIcons;
     app.tray.rules.config.foldIcons   = false;
-    if (!app.SaveSettings())
+    if (!app.tray.rules.config.Save(app.tray.profilePath))
         pass = false;
     app.tray.rules.config.assignments.clear();
     app.LoadSettings();
     if (app.tray.rules.config.assignments.size() != 2 || PreviewGroup(app.tray.rules, network) != L"网络" || app.tray.rules.config.foldIcons)
         pass = false;
-    DeleteFileW(app.tray.ini.c_str());
+    DeleteFileW(app.tray.profilePath.c_str());
     app.tray.rules.config.assignments = original;
-    app.tray.ini                      = oldConfig;
+    app.tray.profilePath                      = oldConfig;
     app.tray.rules.config.foldIcons   = folded;
     checks++;
 
@@ -427,14 +427,14 @@ static bool IdentityRegression(std::wstring& report) {
     check(GetMenuItemCount(GetSubMenu(captureMenu, 2)) == 7 && GetMenuState(captureMenu, ToggleId(PluginId::Capture), MF_BYCOMMAND) != (UINT)-1,
           L"scheduled capture is available as a submenu without another tray entry");
     DestroyMenu(captureMenu);
-    auto previousConfig = app.tray.ini;
-    app.tray.ini             = app.tray.root + L"\\default-identity.ini";
-    DeleteFileW(app.tray.ini.c_str());
+    auto previousConfig = app.tray.profilePath;
+    app.tray.profilePath             = app.tray.root + L"\\default-identity.yml";
+    DeleteFileW(app.tray.profilePath.c_str());
     app.LoadSettings();
     check(app.tray.rules.config.iconMatch == L"path-guid", L"new configuration defaults to full-path and actual GUID identity");
-    app.tray.ini                    = previousConfig;
+    app.tray.profilePath                    = previousConfig;
     app.tray.rules.config.iconMatch = L"path-class-id";
-    app.tray.ini                    = app.tray.root + L"\\identity-config.ini";
+    app.tray.profilePath                    = app.tray.root + L"\\identity-config.yml";
     app.tray.rules.config.assignments.clear();
     app.tray.rules.config.programAssignments.clear();
     app.tray.rules.config.pathAssignments.clear();
@@ -518,18 +518,18 @@ static bool IdentityRegression(std::wstring& report) {
     app.tray.rules.config.assignments[escaped] = L"转义";
     check(escaped.find(L'=') == std::wstring::npos && RulePath(escaped) == Lower(a.path),
           L"INI delimiters and multiline tooltip escaped without changing the saved path");
-    WriteText(app.tray.ini, L"[OtherSection]\n连接=9\n音量=24\n");
+    WriteText(app.tray.profilePath, L"other:\n  连接: 9\n  音量: 24\n");
     app.tray.rules.config.position                                            = TrayConfig::WindowPosition{-500, 80};
     app.tray.rules.config.assignments[IconKey(c, app.tray.rules.config.iconMatch)] = L"";
-    bool saved                                                           = app.SaveSettings();
+    bool saved                                                           = app.tray.rules.config.Save(app.tray.profilePath);
     app.tray.rules.config.assignments.clear();
     app.tray.rules.config.pathAssignments.clear();
     app.LoadSettings();
     check(saved && app.tray.rules.config.assignments.count(escaped) && PreviewGroup(app.tray.rules, c).empty() &&
-              ReadText(app.tray.ini).find(L"连接=9\n音量=24") != std::wstring::npos && app.tray.rules.config.position &&
+              ReadText(app.tray.profilePath).find(L"连接: 9\n  音量: 24") != std::wstring::npos && app.tray.rules.config.position &&
               app.tray.rules.config.position->left == -500 && app.tray.rules.config.position->top == 80 && app.tray.rules.config.iconMatch == L"path-class-tip",
-          L"INI round-trip: identities, explicit exclusions, paths, other sections and negative window coordinates");
-    WriteText(app.tray.ini, ReadText(app.tray.ini) + L"\n[Unknown]\nValue=keep\n");
+          L"YAML round-trip: identities, explicit exclusions, paths, other sections and negative window coordinates");
+    WriteText(app.tray.profilePath, ReadText(app.tray.profilePath) + L"\nunknown:\n  value: keep\n");
     app.tray.rules.config.assignments.clear();
     app.tray.rules.config.programAssignments.clear();
     app.tray.rules.config.pathAssignments.clear();
@@ -627,8 +627,8 @@ static bool HiddenPopupRegression(std::wstring& report) {
         if (!passed)
             ok = false;
     };
-    std::wstring oldConfig = app.tray.ini, oldRecovery = app.tray.recovery.path;
-    app.tray.ini           = app.tray.root + L"\\hidden-popup-config.ini";
+    std::wstring oldConfig = app.tray.profilePath, oldRecovery = app.tray.recovery.path;
+    app.tray.profilePath           = app.tray.root + L"\\hidden-popup-config.yml";
     app.tray.recovery.path = app.tray.root + L"\\hidden-popup-restore.ini";
     app.tray.rules.config.assignments.clear();
     app.tray.rules.config.programAssignments.clear();
@@ -653,7 +653,7 @@ static bool HiddenPopupRegression(std::wstring& report) {
     icon.uVersion = 4;
     Shell_NotifyIconW(NIM_SETVERSION, &icon);
     check(added, L"isolated grouped and ungrouped test icons added");
-    app.SaveSettings();
+    app.tray.rules.config.Save(app.tray.profilePath);
     app.ShowSettings();
     int      row = -1;
     TrayItem identity;
@@ -871,7 +871,7 @@ static bool HiddenPopupRegression(std::wstring& report) {
     app.tray.rules.config.pathAssignments.clear();
     app.tray.rules.bindings.pendingRules.clear();
     app.tray.rules.bindings.ruleBindings.clear();
-    app.tray.ini           = oldConfig;
+    app.tray.profilePath           = oldConfig;
     app.tray.recovery.path = oldRecovery;
     app.LoadSettings();
     return ok;
@@ -959,14 +959,14 @@ static bool GuidRegression(std::wstring& report) {
         app.tray.rules.config.assignments.clear();
         app.tray.rules.config.iconMatch        = L"path-guid";
         app.tray.rules.config.assignments[key] = L"GUID group";
-        auto oldConfig                    = app.tray.ini;
-        app.tray.ini                           = app.tray.root + L"\\guid-identity.ini";
-        bool saved                        = app.SaveSettings();
+        auto oldConfig                    = app.tray.profilePath;
+        app.tray.profilePath                           = app.tray.root + L"\\guid-identity.yml";
+        bool saved                        = app.tray.rules.config.Save(app.tray.profilePath);
         app.tray.rules.config.assignments.clear();
         app.LoadSettings();
         check(saved && app.tray.rules.config.iconMatch == L"path-guid" && PreviewGroup(app.tray.rules, identity) == L"GUID group",
               L"path plus GUID matching mode and assignment persist through INI save and load");
-        app.tray.ini = oldConfig;
+        app.tray.profilePath = oldConfig;
         app.tray.rules.ResolveGroups(app.tray.icons);
         app.tray.FoldAssigned();
         check(app.tray.recovery.records.size() == 1 && !VisibleAtRuntime(identity.runtime),
@@ -1036,11 +1036,11 @@ static int UiSelfTest(bool layoutOnly) {
     RegisterClassW(&c);
     app.window      = CreateWindowW(c.lpszClassName, L"", 0, 0, 0, 0, 0, nullptr, nullptr, c.hInstance, nullptr);
     CaptureTimer::MakeDirectories(app.tray.root + L"\\native-ui-capture");
-    CaptureTimer::Initialize(app.window, app.tray.root + L"\\native-ui-capture", ReadText(app.tray.root + L"\\native-ui-capture\\groups.ini"));
+    CaptureTimer::Initialize(app.window, app.tray.root + L"\\native-ui-capture", {});
     CaptureTimer::OnSessionChange(WTS_SESSION_UNLOCK); // 按钮样例只调用模拟编码器。
     KillTimer(app.window, CaptureTimer::IntegratedTimer);
     if (layoutOnly) {
-        app.tray.ini = app.tray.root + L"\\layout-test.ini";
+        app.tray.profilePath = app.tray.root + L"\\layout-test.yml";
         std::wstring report;
         app.ShowSettings();
         if (!app.sheet.window) {
@@ -1065,7 +1065,7 @@ static int UiSelfTest(bool layoutOnly) {
         if (!result)
             ok = false;
     };
-    app.tray.ini = app.tray.root + L"\\ui-test-config.ini";
+    app.tray.profilePath = app.tray.root + L"\\ui-test-config.yml";
     app.tray.rules.config.assignments.clear();
     app.tray.rules.config.programAssignments.clear();
     app.tray.rules.config.pathAssignments.clear();
@@ -1079,7 +1079,7 @@ static int UiSelfTest(bool layoutOnly) {
         ok = false;
     if (!InspectorRegression(report))
         ok = false;
-    app.tray.ini = app.tray.root + L"\\ui-test-config.ini";
+    app.tray.profilePath = app.tray.root + L"\\ui-test-config.yml";
     app.tray.rules.config.assignments.clear();
     app.tray.rules.config.programAssignments.clear();
     app.tray.rules.config.pathAssignments.clear();
@@ -1089,7 +1089,7 @@ static int UiSelfTest(bool layoutOnly) {
     app.tray.rules.config           = TrayConfig::Settings{};
     app.tray.rules.config.foldIcons = false;
     app.tray.rules.config.iconMatch = L"path-class-id";
-    app.SaveSettings();
+    app.tray.rules.config.Save(app.tray.profilePath);
     app.ShowSettings();
     check(app.sheet.window && IsWindowVisible(app.sheet.window) && ListView_GetItemCount(app.sheet.list) > 0,
           L"settings window visible with detected program icons");
@@ -1180,16 +1180,16 @@ static int UiSelfTest(bool layoutOnly) {
     RECT expected             = app.sheet.Placement();
     SetWindowPos(app.sheet.window, nullptr, expected.left, expected.top, 0, 0, SWP_NOSIZE | SWP_NOZORDER);
     app.sheet.RememberPosition();
-    auto beforeClose = ReadText(app.tray.ini);
+    auto beforeClose = ReadText(app.tray.profilePath);
     SetWindowTextW(app.sheet.group, L"不保存的分组");
     SendMessageW(app.sheet.pages[GroupsPage], WM_COMMAND, MAKEWPARAM(IDC_GROUP, CBN_EDITCHANGE), (LPARAM)app.sheet.group);
-    check(app.sheet.ApplyGroupEdit() && PreviewGroup(app.sheet.edit.draft, a) == L"不保存的分组" && ReadText(app.tray.ini) == beforeClose,
+    check(app.sheet.ApplyGroupEdit() && PreviewGroup(app.sheet.edit.draft, a) == L"不保存的分组" && ReadText(app.tray.profilePath) == beforeClose,
           L"editing again changes only the draft before closing");
     SetDlgItemInt(app.sheet.pages[1], IDC_PANEL_WIDTH, 540, FALSE);
     SendMessageW(app.sheet.window, WM_CLOSE, 0, 0);
     app.LoadSettings();
     check(app.tray.rules.config.panel.width != 540, L"cancel discards unapplied panel appearance edits");
-    check(PreviewGroup(app.tray.rules, a).empty() && ReadText(app.tray.ini).find(L"不保存的分组") == std::wstring::npos,
+    check(PreviewGroup(app.tray.rules, a).empty() && ReadText(app.tray.profilePath).find(L"不保存的分组") == std::wstring::npos,
           L"closing remembers position without saving unapplied group edits");
     app.ShowSettings();
     RECT actual;
@@ -1227,7 +1227,7 @@ static int UiSelfTest(bool layoutOnly) {
     applyKey.message = WM_KEYDOWN;
     applyKey.wParam  = VK_RETURN;
     check(app.sheet.Process(applyKey) != FALSE, L"system Apply button retains native Enter-key behavior");
-    check(app.sheet.window && ReadText(app.tray.ini).find(L"FoldOriginalIcons=0") != std::wstring::npos &&
+    check(app.sheet.window && ReadText(app.tray.profilePath).find(L"fold_original_icons: false") != std::wstring::npos &&
               !IsWindowEnabled(GetDlgItem(app.sheet.window, IDC_APPLY)),
           L"Apply persists settings and refreshes the native dialog");
     app.tray.rules.config.foldIcons = previousFold;
@@ -1288,7 +1288,7 @@ static int UiSelfTest(bool layoutOnly) {
     if (app.sheet.window)
         SendMessageW(app.sheet.window, WM_CLOSE, 0, 0);
     // Real Explorer icons owned only by the test: exactly one T despite many groups.
-    app.plugins.Configure(app, ReadText(app.tray.ini), false);
+    app.plugins.Configure(app, app.LoadSettings().value(), false);
     testingOwnIcons = true;
     WaitForButtonIcon(1);
     auto tray  = app.tray.ReadTray();
@@ -1319,7 +1319,7 @@ static int UiSelfTest(bool layoutOnly) {
 int WINAPI wWinMain(HINSTANCE, HINSTANCE, LPWSTR command, int) {
     app.tray.root = ExePath();
     app.tray.root.resize(app.tray.root.find_last_of(L'\\'));
-    app.tray.ini           = app.tray.root + L"\\groups.ini";
+    app.tray.profilePath           = app.tray.root + L"\\groups.yml";
     app.tray.recovery.path = app.tray.root + L"\\restore-icons.ini";
     SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
     std::wstring mode = Trim(command ? command : L"");

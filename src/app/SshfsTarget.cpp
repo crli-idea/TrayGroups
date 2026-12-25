@@ -28,10 +28,8 @@ SshfsTarget SshfsTarget::Mapping(std::wstring drive, const std::wstring& remote)
     return {drive, remote, login, port};
 }
 
-SshfsSelection SshfsSelection::Parse(const std::wstring& text) {
-    auto  ini     = PortableIni::PluginSections(text);
-    auto& options = ini[L"[sshfs]"];
-    if (ini[L"[plugins]"].Get(L"sshfs", options.Get(L"enabled")) != L"1")
+SshfsSelection SshfsSelection::Parse(const Config::Node& options) {
+    if (!options.Flag(L"enabled"))
         return {};
     auto drive = options.Get(L"drive"), remote = options.Get(L"remote");
     return {drive.empty() && remote.empty(), SshfsTarget::Mapping(drive, remote)};

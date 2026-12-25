@@ -16,12 +16,12 @@ static void OpenTrayText(Application& app, const std::wstring& path) {
 static void ToggleLogging(Application& app) {
     bool previous = DebugLog::enabled.load();
     DebugLog::Write(L"DEBUG logging disabled");
-    DebugLog::enabled = !previous;
-    if (!app.SaveSettings()) {
-        DebugLog::enabled                  = previous;
-        app.tray.rules.config.debugLogging = previous;
+    Config::Transaction change(app.tray.profilePath);
+    change.root[L"host"].FlagTo(L"debug_logging", !previous);
+    if (!change.Save()) {
         MessageBoxW(app.window, L"无法保存日志开关", L"TrayGroups", MB_ICONERROR);
     } else {
+        app.tray.rules.config.debugLogging = DebugLog::enabled = !previous;
         DebugLog::Write(L"DEBUG logging enabled");
     }
 }
@@ -33,7 +33,7 @@ struct HostAction {
 };
 constexpr HostAction actions[]{
     {ReloadCommand, L"重新加载配置并刷新", [](Application& app) { PostMessageW(app.window, RefreshApp, 0, 0); }},
-    {EditConfigCommand, L"编辑 groups.ini 配置文件", [](Application& app) { OpenTrayText(app, app.tray.ini); }},
+    {EditConfigCommand, L"编辑 groups.yml 配置文件", [](Application& app) { OpenTrayText(app, app.tray.profilePath); }},
     {OpenLogCommand, L"打开本地调试日志", [](Application& app) { OpenTrayText(app, DebugLog::path); }},
     {ToggleLogCommand, L"记录本地调试日志", ToggleLogging},
     {ExitCommand, L"退出（恢复原图标）", [](Application& app) { PostMessageW(app.window, StopApp, 0, 0); }},

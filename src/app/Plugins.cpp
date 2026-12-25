@@ -86,7 +86,7 @@ std::wstring Plugins::Module::Open(Application& app) {
         extension = api;
     } else {
         using Query = const Plugin*(WINAPI*)(DWORD, size_t, size_t, void (*)(const std::wstring&));
-        auto query  = reinterpret_cast<Query>(GetProcAddress(dll, "TrayGroupsFeatureV2"));
+        auto query  = reinterpret_cast<Query>(GetProcAddress(dll, "TrayGroupsFeatureV3"));
         auto api    = query ? query(__GNUC__ * 100 + __GNUC_MINOR__, sizeof(FeatureHost), sizeof(Plugin), DebugLog::Write) : nullptr;
         if (!api || api->id != Id() || (Id() == PluginId::Capture && !api->capture) || (Id() == PluginId::Wallpaper && !api->wallpaper) ||
             (Id() == PluginId::Groups && !api->groups))
@@ -98,10 +98,10 @@ std::wstring Plugins::Module::Open(Application& app) {
     return {};
 }
 
-std::wstring Plugins::Module::Load(Application& app, const std::wstring& text) {
+std::wstring Plugins::Module::Load(Application& app, const Config::Node& profile) {
     auto error = Loaded() ? std::wstring{} : Open(app);
     if (feature && feature->validate)
-        if (auto reason = feature->validate(text))
+        if (auto reason = feature->validate(profile.Plugin(Lower(key))))
             return reason;
     return error;
 }
@@ -121,12 +121,12 @@ void Plugins::Module::Unload(bool stop) {
 std::optional<int> Plugins::Helper(Application& app, const std::wstring& args) {
     if (!args.starts_with(L"--sshfs-"))
         return {};
-    auto item = std::ranges::find(builtins, ToggleId(PluginId::Sshfs), &Module::command);
-    auto text = TraySupport::ReadText(app.tray.ini);
-    auto ini  = PortableIni::PluginSections(text);
-    if (item == std::end(builtins) || ini[L"[plugins]"].Get(L"sshfs", ini[L"[sshfs]"].Get(L"enabled")) != L"1" || !item->Load(app, text).empty())
+    auto         item = std::ranges::find(builtins, ToggleId(PluginId::Sshfs), &Module::command);
+    Config::Node profile;
+    if (item == std::end(builtins) || !Config::Read(app.tray.profilePath, profile) || !profile.Plugin(L"sshfs").Flag(L"enabled") ||
+        !item->Load(app, profile).empty())
         return ERROR_INVALID_PARAMETER;
-    return item->feature->helper ? item->feature->helper(args, app.tray.ini) : ERROR_PROC_NOT_FOUND;
+    return item->feature->helper ? item->feature->helper(args, profile.Plugin(L"sshfs")) : ERROR_PROC_NOT_FOUND;
 }
 
 bool Plugins::TrayActive() const {
@@ -163,30 +163,28 @@ void Plugins::Scan(const std::wstring& root) {
     std::erase_if(extensions, [&](const auto& entry) { return !entry.second.Loaded() && !present.contains(entry.first); });
 }
 
-void Plugins::Configure(Application& app, const std::wstring& text, bool reload) {
+void Plugins::Configure(Application& app, const Config::Node& profile, bool reload) {
     if (InCallback())
         return;
     if (!started)
         Bootstrap(app.tray.root);
     Scan(app.tray.root);
-    Call        guard(*this);
-    auto        ini      = PortableIni::PluginSections(text);
-    const auto& switches = ini[L"[plugins]"];
-    auto        load     = [&](Module& item, const std::wstring& fallback) {
-        if (switches.Get(Lower(item.key), fallback) != L"1")
+    Call guard(*this);
+    auto load = [&](Module& item, bool fallback) {
+        if (!profile.Plugin(Lower(item.key)).Flag(L"enabled", fallback))
             return false;
-        auto error = item.Load(app, text);
+        auto error = item.Load(app, profile);
         if (!error.empty())
             app.LogError(error);
         return error.empty();
     };
     for (auto& [key, item] : extensions)
-        if (!load(item, item.command == TrayIconToggle ? L"1" : L"0"))
+        if (!load(item, item.command == TrayIconToggle))
             item.Unload();
 
     PluginSet next;
     for (auto& item : builtins)
-        if (load(item, item.Id() == PluginId::Sshfs ? ini[L"[sshfs]"].Get(L"enabled") : L"1"))
+        if (load(item, item.Id() != PluginId::Sshfs))
             next.items[item.Index()] = item.feature;
 
     // 先销毁借用了旧接口的窗口，再停止插件，最后释放 DLL。
@@ -203,9 +201,9 @@ void Plugins::Configure(Application& app, const std::wstring& text, bool reload)
             if (was && !reload)
                 continue;
             if (plugin->configure)
-                plugin->configure(app, text, !was);
-            if (item.Id() == PluginId::Groups)
-                plugin->groups->configure(app.tray, !was);
+                plugin->configure(app, profile.Plugin(Lower(item.key)), !was);
+            if (item.Id() == PluginId::Groups && (was || app.tray.recovery.Complete()))
+                app.tray.Refresh(was && !app.tray.rules.config.foldIcons);
         } else {
             if (was && item.Id() == PluginId::Groups && app.Running())
                 app.DisableGroups();
@@ -265,12 +263,12 @@ void Plugins::Toggle(Application& app, Module& item) {
         MessageBoxW(owner, L"请先完成截图或更新任务，并应用或取消正在编辑的设置。", L"插件", MB_ICONINFORMATION);
         return;
     }
-    PortableIni::Transaction change(app.tray.ini);
-    bool                     on = !item.Loaded();
-    PortableIni::SetFlag(change.text, L"[Plugins]", item.key, on);
+    Config::Transaction change(app.tray.profilePath);
+    bool                on = !item.Loaded();
+    change.root[L"plugins"][Lower(item.key)].FlagTo(L"enabled", on);
     {
         Call guard(*this);
-        auto error = on ? item.Load(app, change.text) : std::wstring{};
+        auto error = on ? item.Load(app, change.root) : std::wstring{};
         if (!error.empty() || !change.Save(error)) {
             if (on)
                 item.Unload(false);
@@ -283,7 +281,7 @@ void Plugins::Toggle(Application& app, Module& item) {
             return;
         }
     }
-    Configure(app, change.text, false);
+    Configure(app, change.root, false);
 }
 
 void Plugins::Command(Application& app, UINT command) {

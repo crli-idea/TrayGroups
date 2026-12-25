@@ -1,12 +1,12 @@
 #pragma once
 #include <windows.h>
 
-#include <string>
+#include "../config/Node.h"
 // 截图模块的公共接口：主程序只调用这些操作，调度和 PNG 编码留在 .cpp 中。
 // 除后台截图工作线程外，这些函数均由主窗口消息线程调用；本头文件不创建线程。
 namespace CaptureTimer {
 // 使用宿主窗口接收计时和完成消息；配置、截图目录以 directory 为便携根目录。
-void Initialize(HWND owner, const std::wstring& directory, const std::wstring& text);
+void Initialize(HWND owner, const std::wstring& directory, const Config::Node& options);
 // 宿主必须把这两种消息分别交回 OnCompletion / OnTimer，保持截图状态与 UI 同步。
 inline constexpr UINT IntegratedTimer = WM_APP + 30, IntegratedDone = WM_APP + 31;
 bool                  IsBusy();
@@ -18,12 +18,12 @@ struct Preferences {
 };
 Preferences GetPreferences();
 SIZE_T      PeakPrivateWorkingSet();
-bool        StagePreferences(const Preferences& value, std::wstring& text, std::wstring& error);
+bool        StagePreferences(const Preferences& value, Config::Node& options, std::wstring& error);
 void        ApplyPreferences(const Preferences& value);
 ULONGLONG   Now();
 void        OnTimer(ULONGLONG now = Now());
 void        Reschedule(ULONGLONG now = Now());
-void        ReloadPreferences(const std::wstring& text);
+void        ReloadPreferences(const Config::Node& options);
 // 锁屏跳过截图，解锁后按所选间隔重新对齐，不补拍错过的时间点。
 void OnSessionChange(WPARAM event);
 void OnCompletion(bool success);

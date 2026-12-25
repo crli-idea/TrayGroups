@@ -1,6 +1,6 @@
 #pragma once
 #include "../capture/CaptureTimer.h"
-#include "../config/PortableIni.h"
+#include "../config/Profile.h"
 #include "../session/TraySession.h"
 #include "../ui/WallpaperPage.h"
 #include "Plugins.h"
@@ -13,6 +13,7 @@ struct SettingsDraft {
     std::vector<TrayItem>            icons;
     std::vector<TrayPanel::Decision> rows;
     PluginSet                        plugins;
+    Config::Node                     baseline;
     void                             Populate(const TraySession& session, std::vector<TrayItem> scan) {
         session.Match(draft, scan);
         auto model = TrayPanel::Build(std::move(scan), draft.config);
@@ -56,20 +57,33 @@ struct SettingsDraft {
     }
     enum class Result { Applied, RefreshTray, InvalidCapture, SaveFailed };
     // 所有页共享一次文件提交。失败时保留草稿，常驻规则和截图计时器继续使用原值。
-    Result Apply(TrayIdentity::Grouping& live, bool logging, const std::wstring& ini, const std::wstring& directory, std::wstring& error) {
+    Result Apply(TrayIdentity::Grouping& live, bool logging, const std::wstring& path, const std::wstring& directory, std::wstring& error) {
         error.clear();
-        PortableIni::Transaction update(ini);
-        auto                     timer      = plugins.Capture();
-        auto                     desktop    = plugins.Wallpaper();
-        bool                     reschedule = timer && capture != timer->preferences();
-        if (reschedule && !timer->stage(capture, update.text, error))
+        Config::Transaction update(path);
+        auto                timer      = plugins.Capture();
+        auto                desktop    = plugins.Wallpaper();
+        bool                reschedule = timer && capture != timer->preferences();
+        if (reschedule && !timer->stage(capture, update.root[L"plugins"][L"capture"], error))
             return Result::InvalidCapture;
         auto changes = plugins.Has(PluginId::Groups) ? Prepare(live, logging) : Changes{};
         if (changes.saveConfig)
-            update.text = draft.config.Merge(update.text);
-        bool saved = desktop ? desktop->apply(wallpaper, directory, error, &update) : update.Save(error);
-        if (!saved)
+            draft.config.Stage(update.root[L"plugins"][L"groups"]);
+        auto prepare        = [&] { return update.Prepare(error, &baseline); };
+        auto commit         = [&] { return update.Commit(error); };
+        bool savedWallpaper = desktop && wallpaper.Edited();
+        if (savedWallpaper) {
+            Wallpaper::Save save{update.root[L"plugins"][L"wallpaper"], prepare, commit};
+            if (!desktop->apply(wallpaper, directory, error, &save))
+                return Result::SaveFailed;
+        } else if (!prepare() || !commit())
             return Result::SaveFailed;
+        // 未编辑的插件可能已经被外部修改，不能用磁盘新值替换旧草稿的基线。
+        if (changes.saveConfig)
+            baseline[L"plugins"][L"groups"] = update.root.Plugin(L"groups");
+        if (reschedule)
+            baseline[L"plugins"][L"capture"] = update.root.Plugin(L"capture");
+        if (savedWallpaper)
+            baseline[L"plugins"][L"wallpaper"] = update.root.Plugin(L"wallpaper");
         if (reschedule)
             timer->apply(capture);
         if (changes.saveConfig)

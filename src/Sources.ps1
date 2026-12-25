@@ -1,16 +1,18 @@
 param([switch]$Production, [switch]$All, [string]$Plugin)
 # The host keeps the read-only CLI and emergency recovery even with no DLLs.
 $shared = @(
-    'session\TraySession.cpp'
-    'session\TrayRecovery.cpp'
-    'config\TrayConfig.cpp'
+    'session\TrayProbe.cpp'
     'tray\TrayIdentity.cpp'
     'tray\TrayPanel.cpp'
-    'tray\TrayDiagnostics.cpp'
     'explorer\TrayAccess.cpp'
     'explorer\TrayGuid.cpp'
 )
 $modules = $shared + @(
+    'session\TraySession.cpp'
+    'session\TrayRecovery.cpp'
+    'config\TrayConfig.cpp'
+    'config\Profile.cpp'
+    'tray\TrayDiagnostics.cpp'
     'app\Plugins.cpp'
     'app\TrayMenu.cpp'
     'app\TrayGroups.cpp'

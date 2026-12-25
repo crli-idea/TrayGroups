@@ -2,7 +2,7 @@
 $build = Join-Path $PSScriptRoot 'build'
 $root = Join-Path $build ('plugins-test\' + [guid]::NewGuid().ToString('N'))
 $exe = Join-Path $root 'TrayGroups.exe'
-$ini = Join-Path $root 'groups.ini'
+$ini = Join-Path $root 'groups.yml'
 $dir = Join-Path $root 'plugins'
 $commands = [ordered]@{TrayIcon=3200; Groups=3100; Resources=3101; Capture=3102; Wallpaper=3103; Sshfs=3104; Update=3105}
 if (!('TrayGroupsDllTest' -as [type])) {
@@ -64,22 +64,24 @@ New-Item -ItemType Directory -Path $root -Force | Out-Null
 Copy-Item (Join-Path $build 'TrayGroups.exe') $exe
 $fixture = & "$PSScriptRoot\..\build-plugin.ps1" -Source "$PSScriptRoot\PluginFixture.cpp" -OutputDirectory $root
 @"
-[Settings]
-FoldOriginalIcons=0
-DebugLogging=1
-[SSHFS]
-Enabled=1
-Drive=Q:
-Remote=\\sshfs.k\fixture@unmapped.invalid
-[Capture]
-IntervalMinutes=1440
+host:
+  debug_logging: true
+plugins:
+  groups:
+    fold_original_icons: false
+  sshfs:
+    enabled: true
+    drive: 'Q:'
+    remote: '\\sshfs.k\fixture@unmapped.invalid'
+  capture:
+    interval_minutes: 1440 # preserve
 "@ | Set-Content -LiteralPath $ini -Encoding UTF8
 try {
     Start-Fixture
     foreach ($name in $commands.Keys) { Check-Module $name $true }
-    # A partial mapping must unload only SSHFS. Correcting the INI should bring it back.
+    # A partial mapping must unload only SSHFS. Correcting the YAML should bring it back.
     $profileText = Get-Content -LiteralPath $ini -Encoding UTF8 -Raw
-    $profileText.Replace('Drive=Q:', 'Drive=') | Set-Content -LiteralPath $ini -Encoding UTF8
+    $profileText.Replace("drive: 'Q:'", "drive: ''") | Set-Content -LiteralPath $ini -Encoding UTF8
     Send-HostCommand 0 0x8004
     foreach ($name in $commands.Keys) { Check-Module $name ($name -ne 'Sshfs') }
     $profileText | Set-Content -LiteralPath $ini -Encoding UTF8
@@ -115,15 +117,16 @@ try {
     Stop-Fixture
     Start-Fixture
     foreach ($name in $commands.Keys) { Check-Module $name $false }
+    if (!(Get-Content -LiteralPath $ini -Encoding UTF8 -Raw).Contains('interval_minutes: 1440 # preserve')) {throw 'Plugin switch lost comment'}
     'PASS all seven disabled settings persist across restart'
     # A wrong DLL under a trusted filename must not run its start hook.
     $update = Join-Path $dir 'Update.dll'
     Copy-Item -LiteralPath $fixture -Destination $update -Force
-    (Get-Content -LiteralPath $ini -Encoding UTF8 -Raw).Replace('Update=0','Update=1') | Set-Content -LiteralPath $ini -Encoding UTF8
+    (Get-Content -LiteralPath $ini -Encoding UTF8 -Raw) -replace '(update:\s+enabled: )false','$1true'  | Set-Content -LiteralPath $ini -Encoding UTF8
     Send-HostCommand 0 0x8004
     Check-Module Update $false
     if ([TrayGroupsDllTest]::GetProp($window,'TrayGroups.PluginFixture') -ne [IntPtr]::Zero) { throw 'Unexpected external start' }
-    (Get-Content -LiteralPath $ini -Encoding UTF8 -Raw).Replace('Update=1','Update=0') | Set-Content -LiteralPath $ini -Encoding UTF8
+    (Get-Content -LiteralPath $ini -Encoding UTF8 -Raw) -replace '(update:\s+enabled: )true','$1false'  | Set-Content -LiteralPath $ini -Encoding UTF8
     Copy-Item -LiteralPath (Join-Path $build 'plugins\Update.dll') -Destination $update -Force
     'PASS incompatible DLL rejected without disabling the host'
     Send-HostCommand 1

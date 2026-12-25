@@ -212,7 +212,7 @@ void Destroy(HWND page) {
     delete state;
 }
 
-INT_PTR Command(HWND page, WPARAM command) {
+INT_PTR Command(HWND page, WPARAM command, const Config::Node& options) {
     auto state = Get(page);
     if (!state || state->filling)
         return FALSE;
@@ -251,10 +251,10 @@ INT_PTR Command(HWND page, WPARAM command) {
     case IDC_WALL_DEFAULT: {
         const auto& rect       = row.monitor.rect;
         bool        useDefault = command == IDC_WALL_DEFAULT;
-        auto        path =
-            useDefault ? Wallpaper::DefaultImage(state->directory, rect.right - rect.left, rect.bottom - rect.top) : Browse(page, row.Image());
+        auto        path       = useDefault ? Wallpaper::DefaultImage(state->directory, rect.right - rect.left, rect.bottom - rect.top, options)
+                                            : Browse(page, row.Image());
         if (useDefault && (path.empty() || GetFileAttributesW(path.c_str()) == INVALID_FILE_ATTRIBUTES)) {
-            Status(page, L"该分辨率的默认图片未配置或不存在，请检查程序旁 groups.ini。");
+            Status(page, L"该分辨率的默认图片未配置或不存在，请检查程序旁 groups.yml。");
             return TRUE;
         }
         if (path.empty())

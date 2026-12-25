@@ -231,7 +231,7 @@ static void JournalTests() {
     app.RestoreAllOwnedIcons();
     Check(!PresentHidden(8101) && PresentHidden(8102) && app.tray.recovery.records.empty(),
           L"Restore All imports the disk journal and preserves the pre-hidden icon");
-    Check(ReadText(app.tray.ini).find(L"CustomSetting=keep") != std::wstring::npos && ReadText(app.tray.ini).find(L"FoldOriginalIcons=0") != std::wstring::npos,
+    Check(ReadText(app.tray.profilePath).find(L"custom: keep") != std::wstring::npos && ReadText(app.tray.profilePath).find(L"fold_original_icons: false") != std::wstring::npos,
           L"restore pauses folding without overwriting unrelated settings");
     Hidden missing       = Record(a);
     missing.runtime.id   = 8199;
@@ -368,6 +368,7 @@ static void PortableTests(HINSTANCE instance, const std::wstring& binary) {
           L"production executable copied to isolated portable folder");
     std::wstring config =
         L"[Settings]\nFoldOriginalIcons=1\nDebugLogging=1\n[Icons]\n" + IconKey(a, L"path-guid") + L"=Test\n" + IconKey(b, L"path-guid") + L"=Test\n";
+    DeleteFileW(Config::Path(folder).c_str());
     WriteText(folder + L"\\groups.ini", config);
     for (bool crash : {true, false}) {
         PROCESS_INFORMATION p         = StartPortable(folder, L"--background");
@@ -395,8 +396,9 @@ static void PortableTests(HINSTANCE instance, const std::wstring& binary) {
                     PostMessageW(host, WM_COMMAND, ToggleId(PluginId::Groups), 0);
                     Check(Until([&] { return VisibleAtRuntime(a.runtime) && PresentHidden(8102); }),
                           L"disabling Groups restores the owned icon and leaves the originally hidden one alone");
-                    auto saved = ReadText(folder + L"\\groups.ini");
-                    Check(PortableIni::Section(saved, L"[plugins]")[L"groups"] == L"0" && saved.find(L"FoldOriginalIcons=1") != saved.npos,
+                    Config::Node saved;
+                    Check(Config::Read(Config::Path(folder), saved) && !saved.Plugin(L"groups").Flag(L"enabled", true) &&
+                              saved.Plugin(L"groups").Flag(L"fold_original_icons") && ReadText(folder + L"\\groups.ini") == config,
                           L"the persistent plugin switch preserves the folding preference");
                     PostMessageW(host, WM_COMMAND, ToggleId(PluginId::Groups), 0);
                     Check(Until([] { return PresentHidden(8101); }), L"re-enabling Groups folds the original assignment again");
@@ -464,7 +466,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, LPWSTR, int) {
     std::wstring binary = path + L"\\TrayGroups.exe";
     app.tray.root            = path + L"\\recovery-lifecycle";
     CaptureTimer::MakeDirectories(app.tray.root);
-    app.tray.ini           = app.tray.root + L"\\groups.ini";
+    app.tray.profilePath           = app.tray.root + L"\\groups.yml";
     app.tray.recovery.path = app.tray.root + L"\\restore-icons.ini";
     if (FindWindowW(Update::HostClass, nullptr)) {
         WriteText(app.tray.root + L"\\report.txt", L"FAIL: close the production app before lifecycle tests\n");
@@ -477,7 +479,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, LPWSTR, int) {
           L"isolated visible and pre-hidden icons registered");
     RecreatedIconTest(instance);
     BatchVisibilityTests();
-    WriteText(app.tray.ini, L"[Settings]\nFoldOriginalIcons=1\nCustomSetting=keep\n");
+    WriteText(app.tray.profilePath, L"plugins:\n  groups:\n    fold_original_icons: true\n    custom: keep\n");
     JournalTests();
     PortableTests(instance, binary);
     auto after     = Explorer::ReadLocations(app.tray.recovery.records);

@@ -5,14 +5,14 @@ $captureOutput = Join-Path $PSScriptRoot '..\build\capture'
 New-Item -ItemType Directory -Path $captureOutput -Force | Out-Null
 . (Join-Path $projectRoot 'test\GuiResources.ps1')
 $guiResource = New-TestGuiResource $mingwBin $projectRoot $captureOutput
-& $compiler @compileFlags -s -municode -mwindows '-Wl,--nxcompat,--dynamicbase' -o "$captureOutput\ScreenCaptureTimer.tests.exe" "$PSScriptRoot\ScreenCaptureTimer.tests.cpp" $guiResource -lz -lwtsapi32 -ladvapi32 -lshell32 -luser32 -lgdi32 -lpsapi -lcomctl32 -luxtheme
+& $compiler @compileFlags -s -municode -mwindows '-Wl,--nxcompat,--dynamicbase' -o "$captureOutput\ScreenCaptureTimer.tests.exe" "$PSScriptRoot\ScreenCaptureTimer.tests.cpp" $guiResource -lpng16 -lz -lwtsapi32 -ladvapi32 -lshell32 -luser32 -lgdi32 -lpsapi -lcomctl32 -luxtheme
 if ($LASTEXITCODE -ne 0) { throw 'Test build failed.' }
 $testProcess = Start-Process -FilePath "$captureOutput\ScreenCaptureTimer.tests.exe" -WindowStyle Hidden -PassThru
 if (-not $testProcess.WaitForExit(25000)) { throw 'Test timeout.' }
 if ($testProcess.ExitCode -ne 0) { throw 'Test failed; see reports in test directory.' }
 Get-Content -LiteralPath "$captureOutput\native-self-test.txt"
 
-# Decode with Windows independently of the zlib encoder, including chunk and strip boundaries.
+# Decode with Windows independently of the libpng encoder, including chunk and strip boundaries.
 Add-Type -AssemblyName System.Drawing
 $png = [Drawing.Bitmap]::new("$captureOutput\encoder-test.png")
 $duplicate = [Drawing.Bitmap]::new("$captureOutput\encoder-test_2.png")

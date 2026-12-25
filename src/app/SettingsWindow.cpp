@@ -15,7 +15,7 @@ static constexpr int templates[] = {IDD_GROUPS, IDD_APPEARANCE, IDD_CAPTURE, IDD
 static_assert(std::size(templates) == SettingsPageCount);
 void SettingsWindow::RememberPosition() const {
     RECT r;
-    if (!IsIconic(window) && GetWindowRect(window, &r) && !session->rules.config.SaveWindowPosition(session->ini, r.left, r.top))
+    if (!IsIconic(window) && GetWindowRect(window, &r) && !session->rules.config.SaveWindowPosition(session->profilePath, r.left, r.top))
         session->LogError(L"无法保存设置窗口位置");
 }
 
@@ -137,7 +137,7 @@ bool SettingsWindow::Apply(bool closing) {
         edit.draft.config.foldIcons = Button_GetCheck(fold) == BST_CHECKED;
     std::wstring error;
     using Result = SettingsDraft::Result;
-    auto result  = edit.Apply(session->rules, DebugLog::enabled.load(), session->ini, session->root, error);
+    auto result  = edit.Apply(session->rules, DebugLog::enabled.load(), session->profilePath, session->root, error);
     if (result == Result::InvalidCapture || result == Result::SaveFailed) {
         bool capture = result == Result::InvalidCapture;
         if (capture)
@@ -180,8 +180,14 @@ INT_PTR CALLBACK SettingsWindow::PageProc(HWND page, UINT message, WPARAM w, LPA
     bool wallpaper = page == state->pages[MonitorsPage];
     if (message == WM_DESTROY && wallpaper)
         state->edit.plugins.Wallpaper()->destroy(page);
-    if (message == WM_COMMAND)
-        return wallpaper ? state->edit.plugins.Wallpaper()->command(page, w) : state->Command(page, w);
+    if (message == WM_COMMAND) {
+        if (!wallpaper)
+            return state->Command(page, w);
+        Config::Node profile;
+        if (LOWORD(w) == IDC_WALL_DEFAULT)
+            Config::Read(state->session->profilePath, profile);
+        return state->edit.plugins.Wallpaper()->command(page, w, profile.Plugin(L"wallpaper"));
+    }
     if (message != WM_NOTIFY)
         return FALSE;
     const auto& header = *(NMHDR*)l;
@@ -307,11 +313,13 @@ RECT SettingsWindow::Placement() const {
 void SettingsWindow::Reload(bool restoreOnly) {
     if (!window)
         return;
-    if (restoreOnly)
+    if (restoreOnly) {
         edit.draft.config.foldIcons = false;
-    else {
+        edit.baseline[L"plugins"][L"groups"].FlagTo(L"fold_original_icons", false);
+    } else {
         filling    = true;
         edit.draft = session->rules;
+        Config::Read(session->profilePath, edit.baseline);
         if (pages[CapturePage])
             edit.capture = edit.plugins.Capture()->preferences();
         SyncOptions(false);

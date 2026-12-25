@@ -1,0 +1,46 @@
+# TrayGroups · UTF-8。手动修改后，右键 T → 重新加载配置并刷新。
+# Windows 路径推荐用单引号。每个插件的 enabled 独立控制加载。
+host:
+  debug_logging: true  # 本地调试日志
+  window: {}           # 关闭设置窗口时记录位置
+
+plugins:
+  trayicon:
+    enabled: true
+  groups:
+    enabled: true
+    fold_original_icons: true
+    icon_match: 'path-guid'
+    programs: {}       # 按程序名，例如 'app.exe': '工具'
+    paths: {}          # 按完整路径
+    icons: {}          # 单图标规则优先，空字符串表示明确取消分组
+    panel:
+      width: 420
+      icon_size: 28
+      columns: 4
+      show_names: true
+      show_capture: true
+    order:
+      - '效率工具'
+      - '影音娱乐'
+      - '连接服务'
+  capture:
+    enabled: true
+    output_directory: 'Captures'  # 相对程序目录
+    file_name_format: 'HH-mm'
+    interval_minutes: 10          # 1 到 1440 分钟，按本地时间对齐
+  wallpaper:
+    enabled: true
+    monitors: {}       # 已指定的显示器优先使用自己的壁纸
+    by_resolution:
+      '3840x2160': 'resources\wallpaper_4717x2984.jpg'
+      '1080x1920': 'resources\wallpaper_2832x4256.jpg'
+  sshfs:
+    enabled: false
+    # 两项留空自动发现本机持久密钥映射；同时指定则只监测该映射。
+    drive: ''
+    remote: ''
+  resources:
+    enabled: true
+  update:
+    enabled: true

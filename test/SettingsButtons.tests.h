@@ -153,7 +153,7 @@ static bool TrayMenuRegression(std::wstring &report, const TrayItem &fixture, bo
     check(choose(ToggleLogCommand) && DebugLog::enabled.load() != previousLogging,
           L"tray logging toggle switches the runtime preference");
     TrayConfig::Settings saved;
-    saved.Load(app.tray.ini);
+    saved.Load(app.tray.profilePath);
     auto updatedMenu = CreateRootMenu(app);
     check(saved.debugLogging == DebugLog::enabled.load() &&
               bool(GetMenuState(updatedMenu, ToggleLogCommand, MF_BYCOMMAND) & MF_CHECKED) ==
@@ -164,8 +164,8 @@ static bool TrayMenuRegression(std::wstring &report, const TrayItem &fixture, bo
 
     testOpenTrayText = RecordTrayText;
     trayTextRequest.clear();
-    check(choose(EditConfigCommand) && trayTextRequest == app.tray.ini,
-          L"tray Edit Config requests the active groups.ini");
+    check(choose(EditConfigCommand) && trayTextRequest == app.tray.profilePath,
+          L"tray Edit Config requests the active groups.yml");
     auto logPath = DebugLog::path;
     DebugLog::Initialize(app.tray.root);
     check(choose(OpenLogCommand) && trayTextRequest == DebugLog::path,
@@ -175,7 +175,7 @@ static bool TrayMenuRegression(std::wstring &report, const TrayItem &fixture, bo
     auto changed = app.tray.rules.config;
     changed.panel.width = 502;
     changed.iconMatch = L"path-class-tip";
-    check(changed.Save(app.tray.ini) && choose(ReloadCommand) &&
+    check(changed.Save(app.tray.profilePath) && choose(ReloadCommand) &&
               PumpButtonMessages([] { return app.tray.rules.config.panel.width == 502; }) &&
               GetDlgItemInt(app.sheet.pages[1], IDC_PANEL_WIDTH, nullptr, FALSE) == 502 &&
               SendMessageW(app.sheet.match, CB_GETCURSEL, 0, 0) == 2 &&
@@ -218,10 +218,10 @@ static bool TrayMenuRegression(std::wstring &report, const TrayItem &fixture, bo
     CaptureTimer::locked = locked;
 
     auto image = app.tray.root + L"\\menu-wallpaper.bmp";
-    auto defaults = PortableIni::Path(app.tray.root);
+    auto defaults = app.tray.profilePath;
     auto savedDefaults = ReadText(defaults);
     bool wallFixture = WallpaperTest::MakeImage(image) &&
-                       WriteText(defaults, L"[ByResolution]\n640x480=menu-wallpaper.bmp\n");
+                       WriteText(defaults, L"plugins:\n  wallpaper:\n    by_resolution:\n      640x480: menu-wallpaper.bmp\n");
     if (wallFixture) {
         WallpaperTest::Backend backend;
         WallpaperTest::snapshot = WallpaperTest::Fixture(L"");
@@ -269,7 +269,7 @@ static bool SettingsButtonsRegression(std::wstring &report) {
     app.tray.rules.config = TrayConfig::Settings{};
     app.tray.rules.config.iconMatch = L"path-class-id";
     app.tray.rules.config.foldIcons = false;
-    app.tray.rules.config.Save(app.tray.ini);
+    app.tray.rules.config.Save(app.tray.profilePath);
     NOTIFYICONDATAW notification = {};
     notification.cbSize = sizeof(notification);
     notification.hWnd = app.window;
@@ -462,7 +462,7 @@ static bool SettingsButtonsRegression(std::wstring &report) {
             DestroyWindow(app.sheet.window);
     }
     app.tray.rules.config.panel.showCapture = true;
-    app.tray.rules.config.Save(app.tray.ini);
+    app.tray.rules.config.Save(app.tray.profilePath);
     app.ShowGroups();
     SendMessageW(GetDlgItem(app.panel.window, IDC_CAPTURE_SETTINGS), BM_CLICK, 0, 0);
     check(PumpButtonMessages([] { return app.sheet.window != nullptr; }) && !app.panel.window &&
@@ -481,7 +481,7 @@ static bool SettingsButtonsRegression(std::wstring &report) {
     CaptureTimer::testCapture = encoder;
     if (row >= 0) {
         app.tray.rules.config.foldIcons = true;
-        app.tray.rules.config.Save(app.tray.ini);
+        app.tray.rules.config.Save(app.tray.profilePath);
         app.tray.Refresh(true);
         bool hiddenFixture = !VisibleAtRuntime(fixture.runtime);
         app.ShowGroups();
@@ -501,7 +501,7 @@ static bool SettingsButtonsRegression(std::wstring &report) {
     app.tray.recovery.path = previousRecovery;
     app.tray.rules.config = previous;
     app.tray.rules.bindings = previousMatch;
-    app.tray.rules.config.Save(app.tray.ini);
+    app.tray.rules.config.Save(app.tray.profilePath);
     app.tray.icons.clear();
     return ok;
 }

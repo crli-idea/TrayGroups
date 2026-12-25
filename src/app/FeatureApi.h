@@ -1,5 +1,6 @@
 #pragma once
 #include "../common/Win32.h"
+#include "../config/Node.h"
 #include "../ui/TraySettingsIds.h"
 #include "AppEvents.h"
 #include <optional>
@@ -39,6 +40,7 @@ struct FeatureHost {
     virtual void                ShowSettings(int page)                = 0;
     virtual void                LogError(const std::wstring& message) = 0;
     virtual LRESULT             RequestExit()                         = 0;
+    virtual Config::Node        WallpaperSettings() const             = 0;
     virtual void                RefreshStatus()                       = 0;
 };
 
@@ -57,16 +59,16 @@ enum class PluginId { Groups, Resources, Capture, Wallpaper, Sshfs, Update, Coun
 // receive events. The host keeps the recovery journal alive through shutdown.
 struct Plugin {
     PluginId id;
-    const wchar_t* (*validate)(const std::wstring&) = nullptr;
+    const wchar_t* (*validate)(const Config::Node&) = nullptr;
     std::span<const MenuAction> actions{};
     void (*menu)(HMENU)                                                   = nullptr;
-    void (*configure)(FeatureHost&, const std::wstring&, bool start)      = nullptr;
+    void (*configure)(FeatureHost&, const Config::Node&, bool start)      = nullptr;
     void (*stop)()                                                        = nullptr;
     std::optional<LRESULT> (*message)(FeatureHost&, UINT, WPARAM, LPARAM) = nullptr;
     bool (*busy)()                                                        = nullptr;
     bool (*preventUnload)()                                               = nullptr;
     void (*prepareStop)()                                                 = nullptr;
-    int (*helper)(const std::wstring&, const std::wstring&)               = nullptr;
+    int (*helper)(const std::wstring&, const Config::Node&)               = nullptr;
     const CaptureApi*   capture{};
     const WallpaperApi* wallpaper{};
     const GroupApi*     groups{};

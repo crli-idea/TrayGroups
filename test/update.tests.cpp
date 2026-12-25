@@ -35,9 +35,9 @@ int wmain(int argc, wchar_t **argv) {
         return 2;
     std::wstring root = argv[1], target = root + L"\\TrayGroups.exe", data = root + L"\\data";
     CreateDirectoryW(data.c_str(), nullptr);
-    auto ini = root + L"\\groups.ini", capture = root + L"\\Captures.png",
+    auto ini = root + L"\\groups.yml", capture = root + L"\\Captures.png",
          wallpaper = root + L"\\wallpaper.jpg";
-    WriteText(ini, L"[Icons]\nkeep=工具");
+    WriteText(ini, L"plugins:\n  groups:\n    icons:\n      keep: 工具");
     WriteText(capture, L"capture");
     WriteText(wallpaper, L"wallpaper");
     WriteText(target, L"original");
@@ -92,7 +92,7 @@ int wmain(int argc, wchar_t **argv) {
     Check(apply() && starts == 3 && MatchesVersion(target, r.version) &&
               ReadText(data + L"\\backup\\TrayGroups-previous.exe") == L"original",
           "successful install keeps backup and launches new EXE");
-    Check(ReadText(ini) == L"[Icons]\nkeep=工具" && ReadText(capture) == L"capture" &&
+    Check(ReadText(ini) == L"plugins:\n  groups:\n    icons:\n      keep: 工具" && ReadText(capture) == L"capture" &&
               ReadText(wallpaper) == L"wallpaper",
           "configuration and personal files survive rollback and install");
     DestroyWindow(window);

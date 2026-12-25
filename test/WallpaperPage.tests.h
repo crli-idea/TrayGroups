@@ -20,10 +20,10 @@ static std::vector<HWND> WallpaperMarkers() {
     return windows;
 }
 static bool WallpaperPageButtons(std::wstring& report) {
-    auto previousConfigPath = app.tray.ini;
-    app.tray.ini                 = PortableIni::Path(app.tray.root);
-    auto originalConfig     = ReadText(app.tray.ini);
-    WriteText(app.tray.ini, ReadText(previousConfigPath));
+    auto previousConfigPath = app.tray.profilePath;
+    app.tray.profilePath                 = Config::Path(app.tray.root);
+    auto originalConfig     = ReadText(app.tray.profilePath);
+    WriteText(app.tray.profilePath, ReadText(previousConfigPath));
     bool ok    = true;
     auto check = [&](bool condition, const wchar_t* name) {
         report += (condition ? L"PASS: " : L"FAIL: ") + std::wstring(name) + L"\n";
@@ -80,9 +80,9 @@ static bool WallpaperPageButtons(std::wstring& report) {
         check(!IsWindowEnabled(GetDlgItem(page, IDC_WALL_BROWSE)) && !IsWindowEnabled(GetDlgItem(page, IDC_WALL_IMAGE)),
               L"offline monitor cannot accept a wallpaper edit or open the file picker");
         select(0);
-        auto defaults      = PortableIni::Path(app.tray.root);
+        auto defaults      = Config::Path(app.tray.root);
         auto savedDefaults = ReadText(defaults);
-        WriteText(defaults, L"[ByResolution]\n640x480=wall-ui-b.bmp\n");
+        WriteText(defaults, L"plugins:\n  wallpaper:\n    by_resolution:\n      640x480: wall-ui-b.bmp\n");
         SendMessageW(GetDlgItem(page, IDC_WALL_DEFAULT), BM_CLICK, 0, 0);
         check(ControlText(GetDlgItem(page, IDC_WALL_IMAGE)) == second && WallpaperTest::writes.empty(),
               L"Default Image button selects the resolution-matched portable picture without "
@@ -115,7 +115,7 @@ static bool WallpaperPageButtons(std::wstring& report) {
               L"independent wallpaper edits cannot silently use the global span mode");
         SendDlgItemMessageW(page, IDC_WALL_POSITION, CB_SETCURSEL, DWPOS_FIT, 0);
         SendMessageW(page, WM_COMMAND, MAKEWPARAM(IDC_WALL_POSITION, CBN_SELCHANGE), 0);
-        check(app.sheet.edit.wallpaper.Apply(app.tray.root, error) && WallpaperTest::writes.size() == 1 &&
+        check(PropSheet_Apply(app.sheet.window) && WallpaperTest::writes.size() == 1 &&
                   WallpaperTest::writes[0].first == WallpaperTest::snapshot.monitors[0].devicePath &&
                   WallpaperTest::snapshot.monitors[1].image == first && WallpaperTest::snapshot.position == DWPOS_FIT,
               L"wallpaper Apply targets exactly the edited device and applies explicitly selected "
@@ -183,7 +183,7 @@ static bool WallpaperPageButtons(std::wstring& report) {
     }
     DeleteFileW(first.c_str());
     DeleteFileW(second.c_str());
-    WriteText(app.tray.ini, originalConfig);
-    app.tray.ini = previousConfigPath;
+    WriteText(app.tray.profilePath, originalConfig);
+    app.tray.profilePath = previousConfigPath;
     return ok;
 }

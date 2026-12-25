@@ -1,7 +1,6 @@
 #include "../common/Win32.h"
 
 #include "../common/DebugLog.h"
-#include "../config/PortableIni.h"
 #include "../explorer/Toolbar.h"
 #include "../explorer/TrayAccess.h"
 #include "TraySession.h"
@@ -10,22 +9,6 @@ using namespace TraySupport;
 using namespace TrayIdentity;
 using namespace Explorer;
 
-void TraySession::CloseClickOverflow() {
-    auto overflow = std::exchange(openedOverflow, nullptr);
-    if (!overflow || overflow != FindWindowW(L"NotifyIconOverflowWindow", nullptr))
-        return;
-    // Esc 只收起，不会在 Explorer 正自行收起时反向打开。
-    if (IsWindowVisible(overflow))
-        PostMessageW(overflow, WM_KEYDOWN, VK_ESCAPE, 1);
-}
-void TraySession::LogError(const std::wstring& s) {
-    lastError = s;
-    DebugLog::Write(L"ERROR " + s);
-    OutputDebugStringW((L"TrayGroups: " + s + L"\n").c_str());
-}
-std::vector<TrayItem> TraySession::ScanIcons(bool images, HWND exclude) const {
-    return TrayPanel::UniqueIcons(Explorer::ReadLocations(recovery.records, images), exclude);
-}
 std::vector<TrayItem> TraySession::ReadTray(bool includeImages, HWND exclude) {
     auto result = ScanIcons(includeImages, exclude);
     Match(rules, result);
@@ -94,7 +77,7 @@ void TraySession::ResolveAndRefine(const std::vector<TrayItem>& previous, std::v
         if (key.empty() || key.starts_with(L"path|") || key == icon.key || rules.config.assignments.count(key))
             continue;
         auto group = rules.config.assignments.at(icon.key);
-        if (!TrayConfig::RefineIconRule(ini, icon.key, key, group)) {
+        if (!TrayConfig::RefineIconRule(profilePath, icon.key, key, group)) {
             LogError(L"图标规则发生冲突，无法保存细分规则，请检查配置");
             continue;
         }
@@ -106,9 +89,6 @@ void TraySession::ResolveAndRefine(const std::vector<TrayItem>& previous, std::v
         rules.ResolveGroups(current);
 }
 // 分组折叠与取消分组。恢复日志负责持久化，本模块决定要处理哪些图标。
-bool TraySession::OwnsHidden(const TrayItem& i) const {
-    return std::any_of(recovery.records.begin(), recovery.records.end(), [&](const Hidden& h) { return !h.originalHidden && RecoveryMatches(h, i); });
-}
 void TraySession::FoldAssigned(bool recoveryLoaded) {
     // 退出/销毁阶段绝不重新折叠；写入恢复日志和看护握手必须发生在实际隐藏之前。
     if (!rules.config.foldIcons || phase != Phase::Running || (!recoveryLoaded && !ImportRecovery()))
@@ -173,16 +153,4 @@ void TraySession::FoldAssigned(bool recoveryLoaded) {
         return std::ranges::find(rejected, record.runtime) != rejected.end() && !RecoveryStillHidden(record, live);
     });
     WriteRecovery(true);
-}
-// 点击后有些程序会延迟重新显示图标。中间几次仅查看工具栏状态，
-// 旧命令号只用于提示需要重扫，绝不据此直接隐藏或恢复图标。
-bool TraySession::NeedsReFoldScan() const {
-    for (const auto& icon : icons) {
-        if (icon.group.empty() || icon.pending)
-            continue;
-        DWORD_PTR state = 0;
-        if (!(icon.state & TBSTATE_HIDDEN) || !Send(icon.toolbar, TB_GETSTATE, icon.command, 0, state) || state > 0xff || !(state & TBSTATE_HIDDEN))
-            return true;
-    }
-    return false;
 }

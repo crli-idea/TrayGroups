@@ -2,7 +2,7 @@
 
 #include "../common/DebugLog.h"
 #include "../common/DesktopState.h"
-#include "../config/PortableIni.h"
+
 #include "SshfsWatch.h"
 #include <tlhelp32.h>
 #include <winnetwk.h>
@@ -65,16 +65,18 @@ bool Saved(const SshfsTarget& target) {
 }
 
 DWORD ReadDirectory(const SshfsTarget& target) {
-    WIN32_FIND_DATAW file{};
-    HANDLE           search = FindFirstFileW((target.drive + L"\\*").c_str(), &file);
-    if (search == INVALID_HANDLE_VALUE) {
-        DWORD error = GetLastError();
-        return error == ERROR_FILE_NOT_FOUND ? ERROR_SUCCESS : error;
-    }
-    FindClose(search);
-    return ERROR_SUCCESS;
+    WIN32_FIND_DATAW                         file{};
+    NativeHandles::Unique<HANDLE, FindClose> search(FindFirstFileW((target.drive + L"\\*").c_str(), &file));
+    return search || GetLastError() == ERROR_FILE_NOT_FOUND ? ERROR_SUCCESS : GetLastError();
 }
-
+DWORD WaitChild(HANDLE cancel, HANDLE child, DWORD timeout) {
+    HANDLE events[]{cancel, child};
+    return WaitForMultipleObjects(2, events, FALSE, timeout);
+}
+DWORD ExitCode(HANDLE child) {
+    DWORD code;
+    return GetExitCodeProcess(child, &code) ? code : ERROR_GEN_FAILURE;
+}
 bool Reachable(const SshfsTarget& target, HANDLE cancel) {
     wchar_t system[MAX_PATH]{};
     if (!GetSystemDirectoryW(system, MAX_PATH))
@@ -85,13 +87,11 @@ bool Reachable(const SshfsTarget& target, HANDLE cancel) {
     auto sftp   = LaunchProcess(client, args, system, true);
     if (!sftp)
         return false;
-    HANDLE events[]{cancel, sftp};
-    if (WaitForMultipleObjects(2, events, FALSE, 7000) != WAIT_OBJECT_0 + 1) {
+    if (WaitChild(cancel, sftp, 7000) != WAIT_OBJECT_0 + 1) {
         TerminateProcess(sftp, ERROR_CANCELLED);
         return false;
     }
-    DWORD code;
-    return GetExitCodeProcess(sftp, &code) && code == 0;
+    return ExitCode(sftp) == 0;
 }
 
 DWORD Attach(SshfsTarget& target) {
@@ -160,7 +160,7 @@ bool SshfsTarget::Matches(const std::wstring& device) const {
     return end != device.npos && device.substr(end + 1) == remote.substr(1);
 }
 
-int SshfsWatch::Helper(const std::wstring& args, const std::wstring& config) {
+int SshfsWatch::Helper(const std::wstring& args, const Config::Node& config) {
     SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOOPENFILEERRORBOX);
     auto split = args.find(L' ');
     if (split == args.npos || args.size() < split + 4)
@@ -169,7 +169,7 @@ int SshfsWatch::Helper(const std::wstring& args, const std::wstring& config) {
     auto drive = args.substr(split + 1, 2);
     if (drive.front() < L'A' || drive.front() > L'Z' || drive[1] != L':')
         return ERROR_INVALID_PARAMETER;
-    auto target   = SshfsSelection::Parse(ReadText(config)).Resolve(drive, SshfsSelection::Saved(drive));
+    auto target   = SshfsSelection::Parse(config).Resolve(drive, SshfsSelection::Saved(drive));
     auto original = args.substr(split + 3);
     if (!target.Matches(original))
         return ERROR_INVALID_PARAMETER;
@@ -193,10 +193,13 @@ void SshfsWatch::Stop() {
     for (auto& [drive, watch] : drives)
         watch.Stop();
 }
-void SshfsWatch::Configure(HWND window, const std::wstring& text) {
+void SshfsWatch::Configure(HWND window, const Config::Node& options) {
     Stop();
-    selection = SshfsSelection::Parse(text);
-    if (!Configured())
+    selection = SshfsSelection::Parse(options);
+    Resume(window);
+}
+void SshfsWatch::Resume(HWND window) {
+    if (!Configured() || owner)
         return;
     owner = window;
     Scan();
@@ -252,6 +255,13 @@ DWORD WINAPI DriveWatch::Run(void* context) {
     return 0;
 }
 
+void DriveWatch::CancelProbes() {
+    for (auto& probe : probes) {
+        if (probe && WaitForSingleObject(probe, 0) == WAIT_TIMEOUT)
+            TerminateProcess(probe, ERROR_CANCELLED);
+        probe.Reset();
+    }
+}
 void DriveWatch::Monitor() {
     bool         healthy = false;
     std::wstring suspect;
@@ -273,8 +283,7 @@ void DriveWatch::Monitor() {
         if (repair) {
             if (WaitForSingleObject(repair, 0) == WAIT_TIMEOUT)
                 continue;
-            DWORD code = ERROR_GEN_FAILURE;
-            GetExitCodeProcess(repair, &code);
+            auto code = ExitCode(repair);
             repair.Reset();
             LogResult(L"repair returned", code);
             if (code == ERROR_BUSY && current == repairVolume) {
@@ -300,11 +309,7 @@ void DriveWatch::Monitor() {
         // Keep timed-out reads alive to detect recovery. Never stack more than
         // two requests on a blocked WinFsp volume, even during an outage.
         if (probeVolume != current) {
-            for (auto& stale : probes) {
-                if (stale)
-                    TerminateProcess(stale, ERROR_CANCELLED);
-                stale.Reset();
-            }
+            CancelProbes();
             probeVolume = current;
             healthy     = false;
             suspect.clear();
@@ -314,9 +319,7 @@ void DriveWatch::Monitor() {
             for (auto& stale : probes) {
                 if (!stale || WaitForSingleObject(stale, 0) != WAIT_OBJECT_0)
                     continue;
-                DWORD status;
-                if (GetExitCodeProcess(stale, &status) && status == NO_ERROR)
-                    success = true;
+                success |= ExitCode(stale) == NO_ERROR;
                 stale.Reset();
             }
             return success;
@@ -332,13 +335,11 @@ void DriveWatch::Monitor() {
                 suspect.clear();
                 continue;
             }
-            HANDLE events[]{cancel, probe};
-            auto   wait = WaitForMultipleObjects(2, events, FALSE, ProbeTimeout);
+            auto wait = WaitChild(cancel, probe, ProbeTimeout);
             if (wait == WAIT_OBJECT_0)
                 break;
             if (wait == WAIT_OBJECT_0 + 1) {
-                if (!GetExitCodeProcess(probe, &code))
-                    code = ERROR_GEN_FAILURE;
+                code = ExitCode(probe);
                 probe.Reset();
             } else if (wait != WAIT_TIMEOUT) {
                 suspect.clear();
@@ -390,15 +391,10 @@ void DriveWatch::Monitor() {
             repairVolume    = current;
             DebugLog::Write(L"SSHFS requesting guarded remount " + target.drive);
             // A completed repair wakes the worker immediately to verify the new volume.
-            HANDLE events[]{cancel, repair};
-            if (WaitForMultipleObjects(2, events, FALSE, 20000) == WAIT_OBJECT_0 + 1)
+            if (WaitChild(cancel, repair, 20000) == WAIT_OBJECT_0 + 1)
                 delay = 0;
         }
         suspect.clear();
     }
-    for (auto& probe : probes) {
-        if (probe && WaitForSingleObject(probe, 0) == WAIT_TIMEOUT)
-            TerminateProcess(probe, ERROR_CANCELLED);
-        probe.Reset();
-    }
+    CancelProbes();
 }

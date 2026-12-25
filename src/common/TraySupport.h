@@ -92,7 +92,10 @@ class PendingFile {
     template <class Writer> bool Create(const std::wstring& target, Writer write) {
         if (!temp.empty())
             return false;
-        auto                  name = target + L"." + std::to_wstring(GetCurrentProcessId()) + L"." + std::to_wstring(GetTickCount64()) + L".tmp";
+        // 一笔回滚中的事务可能仍持有旧临时文件，不能只用时钟区分同一进程内的提交。
+        static volatile LONG sequence = 0;
+        auto name = target + L"." + std::to_wstring(GetCurrentProcessId()) + L"." + std::to_wstring(GetTickCount64()) + L"." +
+                    std::to_wstring(InterlockedIncrement(&sequence)) + L".tmp";
         NativeHandles::Handle file(CreateFileW(name.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, nullptr));
         if (!file)
             return false;
@@ -159,6 +162,8 @@ inline bool ReadText(const std::wstring& path, std::wstring& text) {
     DWORD       got = 0;
     if (!ReadFile(file, bytes.data(), size.LowPart, &got, nullptr) || got != size.LowPart)
         return false;
+    if (got && !MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, bytes.data(), got, nullptr, 0))
+        return false;
     text = Wide(bytes);
     return !got || !text.empty();
 }
@@ -166,6 +171,14 @@ inline std::wstring ReadText(const std::wstring& path) {
     std::wstring text;
     ReadText(path, text);
     return text;
+}
+inline bool PrepareText(PendingFile& pending, const std::wstring& path, const std::wstring& text) {
+    auto bytes = TraySupport::Utf8(text);
+    return bytes.size() <= 1024 * 1024 && pending.Write(path, bytes.data(), (DWORD)bytes.size());
+}
+inline bool SaveText(const std::wstring& file, const std::wstring& text) {
+    PendingFile pending;
+    return PrepareText(pending, file, text) && pending.Commit(file);
 }
 inline std::wstring Escape(std::wstring s) {
     for (auto& c : s)

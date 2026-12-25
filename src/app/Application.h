@@ -13,25 +13,31 @@ HMENU CreateRootMenu(const Application& app);
 HICON MakeAppIcon();
 // 宿主负责窗口和计时。托盘会话不依赖这些窗口的创建顺序。
 struct Application final : FeatureHost {
-    TraySession         tray;
-    Plugins             plugins;
-    SettingsWindow      sheet;
-    PanelWindow         panel;
-    HWND                window{};
-    NativeHandles::Icon icon;
-    UINT                taskbarCreated{};
-    int                 refoldAttempts{};
-    std::wstring        LoadSettings(bool reloadPlugins = false);
-    bool                SaveSettings();
-    bool                Forward(const TrayItem& identity, int action, POINT pos);
-    void                Shutdown(bool destroying);
-    void                OpenTrayPanel(POINT position = PanelAnchor());
-    void                ShowGroups();
-    void                RestoreAllOwnedIcons();
-    void                ContinueRestoring();
-    void                CancelRefold();
-    void                DisableGroups();
-    GroupContext        GroupState() { return {tray, window, refoldAttempts, panel.window || sheet.window}; }
+    TraySession                 tray;
+    Plugins                     plugins;
+    SettingsWindow              sheet;
+    PanelWindow                 panel;
+    HWND                        window{};
+    NativeHandles::Icon         icon;
+    UINT                        taskbarCreated{};
+    int                         refoldAttempts{};
+    std::optional<Config::Node> LoadSettings(bool reloadPlugins = false);
+    bool                        Forward(const TrayItem& identity, int action, POINT pos);
+    void                        Shutdown(bool destroying);
+    void                        OpenTrayPanel(POINT position = PanelAnchor());
+    void                        ShowGroups();
+    void                        RestoreAllOwnedIcons();
+    void                        ContinueRestoring();
+    void                        CancelRefold();
+    void                        DisableGroups();
+    GroupContext                GroupState() {
+        return {tray, window, refoldAttempts, panel.window || sheet.window, [](TraySession& session) { session.Refresh(); }};
+    }
+    Config::Node WallpaperSettings() const override {
+        Config::Node doc;
+        Config::Read(tray.profilePath, doc);
+        return doc.Plugin(L"wallpaper");
+    }
     HWND                Window() const override { return window; }
     HWND                Settings() const override { return sheet.window; }
     HWND                Page(int page) const override { return page >= 0 && page < SettingsPageCount ? sheet.pages[page] : nullptr; }

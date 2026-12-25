@@ -3,7 +3,7 @@
 #endif
 #define _WIN32_WINNT 0x0A00
 #include "WallpaperTestSupport.h"
-#include "../src/config/PortableIni.h"
+#include "../src/config/Profile.h"
 #include "../src/common/TraySupport.h"
 #include <algorithm>
 
@@ -119,21 +119,22 @@ int wmain(int argc, wchar_t **argv) {
     Check(Wallpaper::Apply({}, DWPOS_FILL, false, error) && WallpaperTest::writes.empty() &&
               WallpaperTest::positions.empty(),
           "opening and cancelling without edits performs no system writes");
-    std::wstring defaults = directory + L"\\groups.ini";
-    FILE *config = _wfopen(defaults.c_str(), L"wb");
-    if (config) {
-        fputs("[Capture]\nIntervalMinutes=7\n[Icons]\nfixture=Tools\n[ByResolution]\n640x480=wallpaper-a.bmp\n", config);
-        fclose(config);
-    }
-    Check(Wallpaper::DefaultImage(directory, 640, 480) == first &&
-              Wallpaper::DefaultImage(directory, 800, 600).empty(),
+    std::wstring defaults = directory + L"\\groups.yml";
+    TraySupport::WriteText(defaults, L"plugins:\n  capture:\n    interval_minutes: 7\n  groups:\n    icons:\n      fixture: Tools\n  wallpaper:\n    by_resolution:\n      640x480: wallpaper-a.bmp\n");
+    auto options = [&]() { Config::Node profile; Config::Read(defaults,profile); return profile.Plugin(L"wallpaper"); };
+    auto apply = [&](const Wallpaper::Monitor& monitor, const std::wstring& file, DESKTOP_WALLPAPER_POSITION mode, Config::Transaction& tx) {
+        Wallpaper::Save save{tx.root[L"plugins"][L"wallpaper"],[&]{return tx.Prepare(error);},[&]{return tx.Commit(error);}};
+        return Wallpaper::Apply({{monitor,file}}, mode, true,error,directory,&save);
+    };
+    Check(Wallpaper::DefaultImage(directory, 640, 480,options()) == first &&
+              Wallpaper::DefaultImage(directory, 800, 600,options()).empty(),
           "default image uses the exact monitor resolution and resolves paths against the portable "
           "root");
 
     WallpaperTest::Reset();
     WallpaperTest::snapshot = WallpaperTest::Fixture(second);
     WallpaperTest::snapshot.position = DWPOS_SPAN;
-    Check(Wallpaper::Reapply(directory, error) && WallpaperTest::reads == 1 &&
+    Check(Wallpaper::Reapply(directory, error,options()) && WallpaperTest::reads == 1 &&
               WallpaperTest::writes.size() == 2 &&
               WallpaperTest::snapshot.monitors[0].image == first &&
               WallpaperTest::snapshot.monitors[1].image == first &&
@@ -142,14 +143,15 @@ int wmain(int argc, wchar_t **argv) {
           "first menu use reads monitors once and applies resolution defaults in an independent "
           "display mode");
 
-    Check(Wallpaper::Apply({{a, second}}, DWPOS_FIT, true, error, directory),
+    Config::Transaction firstEdit(defaults);
+    Check(apply(a,second,DWPOS_FIT,firstEdit),
           "explicit application saves a portable device selection and position");
     WallpaperTest::Reset();
     WallpaperTest::snapshot = WallpaperTest::Fixture(first);
     WallpaperTest::snapshot.monitors[0].devicePath = L"replacement-port";
     std::swap(WallpaperTest::snapshot.monitors[0], WallpaperTest::snapshot.monitors[1]);
     auto &restored = WallpaperTest::snapshot.monitors[1];
-    Check(Wallpaper::Reapply(directory, error) && WallpaperTest::writes.size() == 2 &&
+    Check(Wallpaper::Reapply(directory, error,options()) && WallpaperTest::writes.size() == 2 &&
               restored.image == second && WallpaperTest::snapshot.monitors[0].image == first &&
               WallpaperTest::snapshot.position == DWPOS_FIT,
           "reapply restores last applied custom wallpaper by identity after Windows changes it and "
@@ -157,44 +159,46 @@ int wmain(int argc, wchar_t **argv) {
 
     WallpaperTest::Reset();
     WallpaperTest::rejectWrite = 1;
-    Check(!Wallpaper::Apply({{restored, first}}, DWPOS_CENTER, true, error, directory),
+    Config::Transaction failedEdit(defaults);
+    Check(!apply(restored,first,DWPOS_CENTER,failedEdit),
           "a failed Windows write does not commit a new saved selection");
     WallpaperTest::Reset();
     restored.image = first;
-    Check(Wallpaper::Reapply(directory, error) && restored.image == second &&
+    Check(Wallpaper::Reapply(directory, error,options()) && restored.image == second &&
               WallpaperTest::snapshot.position == DWPOS_FIT,
           "reapply keeps using the previous successful profile after a failed apply");
 
     auto saved = TraySupport::ReadText(defaults);
-    Check(saved.find(L"fixture=Tools") != std::wstring::npos &&
-              saved.find(L"IntervalMinutes=7") != std::wstring::npos &&
-              saved.find(L"[Wallpaper]") != std::wstring::npos,
-          "applying wallpaper keeps grouping and screenshot settings in the same INI");
+    Check(saved.find(L"fixture: Tools") != std::wstring::npos &&
+              saved.find(L"interval_minutes: 7") != std::wstring::npos &&
+              saved.find(L"wallpaper:") != std::wstring::npos,
+          "applying wallpaper keeps grouping and screenshot settings in the same YAML");
     {
-        // 文件允许读取但禁止替换。验证 Windows 写入成功、INI 提交失败的路径。
+        // 文件允许读取但禁止替换。验证 Windows 写入成功、YAML 提交失败的路径。
         NativeHandles::Handle lock(CreateFileW(defaults.c_str(), GENERIC_READ, FILE_SHARE_READ,
                                                nullptr, OPEN_EXISTING, 0, nullptr));
-        PortableIni::Transaction update(defaults);
-        update.text = PortableIni::Replace(update.text, {L"[icons]", L"[capture]"},
-                                           L"[Icons]\nfixture=Edited\n[Capture]\nIntervalMinutes=25\n");
+        Config::Transaction update(defaults);
+        update.root[L"plugins"][L"groups"][L"icons"].Set(L"fixture",L"Edited");
+        update.root[L"plugins"][L"capture"].Set(L"interval_minutes",L"25");
         WallpaperTest::Reset();
-        Check(lock && !Wallpaper::Apply({{restored, first}}, DWPOS_CENTER, true, error, directory, &update) &&
+        Check(lock && !apply(restored,first,DWPOS_CENTER,update) &&
               WallpaperTest::writes.size() == 2 && restored.image == second &&
               WallpaperTest::snapshot.position == DWPOS_FIT && TraySupport::ReadText(defaults) == saved,
               "blocked file replacement rolls back Windows and preserves all three settings pages");
     }
     {
-        PortableIni::Transaction update(defaults);
-        update.text = PortableIni::Replace(update.text, {L"[icons]", L"[capture]"},
-                                           L"[Icons]\nfixture=Edited\n[Capture]\nIntervalMinutes=25\n");
-        Check(Wallpaper::Apply({{restored, first}}, DWPOS_CENTER, true, error, directory, &update) &&
-              TraySupport::ReadText(defaults) == update.text && update.text.find(L"fixture=Edited") != std::wstring::npos &&
-              update.text.find(L"IntervalMinutes=25") != std::wstring::npos && restored.image == first,
+        Config::Transaction update(defaults);
+        update.root[L"plugins"][L"groups"][L"icons"].Set(L"fixture",L"Edited");
+        update.root[L"plugins"][L"capture"].Set(L"interval_minutes",L"25");
+        WallpaperTest::Reset();
+        Check(apply(restored,first,DWPOS_CENTER,update) &&
+              TraySupport::ReadText(defaults).find(L"fixture: 'Edited'") != std::wstring::npos &&
+              TraySupport::ReadText(defaults).find(L"interval_minutes: 25") != std::wstring::npos && restored.image == first,
               "one commit saves both drafts with the wallpaper selection");
     }
     {
-        PortableIni::Transaction stale(defaults);
-        stale.text += L"\n[Other]\nKey=stale\n";
+        Config::Transaction stale(defaults);
+        stale.root.Set(L"other",L"stale");
         Check(TraySupport::WriteText(defaults, saved) && !stale.Save(error) && TraySupport::ReadText(defaults) == saved,
               "an edit made during a transaction survives a stale commit");
     }

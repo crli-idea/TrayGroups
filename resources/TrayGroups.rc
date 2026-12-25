@@ -1,5 +1,6 @@
 #include <windows.h>
 #include "../src/common/AppVersion.h"
+309 RCDATA "../defaults/groups.yml"
 #ifdef EMBED_UPDATER
 301 RCDATA "../test/build/TrayGroups.Update.exe"
 302 RCDATA "../test/build/plugins/TrayIcon.dll"

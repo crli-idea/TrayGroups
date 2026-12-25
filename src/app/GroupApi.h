@@ -7,9 +7,9 @@ struct GroupContext {
     HWND         window;
     int&         refoldAttempts;
     bool         editing;
+    void (*refresh)(TraySession&);
 };
 struct GroupApi {
     bool (*forward)(GroupContext, const TrayItem&, int, POINT);
     void (*checkAfterClick)(GroupContext);
-    void (*configure)(TraySession&, bool start);
 };

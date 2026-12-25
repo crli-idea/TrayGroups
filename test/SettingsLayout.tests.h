@@ -92,7 +92,7 @@ static bool SettingsLayoutRegression(std::wstring& report) {
     // A second property sheet must dispatch to its own draft even while both windows are alive.
     Application second;
     second.tray.root = app.tray.root;
-    second.tray.ini = app.tray.root + L"\\second-window.ini";
+    second.tray.profilePath = app.tray.root + L"\\second-window.yml";
     second.tray.rules.config.panel.width = 550;
     second.icon = app.icon;
     auto firstWindow = app.sheet.window;

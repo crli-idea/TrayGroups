@@ -102,7 +102,7 @@ bool TraySession::WriteRecovery(bool reuseUnchanged, const std::wstring* origina
     // 例行刷新可复用已落盘的同一份记录。首次隐藏仍走完整的持久化流程。
     if (reuseUnchanged && (original ? *original == text : ReadText(journal.path) == text))
         return true;
-    return RecoveryResult(PortableIni::Save(journal.path, text), L"恢复记录落盘失败，已暂停新的隐藏操作");
+    return RecoveryResult(TraySupport::SaveText(journal.path, text), L"恢复记录落盘失败，已暂停新的隐藏操作");
 }
 bool TraySession::RecoveryStillHidden(const Hidden& record, const std::vector<TrayItem>& live) {
     bool found = false;
@@ -169,7 +169,7 @@ bool TraySession::RestoreHidden(RestoreScope scope) {
 void TraySession::PauseFolding() {
     restoreAttempts        = 0;
     rules.config.foldIcons = false;
-    if (!TrayConfig::PauseFolding(ini))
+    if (!TrayConfig::PauseFolding(profilePath))
         LogError(L"折叠已暂停，但暂停设置未能保存");
 }
 bool TraySession::RetryRestore() {
