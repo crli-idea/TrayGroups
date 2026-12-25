@@ -396,7 +396,7 @@ static void PortableTests(HINSTANCE instance, const std::wstring& binary) {
                     Check(Until([&] { return VisibleAtRuntime(a.runtime) && PresentHidden(8102); }),
                           L"disabling Groups restores the owned icon and leaves the originally hidden one alone");
                     auto saved = ReadText(folder + L"\\groups.ini");
-                    Check(!Plugins::Read(saved).Has(PluginId::Groups) && saved.find(L"FoldOriginalIcons=1") != saved.npos,
+                    Check(PortableIni::Section(saved, L"[plugins]")[L"groups"] == L"0" && saved.find(L"FoldOriginalIcons=1") != saved.npos,
                           L"the persistent plugin switch preserves the folding preference");
                     PostMessageW(host, WM_COMMAND, ToggleId(PluginId::Groups), 0);
                     Check(Until([] { return PresentHidden(8101); }), L"re-enabling Groups folds the original assignment again");

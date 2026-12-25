@@ -40,11 +40,10 @@ static constexpr UINT RefreshInterval = 30000;
 
 void Application::ShowSettings(int page) {
     panel.Close();
-    sheet.edit.apis = plugins.Apis();
     sheet.Show(tray, window, icon, page, plugins.Enabled());
 }
 ResourceStats Application::Stats() const {
-    auto capture = plugins.Apis().capture;
+    auto capture = plugins.Enabled().Capture();
     return {tray.rules.config.GroupNames().size(),
             tray.icons.size(),
             tray.recovery.records.size(),
@@ -64,16 +63,11 @@ void Application::RefreshStatus() {
 }
 bool Application::Forward(const TrayItem& identity, int action, POINT pos) {
     Plugins::Call guard(plugins);
-    auto          groups = plugins.Groups();
+    auto          groups = plugins.Enabled().Groups();
     return groups && groups->forward(GroupState(), identity, action, pos);
 }
-void Application::CheckAfterClick() {
-    Plugins::Call guard(plugins);
-    if (auto groups = plugins.Groups())
-        groups->checkAfterClick(GroupState());
-}
 void Application::ShowGroups() {
-    if (!plugins.Groups())
+    if (!plugins.Enabled().Groups())
         return ShowSettings();
     Plugins::Call guard(plugins);
     panel.Close();
@@ -81,7 +75,7 @@ void Application::ShowGroups() {
     OpenTrayPanel();
 }
 void Application::OpenTrayPanel(POINT position) {
-    if (!plugins.Has(PluginId::Groups))
+    if (!plugins.Enabled().Groups())
         return;
     panel.activate = [this](const TrayItem& item, int action, POINT point) { Forward(item, action, point); };
     plugins.PopulatePanel(panel);
@@ -146,11 +140,11 @@ void Application::Shutdown(bool destroying) {
     PostQuitMessage(0);
 }
 LRESULT Application::Handle(HWND h, UINT msg, WPARAM w, LPARAM l) {
-    const bool running = tray.phase == TraySession::Phase::Running;
+    const bool running = Running();
     if (taskbarCreated && msg == taskbarCreated) {
         if (running) {
-            plugins.extensions.Notify(TG_EVENT_SHELL_RESTART);
-            if (plugins.Has(PluginId::Groups))
+            plugins.Notify(TG_EVENT_SHELL_RESTART);
+            if (plugins.Enabled().Groups())
                 tray.Refresh(true);
             SetTimer(h, RefreshTimer, RefreshInterval, nullptr);
         }
@@ -161,7 +155,7 @@ LRESULT Application::Handle(HWND h, UINT msg, WPARAM w, LPARAM l) {
     switch (msg) {
     case TrayCallback:
         if (running)
-            plugins.extensions.Notify(TG_EVENT_TRAY, w, l);
+            plugins.Notify(TG_EVENT_TRAY, w, l);
         return 0;
     case TrayActionMessage:
         if (running && w == TG_ACTION_MENU)
@@ -178,11 +172,13 @@ LRESULT Application::Handle(HWND h, UINT msg, WPARAM w, LPARAM l) {
         auto timer = AppEvents::Timer(w, running, panel.window || sheet.window);
         if (timer == RestoreTimer)
             ContinueRestoring();
-        else if (timer == ReFoldTimer)
-            CheckAfterClick();
-        else if (timer == RefreshTimer) {
-            plugins.extensions.Notify(TG_EVENT_REFRESH);
-            if (plugins.Has(PluginId::Groups))
+        else if (timer == ReFoldTimer) {
+            Plugins::Call guard(plugins);
+            if (auto groups = plugins.Enabled().Groups())
+                groups->checkAfterClick(GroupState());
+        } else if (timer == RefreshTimer) {
+            plugins.Notify(TG_EVENT_REFRESH);
+            if (plugins.Enabled().Groups())
                 tray.Refresh();
         }
         return 0;
@@ -240,7 +236,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, LPWSTR cmd, int) {
     tray.recovery.path = AppPaths::Data(tray.root) + L"\\restore-icons.ini";
     SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
     auto args = Trim(cmd ? cmd : L"");
-    if (auto result = app.plugins.Helper(args, tray.ini))
+    if (auto result = app.plugins.Helper(app, args))
         return *result;
     if (args.starts_with(L"--recovery-watch "))
         return tray.RunRecoveryWatch(args.substr(17));

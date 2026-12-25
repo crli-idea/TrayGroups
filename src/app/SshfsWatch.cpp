@@ -1,11 +1,11 @@
 #include "../common/Win32.h"
 
 #include "../common/DebugLog.h"
+#include "../common/DesktopState.h"
 #include "../config/PortableIni.h"
 #include "SshfsWatch.h"
 #include <tlhelp32.h>
 #include <winnetwk.h>
-#include <wtsapi32.h>
 
 using namespace TraySupport;
 namespace {
@@ -20,21 +20,7 @@ std::wstring Device(const std::wstring& drive) {
 }
 
 bool ActiveDesktop() {
-    HDESK desktop = OpenInputDesktop(0, FALSE, DESKTOP_READOBJECTS);
-    if (!desktop)
-        return false;
-    wchar_t name[128]{};
-    DWORD   bytes     = 0;
-    bool    available = GetUserObjectInformationW(desktop, UOI_NAME, name, sizeof(name), &bytes) && !_wcsicmp(name, L"Default");
-    CloseDesktop(desktop);
-    LPWSTR data = nullptr;
-    if (!available || !WTSQuerySessionInformationW(WTS_CURRENT_SERVER_HANDLE, WTS_CURRENT_SESSION, WTSSessionInfoEx, &data, &bytes))
-        return false;
-    auto info   = reinterpret_cast<const WTSINFOEXW*>(data);
-    bool active = bytes >= sizeof(*info) && info->Level == 1 && info->Data.WTSInfoExLevel1.SessionState == WTSActive &&
-                  info->Data.WTSInfoExLevel1.SessionFlags == WTS_SESSIONSTATE_UNLOCK;
-    WTSFreeMemory(data);
-    return active;
+    return DesktopState::DefaultInput() && DesktopState::Current().active;
 }
 
 // WinFsp can accept a disconnect even when clients have open files. Check

@@ -77,6 +77,15 @@ IntervalMinutes=1440
 try {
     Start-Fixture
     foreach ($name in $commands.Keys) { Check-Module $name $true }
+    # A partial mapping must unload only SSHFS. Correcting the INI should bring it back.
+    $profileText = Get-Content -LiteralPath $ini -Encoding UTF8 -Raw
+    $profileText.Replace('Drive=Q:', 'Drive=') | Set-Content -LiteralPath $ini -Encoding UTF8
+    Send-HostCommand 0 0x8004
+    foreach ($name in $commands.Keys) { Check-Module $name ($name -ne 'Sshfs') }
+    $profileText | Set-Content -LiteralPath $ini -Encoding UTF8
+    Send-HostCommand 0 0x8004
+    Check-Module Sshfs $true
+    'PASS invalid configuration unloads just that module; corrected configuration restarts it'
     Send-HostCommand 103
     $resources = [TrayGroupsDllTest]::FindWindow('#32770','TrayGroups · 资源占用')
     [uint32]$ownerId = 0
@@ -137,6 +146,16 @@ try {
     Check-Module PluginFixture $false
     if ([TrayGroupsDllTest]::GetProp($window,'TrayGroups.PluginFixture') -ne [IntPtr]::Zero) { throw 'Stop hook missing' }
     'PASS dynamically discovered an independently built DLL and ran its start and stop hooks'
+    # A stale command from an open popup must not switch a replacement extension.
+    Rename-Item -LiteralPath (Join-Path $dir 'PluginFixture.dll') -NewName 'Replacement.dll'
+    Send-HostCommand 0 0x8004
+    Send-HostCommand 3201
+    Check-Module Replacement $false
+    Send-HostCommand 3202
+    Check-Module Replacement $true
+    Send-HostCommand 3202
+    Check-Module Replacement $false
+    'PASS removed extension command does not address a replacement DLL'
     Send-HostCommand 2103
     Send-HostCommand 10
     'PASS host and settings remain accessible with T off and after switching plugins'

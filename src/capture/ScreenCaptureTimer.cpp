@@ -4,22 +4,22 @@
 
 #include "../common/AppPaths.h"
 #include "../common/DebugLog.h"
+#include "../common/DesktopState.h"
 #include "../common/NativeHandles.h"
 #include "../common/NativeResources.h"
 #include "../config/PortableIni.h"
 #include "CaptureTimer.h"
 #include <atomic>
 #include <string_view>
-#include <wtsapi32.h>
 #include <zlib.h>
 
 namespace CaptureTimer {
-static Preferences         settings;
-static std::wstring        root;
-static HWND                mainWindow = nullptr;
-static std::atomic<bool>   busy(false);
+static Preferences           settings;
+static std::wstring          root;
+static HWND                  mainWindow = nullptr;
+static std::atomic<bool>     busy(false);
 static NativeHandles::Handle worker;
-static void JoinWorker() {
+static void                  JoinWorker() {
     // The completion message can arrive before the worker returns from DLL code.
     if (worker) {
         WaitForSingleObject(worker, INFINITE);
@@ -141,28 +141,8 @@ static void Load(const std::wstring& text) {
     }
     settings = std::move(next);
 }
-// 锁屏期间重启收不到之前的锁屏通知，输入桌面也可能仍名为 Default。
-static bool SessionLocked() {
-    LPWSTR data  = nullptr;
-    DWORD  bytes = 0;
-    if (!WTSQuerySessionInformationW(WTS_CURRENT_SERVER_HANDLE, WTS_CURRENT_SESSION, WTSSessionInfoEx, &data, &bytes))
-        return false;
-    auto* info   = reinterpret_cast<const WTSINFOEXW*>(data);
-    bool  result = bytes >= sizeof(*info) && info->Level == 1 && info->Data.WTSInfoExLevel1.SessionFlags == WTS_SESSIONSTATE_LOCK;
-    WTSFreeMemory(data);
-    return result;
-}
 static bool DesktopAvailable() {
-    if (SessionLocked())
-        return false;
-    HDESK d = OpenInputDesktop(0, FALSE, DESKTOP_READOBJECTS);
-    if (!d)
-        return false;
-    wchar_t name[128];
-    DWORD   n;
-    bool    ok = GetUserObjectInformationW(d, UOI_NAME, name, sizeof(name), &n) && _wcsicmp(name, L"Default") == 0;
-    CloseDesktop(d);
-    return ok;
+    return !DesktopState::Current().locked && DesktopState::DefaultInput();
 }
 struct Monitor {
     RECT         rect;
@@ -414,7 +394,7 @@ void Initialize(HWND owner, const std::wstring& directory, const std::wstring& t
         return;
     mainWindow    = owner;
     stopRequested = false;
-    locked        = WTSRegisterSessionNotification(owner, NOTIFY_FOR_THIS_SESSION) && SessionLocked();
+    locked        = WTSRegisterSessionNotification(owner, NOTIFY_FOR_THIS_SESSION) && DesktopState::Current().locked;
     root          = directory;
     AppPaths::EnsureData(root);
     Load(text);

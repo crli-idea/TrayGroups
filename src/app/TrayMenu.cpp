@@ -25,62 +25,55 @@ static void ToggleLogging(Application& app) {
         DebugLog::Write(L"DEBUG logging enabled");
     }
 }
+namespace {
+struct HostAction {
+    UINT           command;
+    const wchar_t* title;
+    void (*run)(Application&);
+};
+constexpr HostAction actions[]{
+    {ReloadCommand, L"重新加载配置并刷新", [](Application& app) { PostMessageW(app.window, RefreshApp, 0, 0); }},
+    {EditConfigCommand, L"编辑 groups.ini 配置文件", [](Application& app) { OpenTrayText(app, app.tray.ini); }},
+    {OpenLogCommand, L"打开本地调试日志", [](Application& app) { OpenTrayText(app, DebugLog::path); }},
+    {ToggleLogCommand, L"记录本地调试日志", ToggleLogging},
+    {ExitCommand, L"退出（恢复原图标）", [](Application& app) { PostMessageW(app.window, StopApp, 0, 0); }},
+};
+} // namespace
 HMENU CreateRootMenu(const Application& app) {
     HMENU menu = CreatePopupMenu();
     if (!menu)
         return nullptr;
     AppendMenuW(menu, MF_STRING, SettingsCommand, L"设置…");
-    app.plugins.AppendCommands(menu);
-    if (!app.plugins.extensions.TrayActive() && app.plugins.Has(PluginId::Groups))
-        AppendMenuW(menu, MF_STRING, OpenPanelCommand, L"打开分组面板");
-    AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
-    app.plugins.AppendSwitches(menu);
-    AppendMenuW(menu, MF_STRING, ReloadCommand, L"重新加载配置并刷新");
-    AppendMenuW(menu, MF_STRING, EditConfigCommand, L"编辑 groups.ini 配置文件");
-    AppendMenuW(menu, MF_STRING, OpenLogCommand, L"打开本地调试日志");
-    AppendMenuW(menu, MF_STRING | (DebugLog::enabled ? MF_CHECKED : 0), ToggleLogCommand, L"记录本地调试日志");
-    AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
-    AppendMenuW(menu, MF_STRING, ExitCommand, L"退出（恢复原图标）");
+    app.plugins.AppendToMenu(menu);
+    for (auto& action : actions) {
+        if (action.command == ExitCommand)
+            AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
+        AppendMenuW(menu, MF_STRING, action.command, action.title);
+    }
+    if (DebugLog::enabled)
+        CheckMenuItem(menu, ToggleLogCommand, MF_BYCOMMAND | MF_CHECKED);
     return menu;
 }
 
 void Application::HandleTrayCommand(UINT command) {
-    if (tray.phase != TraySession::Phase::Running)
+    if (!Running())
         return;
     DebugLog::Write(L"MENU command=" + std::to_wstring(command));
-    switch (command) {
-    case IDC_FEATURE_MENU:
-        RootMenu();
-        break;
-    case OpenPanelCommand:
-        ShowGroups();
-        break;
-    case SettingsCommand:
-        ShowSettings();
-        break;
-    case ReloadCommand:
-        PostMessageW(window, RefreshApp, 0, 0);
-        break;
-    case EditConfigCommand:
-        OpenTrayText(*this, tray.ini);
-        break;
-    case OpenLogCommand:
-        OpenTrayText(*this, DebugLog::path);
-        break;
-    case ToggleLogCommand:
-        ToggleLogging(*this);
-        break;
-    case ExitCommand:
-        PostMessageW(window, StopApp, 0, 0);
-        break;
-    default:
-        plugins.Command(*this, command);
-    }
+    if (command == IDC_FEATURE_MENU)
+        return RootMenu();
+    if (command == OpenPanelCommand)
+        return ShowGroups();
+    if (command == SettingsCommand)
+        return ShowSettings();
+    for (auto& action : actions)
+        if (action.command == command)
+            return action.run(*this);
+    plugins.Command(*this, command);
 }
 void Application::RootMenu() {
     DebugLog::Write(L"MENU open");
     panel.Close();
-    plugins.extensions.Scan(tray.root);
+    plugins.Scan(tray.root);
     HMENU menu = CreateRootMenu(*this);
     if (!menu)
         return;

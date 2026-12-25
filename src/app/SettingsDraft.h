@@ -13,12 +13,7 @@ struct SettingsDraft {
     std::vector<TrayItem>            icons;
     std::vector<TrayPanel::Decision> rows;
     PluginSet                        plugins;
-#ifdef NATIVE_TEST_BUILD
-    SettingsApis apis{CapturePlugin.capture, WallpaperPlugin.wallpaper};
-#else
-    SettingsApis apis{};
-#endif
-    void Populate(const TraySession& session, std::vector<TrayItem> scan) {
+    void                             Populate(const TraySession& session, std::vector<TrayItem> scan) {
         session.Match(draft, scan);
         auto model = TrayPanel::Build(std::move(scan), draft.config);
         icons      = std::move(model.icons);
@@ -64,17 +59,19 @@ struct SettingsDraft {
     Result Apply(TrayIdentity::Grouping& live, bool logging, const std::wstring& ini, const std::wstring& directory, std::wstring& error) {
         error.clear();
         PortableIni::Transaction update(ini);
-        bool                     reschedule = plugins.Has(PluginId::Capture) && capture != apis.capture->preferences();
-        if (reschedule && !apis.capture->stage(capture, update.text, error))
+        auto                     timer      = plugins.Capture();
+        auto                     desktop    = plugins.Wallpaper();
+        bool                     reschedule = timer && capture != timer->preferences();
+        if (reschedule && !timer->stage(capture, update.text, error))
             return Result::InvalidCapture;
         auto changes = plugins.Has(PluginId::Groups) ? Prepare(live, logging) : Changes{};
         if (changes.saveConfig)
             update.text = draft.config.Merge(update.text);
-        bool saved = plugins.Has(PluginId::Wallpaper) ? apis.wallpaper->apply(wallpaper, directory, error, &update) : update.Save(error);
+        bool saved = desktop ? desktop->apply(wallpaper, directory, error, &update) : update.Save(error);
         if (!saved)
             return Result::SaveFailed;
         if (reschedule)
-            apis.capture->apply(capture);
+            timer->apply(capture);
         if (changes.saveConfig)
             live.config = draft.config;
         if (changes.refreshTray)

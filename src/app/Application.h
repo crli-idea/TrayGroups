@@ -24,7 +24,6 @@ struct Application final : FeatureHost {
     std::wstring        LoadSettings(bool reloadPlugins = false);
     bool                SaveSettings();
     bool                Forward(const TrayItem& identity, int action, POINT pos);
-    void                CheckAfterClick();
     void                Shutdown(bool destroying);
     void                OpenTrayPanel(POINT position = PanelAnchor());
     void                ShowGroups();

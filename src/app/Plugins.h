@@ -1,63 +1,86 @@
 #pragma once
 #include "../common/Win32.h"
-#include "DynamicPlugins.h"
+
+#include "../common/NativeHandles.h"
+#include "../common/PluginApi.h"
 #include "FeatureApi.h"
 #include <array>
+#include <map>
 
-#ifdef NATIVE_TEST_BUILD
-extern const Plugin GroupsPlugin, ResourcesPlugin, CapturePlugin, WallpaperPlugin, SshfsPlugin, UpdatePlugin;
-#endif
 struct Application;
-
-struct SettingsApis {
-    const CaptureApi*   capture{};
-    const WallpaperApi* wallpaper{};
-};
-constexpr UINT   PluginToggleBase = 3100;
-constexpr size_t PluginCount      = static_cast<size_t>(PluginId::Count);
-constexpr UINT   ToggleId(PluginId id) {
+struct PanelWindow;
+inline constexpr UINT   PluginToggleBase = 3100, TrayIconToggle = 3200;
+inline constexpr size_t PluginCount = static_cast<size_t>(PluginId::Count);
+constexpr UINT          ToggleId(PluginId id) {
     return PluginToggleBase + static_cast<UINT>(id);
 }
 
+// 只在 DLL 存活期间借用。卸载前先关闭持有快照的窗口。
 struct PluginSet {
-    std::array<bool, PluginCount> flags{};
-    PluginSet() { flags.fill(true); }
-    bool Has(PluginId id) const { return flags[static_cast<size_t>(id)]; }
-    bool operator==(const PluginSet&) const = default;
+    std::array<const Plugin*, PluginCount> items{};
+    const Plugin*                          Get(PluginId id) const { return items[static_cast<size_t>(id)]; }
+    bool                                   Has(PluginId id) const { return Get(id) != nullptr; }
+    bool                                   operator==(const PluginSet&) const = default;
+    const CaptureApi*                      Capture() const {
+        auto p = Get(PluginId::Capture);
+        return p ? p->capture : nullptr;
+    }
+    const WallpaperApi* Wallpaper() const {
+        auto p = Get(PluginId::Wallpaper);
+        return p ? p->wallpaper : nullptr;
+    }
+    const GroupApi* Groups() const {
+        auto p = Get(PluginId::Groups);
+        return p ? p->groups : nullptr;
+    }
 };
 
 class Plugins {
-    std::array<NativeHandles::Unique<HMODULE, FreeLibrary>, PluginCount> libraries;
-    std::array<const Plugin*, PluginCount>                               features{};
-    PluginSet                                                            enabled;
-    unsigned                                                             calls{};
-    bool                                                                 changing{};
-    bool                                                                 Load(PluginId id, const std::wstring& root);
-    void                                                                 Unload(PluginId id);
-    bool                                                                 started{};
+    struct Module {
+        std::wstring                                key, title;
+        UINT                                        command;
+        NativeHandles::Unique<HMODULE, FreeLibrary> library{};
+        const Plugin*                               feature{};
+        const TG_PluginV1*                          extension{};
+        size_t                                      Index() const { return command - PluginToggleBase; }
+        PluginId                                    Id() const { return static_cast<PluginId>(Index()); }
+        bool                                        External() const { return command >= TrayIconToggle; }
+        bool                                        Loaded() const { return feature || extension; }
+        std::wstring                                Open(Application& app);
+        std::wstring                                Load(Application& app, const std::wstring& text);
+        void                                        Unload(bool stop = true);
+    };
+    // 顺序同时决定菜单和启动顺序；关闭时反向遍历。
+    Module builtins[PluginCount]{
+        {L"Resources", L"资源占用", ToggleId(PluginId::Resources)},   {L"Capture", L"定时截图", ToggleId(PluginId::Capture)},
+        {L"Wallpaper", L"显示器壁纸", ToggleId(PluginId::Wallpaper)}, {L"SSHFS", L"SSHFS 自动恢复", ToggleId(PluginId::Sshfs)},
+        {L"Update", L"检查更新", ToggleId(PluginId::Update)},         {L"Groups", L"图标分组与隐藏", ToggleId(PluginId::Groups)},
+    };
+    std::map<std::wstring, Module> extensions;
+    UINT                           nextCommand = TrayIconToggle + 1;
+    PluginSet                      enabled;
+    unsigned                       calls{};
+    bool                           started{};
+    void                           Toggle(Application& app, Module& item);
 
   public:
-    DynamicPlugins extensions;
     Plugins();
-    static bool     Reserved(const std::wstring& key);
-    bool            InCallback() const { return calls || changing || extensions.Dispatching(); }
-    SettingsApis    Apis() const;
-    const GroupApi* Groups() const;
+    bool InCallback() const { return calls != 0; }
     struct Call {
         Plugins& owner;
         explicit Call(Plugins& plugins) : owner(plugins) { ++owner.calls; }
         ~Call() { --owner.calls; }
     };
-    bool                   Has(PluginId id) const { return enabled.Has(id); }
     const PluginSet&       Enabled() const { return enabled; }
-    static PluginSet       Read(const std::wstring& text);
-    std::optional<int>     Helper(const std::wstring& args, const std::wstring& config);
+    std::optional<int>     Helper(Application& app, const std::wstring& args);
+    void                   Scan(const std::wstring& root);
     void                   Configure(Application& app, const std::wstring& text, bool reload);
-    void                   AppendCommands(HMENU menu) const;
-    void                   PopulatePanel(struct PanelWindow& panel) const;
-    void                   AppendSwitches(HMENU menu) const;
-    bool                   Command(Application& app, UINT command);
+    void                   AppendToMenu(HMENU menu) const;
+    void                   PopulatePanel(PanelWindow& panel) const;
+    void                   Command(Application& app, UINT command);
     std::optional<LRESULT> Message(Application& app, UINT msg, WPARAM w, LPARAM l);
+    void                   Notify(UINT event, WPARAM w = 0, LPARAM l = 0);
+    bool                   TrayActive() const;
     bool                   Busy() const;
     bool                   CanReconfigure(const Application& app) const;
     void                   PrepareStop();

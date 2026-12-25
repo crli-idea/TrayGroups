@@ -8,7 +8,7 @@ SSH 地址：`git@github.com:crli-idea/TrayGroups.git`
 
 ## 插件管理
 
-1.18.0 将七项功能分别编译到 `plugins/` 下的 DLL 中。右键 **T → 插件**，勾选时加载，取消时停止并卸载。开关保存在程序目录内的 `groups.ini`。有未应用的设置时先应用或取消，正在截图时等本次任务完成。手动改文件后使用“重新加载配置并刷新”。
+TrayGroups 将七项功能分别编译到 `plugins/` 下的 DLL 中。右键 **T → 插件**，勾选时加载，取消时停止并卸载。开关保存在程序目录内的 `groups.ini`。有未应用的设置时先应用或取消，正在截图时等本次任务完成。手动改文件后使用“重新加载配置并刷新”。
 
 | 插件 | 配置键 | 启用后的入口 |
 | --- | --- | --- |
@@ -52,6 +52,8 @@ Remote=
 更新器会核对下载的 SHA-256 和程序版本。安装前请应用或取消编辑中的设置。程序会等待截图写完、还原图标、退出恢复看护，然后只替换 `TrayGroups.exe` 并在后台重新启动。`groups.ini`、已有截图和壁纸沿用原文件。单独运行新版 EXE 且程序旁缺少 `plugins/` 目录时，首次启动会从内嵌资源初始化七个 DLL。已有目录沿用当前插件版本，升级整套程序时请同时复制便携包内的 DLL。更新器运行文件位于 `data/TrayGroups.Update.exe`，旧版备份为 `data/backup/TrayGroups-previous.exe`。如果新版启动失败或在最初 2.5 秒内退出，更新器会尝试回退并启动旧版。
 
 ## 版本记录
+
+1.18.1 合并两套插件管理逻辑。设置页和分组面板根据同一份已加载插件列表显示功能，截图与 SSHFS 共用 Windows 会话检查。
 
 1.18.0 SSHFS 自动发现本机多个持久密钥映射。内部插件通过受限宿主接口访问窗口、命令和状态，资源窗口可以在截图插件卸载后继续刷新。由 1.17 开发版升级时需同时替换 EXE 和项目 DLL。
 
@@ -339,7 +341,7 @@ flowchart TD
 
 | 要修改的行为 | 从这里开始 |
 | --- | --- |
-| 插件注册、启停与事件分发 | `src/app/Plugins.cpp` 管理项目功能，`src/app/DynamicPlugins.cpp` 管理 T 和独立扩展 |
+| 插件注册、启停与事件分发 | `src/app/Plugins.cpp` 管理项目 DLL、T 和独立扩展。共享加载、开关写入与回滚流程，按各自 ABI 校验入口。 |
 | 程序启动、消息循环、退出 | `src/app/TrayGroups.cpp`、`Application.h`、`AppEvents.h` |
 | 图标扫描后的冲突细分、批量折叠和恢复 | `src/session/TraySession.cpp`、`TrayRecovery.cpp`。同一 `TraySession` 持有规则、图标、恢复记录和看护句柄 |
 | 图标分组、唯一性、面板顺序、回调协议、失效规则 | `src/tray/`。`TrayIdentity` 按快照建立候选键索引，`TrayPanel` 和 `TrayDiagnostics` 处理分组显示和规则诊断 |
@@ -433,7 +435,7 @@ IntervalMinutes=10
 
 运行 `build.ps1` 构建宿主及七个插件 DLL。截图源码在 `src/capture/`，截图测试在 `test/capture/`，所有新编译产物写入 `test/build/`。运行 `test/run-all.ps1` 执行全部测试。
 
-运行 `.\package.ps1 -Version v1.18.0` 生成 `.\TrayGroups-v1.18.0-windows-x64.zip`。便携包包含 `TrayGroups.exe`、`plugins/` 下的七个 DLL、干净的默认 `groups.ini`、README 和两张 `resources/` 壁纸。INI 模板位于 `defaults/`，不包含个人分组或恢复记录。升级时保留自己已有的配置和恢复文件。打包脚本检查文件是否齐全，并校验版本标签与 EXE 版本一致。
+运行 `.\package.ps1 -Version v1.18.1` 生成 `.\TrayGroups-v1.18.1-windows-x64.zip`。便携包包含 `TrayGroups.exe`、`plugins/` 下的七个 DLL、干净的默认 `groups.ini`、README 和两张 `resources/` 壁纸。INI 模板位于 `defaults/`，不包含个人分组或恢复记录。升级时保留自己已有的配置和恢复文件。打包脚本检查文件是否齐全，并校验版本标签与 EXE 版本一致。
 
 提交到 `main` 的 PR、推送到 `main` 和推送 `v*` 标签都会通过 GitHub Actions 先构建和测试，通过后才打包。在对应运行页面的 Artifacts 中可下载 Windows 便携包。推送 `v*` 标签时会额外自动创建 Release，上传便携包、同一次构建的 `TrayGroups.exe` 和 `TrayGroups-update.txt`。更新清单只有一行，格式为 `v主版本.次版本.修订号 SHA256小写十六进制`。Release 需要仓库允许 Actions 的 `GITHUB_TOKEN` 写入内容。
 

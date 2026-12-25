@@ -12,7 +12,6 @@ $shared = @(
 )
 $modules = $shared + @(
     'app\Plugins.cpp'
-    'app\DynamicPlugins.cpp'
     'app\TrayMenu.cpp'
     'app\TrayGroups.cpp'
     'app\SettingsWindow.cpp'

@@ -1296,7 +1296,7 @@ static int UiSelfTest(bool layoutOnly) {
     for (const auto& i : tray)
         if (i.owner == app.window)
             count++;
-    check(app.plugins.extensions.TrayActive() && count == 1 && std::any_of(tray.begin(), tray.end(), [](const auto& i) { return i.owner == app.window && i.id == 1; }),
+    check(app.plugins.TrayActive() && count == 1 && std::any_of(tray.begin(), tray.end(), [](const auto& i) { return i.owner == app.window && i.id == 1; }),
           L"exactly one T tray entry; no numbered group icon");
     tray.clear();
     testingOwnIcons = false;

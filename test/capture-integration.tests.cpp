@@ -264,6 +264,7 @@ template <class Check> static void CheckSettingsCommit(Check check) {
     auto                   before = CaptureTimer::GetPreferences();
     TrayIdentity::Grouping live;
     SettingsDraft          session{live, before};
+    session.plugins = app.plugins.Enabled();
     auto&                  next = session.capture;
     WriteText(ini, L"[Custom]\nExtra=keep\n");
     auto         original = ReadText(ini);
@@ -316,7 +317,7 @@ template <class Check> static void CheckPlugins(Check check) {
     app.HandleTrayCommand(IDC_CAPTURE_NOW);
     app.OpenTrayPanel();
     check(!CaptureTimer::mainWindow && !CaptureTimer::IsBusy() && app.panel.window && !GetDlgItem(app.panel.window, IDC_CAPTURE_NOW) &&
-              !app.plugins.Has(PluginId::Capture), L"disabled capture stops its timer, commands and panel controls");
+              !app.plugins.Enabled().Has(PluginId::Capture), L"disabled capture stops its timer, commands and panel controls");
     app.panel.Close();
     app.ShowSettings();
     check(app.sheet.pages[GroupsPage] && !app.sheet.pages[CapturePage] && app.sheet.pages[MonitorsPage],
@@ -342,10 +343,12 @@ template <class Check> static void CheckPlugins(Check check) {
     SetDlgItemInt(capture, IDC_CAPTURE_INTERVAL, 23, FALSE);
     bool applied = PropSheet_Apply(app.sheet.window);
     auto saved = ReadText(app.tray.ini);
+    auto switches = PortableIni::Section(saved, L"[plugins]");
     check(applied && CaptureTimer::GetPreferences().intervalMinutes == 23 && app.tray.rules.config.foldIcons == fold &&
               saved.find(L"path|fixture=工具") != saved.npos && saved.find(L"test=chosen.jpg") != saved.npos &&
               saved.find(L"; custom entry") != saved.npos && saved.find(L"Future=keep") != saved.npos &&
-              Plugins::Read(saved) == app.plugins.Enabled(), L"capture-only Apply preserves groups, wallpaper and other plugins on disk");
+              switches[L"capture"] == L"1" && switches[L"groups"] == L"0" && switches[L"resources"] == L"0" &&
+              switches[L"wallpaper"] == L"0" && switches[L"update"] == L"0", L"capture-only Apply preserves groups, wallpaper and other plugins on disk");
     if (app.sheet.window)
         DestroyWindow(app.sheet.window);
     WriteText(app.tray.ini, config);
@@ -396,7 +399,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, LPWSTR, int) {
     WriteText(app.tray.root + L"\\config.json", L"obsolete");
     app.plugins.Configure(app, ReadText(app.tray.ini), false);
     CaptureTimer::testCapture = FakeCapture;
-    if (CaptureTimer::SessionLocked()) {
+    if (DesktopState::Current().locked) {
         app.HandleTrayCommand(IDC_CAPTURE_NOW);
         check(CaptureTimer::locked && !CaptureTimer::IsBusy() && !CaptureTimer::DesktopAvailable() && !captures,
               L"starting in a locked session blocks manual capture before the first session notification");
@@ -442,7 +445,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, LPWSTR, int) {
     app.HandleTrayCommand(PauseCommand);
     check(WaitForCompletion() && captures == 1 && CaptureTimer::nextTime > CaptureTimer::Now(),
           L"duplicate, late, locked and paused timers do not take a second screenshot");
-    check(app.plugins.extensions.TrayActive(), L"legacy configuration loads the T DLL");
+    check(app.plugins.TrayActive(), L"legacy configuration loads the T DLL");
     app.Handle(app.window, TrayCallback, 1, WM_LBUTTONUP);
     app.Handle(app.window, TrayCallback, 0, MAKELPARAM(WM_LBUTTONUP, 1));
     app.Handle(app.window, TrayCallback, 0, MAKELPARAM(NIN_SELECT, 1));
