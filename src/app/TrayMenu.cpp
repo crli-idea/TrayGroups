@@ -31,6 +31,8 @@ HMENU CreateRootMenu(const Application& app) {
         return nullptr;
     AppendMenuW(menu, MF_STRING, SettingsCommand, L"设置…");
     app.plugins.AppendCommands(app, menu);
+    if (!app.plugins.extensions.TrayActive() && app.plugins.Has(PluginId::Groups))
+        AppendMenuW(menu, MF_STRING, OpenPanelCommand, L"打开分组面板");
     AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
     app.plugins.AppendSwitches(menu);
     AppendMenuW(menu, MF_STRING, ReloadCommand, L"重新加载配置并刷新");
@@ -47,6 +49,12 @@ void Application::HandleTrayCommand(UINT command) {
         return;
     DebugLog::Write(L"MENU command=" + std::to_wstring(command));
     switch (command) {
+    case IDC_FEATURE_MENU:
+        RootMenu();
+        break;
+    case OpenPanelCommand:
+        ShowGroups();
+        break;
     case SettingsCommand:
         ShowSettings();
         break;
@@ -72,6 +80,7 @@ void Application::HandleTrayCommand(UINT command) {
 void Application::RootMenu() {
     DebugLog::Write(L"MENU open");
     panel.Close();
+    plugins.extensions.Scan(tray.root);
     HMENU menu = CreateRootMenu(*this);
     if (!menu)
         return;

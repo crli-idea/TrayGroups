@@ -8,7 +8,11 @@
 
 inline constexpr auto PopupClass  = L"Crli.TrayGroups.Popup";
 inline constexpr UINT SingleTimer = 4, CaptureStatusControl = IDC_UI_SUBTITLE;
-POINT                 PanelAnchor();
+inline POINT PanelAnchor() {
+    POINT point{};
+    GetCursorPos(&point);
+    return point;
+}
 RECT                  PanelWorkArea(POINT point);
 LRESULT CALLBACK      PopupProc(HWND, UINT, WPARAM, LPARAM);
 using ImageListOwner = NativeHandles::Unique<HIMAGELIST, ImageList_Destroy>;

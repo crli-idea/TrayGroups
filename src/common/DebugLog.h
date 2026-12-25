@@ -11,6 +11,13 @@ inline std::wstring      path;
 inline void              Initialize(const std::wstring& directory) {
     path = directory + L"\\TrayGroups.debug.log";
 }
+#ifdef TG_FEATURE
+inline void (*hostWrite)(const std::wstring&) = nullptr;
+inline void Write(const std::wstring& message) {
+    if (hostWrite)
+        hostWrite(message);
+}
+#else
 inline void Write(const std::wstring& message) {
     if (!enabled.load() || path.empty())
         return;
@@ -34,4 +41,5 @@ inline void Write(const std::wstring& message) {
     ReleaseSRWLockExclusive(&lock);
     SetLastError(savedError);
 }
+#endif
 } // namespace DebugLog

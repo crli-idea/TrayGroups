@@ -1288,7 +1288,7 @@ static int UiSelfTest(bool layoutOnly) {
     if (app.sheet.window)
         SendMessageW(app.sheet.window, WM_CLOSE, 0, 0);
     // Real Explorer icons owned only by the test: exactly one T despite many groups.
-    app.SyncNotifications();
+    app.plugins.Configure(app, ReadText(app.tray.ini), false);
     testingOwnIcons = true;
     WaitForButtonIcon(1);
     auto tray  = app.tray.ReadTray();
@@ -1296,7 +1296,7 @@ static int UiSelfTest(bool layoutOnly) {
     for (const auto& i : tray)
         if (i.owner == app.window)
             count++;
-    check(app.registered && count == 1 && std::any_of(tray.begin(), tray.end(), [](const auto& i) { return i.owner == app.window && i.id == 1; }),
+    check(app.plugins.extensions.TrayActive() && count == 1 && std::any_of(tray.begin(), tray.end(), [](const auto& i) { return i.owner == app.window && i.id == 1; }),
           L"exactly one T tray entry; no numbered group icon");
     tray.clear();
     testingOwnIcons = false;
@@ -1305,8 +1305,7 @@ static int UiSelfTest(bool layoutOnly) {
     if (!NativePanelRegression(report))
         ok = false;
     app.panel.Close();
-    app.SyncNotifications(false);
-    CaptureTimer::Shutdown();
+    app.plugins.Shutdown(app);
     DestroyWindow(app.window);
     app.window  = nullptr;
     auto memory = NativeResources::Read();

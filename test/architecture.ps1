@@ -12,7 +12,7 @@ $allowed = @{
     update = @('common')
     app = @('common','config','tray','session','ui','capture','wallpaper','update')
 }
-$units = @(& "$source\Sources.ps1" -Production) + (Join-Path $source 'update\Updater.cpp')
+$units = @(& "$source\Sources.ps1" -All) + (Join-Path $source 'update\Updater.cpp')
 $files = Get-ChildItem -LiteralPath $source -File -Recurse | Where-Object Extension -in '.cpp','.h','.inl'
 foreach ($file in $files) {
     $relative = $file.FullName.Substring($source.Length + 1)

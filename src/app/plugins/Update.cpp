@@ -13,10 +13,9 @@ static void CheckForUpdates(Application& app) {
 }
 
 const Plugin UpdatePlugin{
-    .id    = PluginId::Update,
-    .key   = L"Update",
-    .title = L"检查更新",
-    .menu  = [](const Application&, HMENU menu) { AppendMenuW(menu, MF_STRING, IDC_CHECK_UPDATE, L"检查更新…"); },
+    .id   = PluginId::Update,
+    .key  = L"Update",
+    .menu = [](const Application&, HMENU menu) { AppendMenuW(menu, MF_STRING, IDC_CHECK_UPDATE, L"检查更新…"); },
     .command =
         [](Application& app, UINT id) {
             if (id != IDC_CHECK_UPDATE)
@@ -32,4 +31,5 @@ const Plugin UpdatePlugin{
         auto guard = app.tray.recovery.guard ? GetProcessId(app.tray.recovery.guard) : 0;
         return PostMessageW(app.window, StopApp, 0, 0) ? (guard ? guard : Update::NoGuard) : 0;
     },
+    .preventUnload = Update::Running,
 };

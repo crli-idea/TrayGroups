@@ -1,43 +1,43 @@
 #include "../../common/Win32.h"
 
 #include "../Application.h"
+#include "../SshfsWatch.h"
 
 namespace {
-void Stop(Application& app) {
-    app.watch.Stop();
+SshfsWatch watch;
+bool       resumeWatch{};
+void       Stop(Application&) {
+    watch.Stop();
 }
 } // namespace
 const Plugin SshfsPlugin{
-    .id    = PluginId::Sshfs,
-    .key   = L"SSHFS",
-    .title = L"SSHFS 自动恢复",
+    .id  = PluginId::Sshfs,
+    .key = L"SSHFS",
     .menu =
         [](const Application& app, HMENU menu) {
-            if (app.watch.Configured())
-                AppendMenuW(menu, MF_STRING, PauseWatchCommand, app.watch.Active() ? L"暂停 SSHFS 自动恢复" : L"继续 SSHFS 自动恢复");
+            if (watch.Configured())
+                AppendMenuW(menu, MF_STRING, PauseWatchCommand, watch.Active() ? L"暂停 SSHFS 自动恢复" : L"继续 SSHFS 自动恢复");
         },
     .command =
         [](Application& app, UINT id) {
-            if (id != PauseWatchCommand || !app.watch.Configured())
+            if (id != PauseWatchCommand || !watch.Configured())
                 return false;
-            if (app.watch.Active())
-                app.watch.Stop();
+            if (watch.Active())
+                watch.Stop();
             else
-                app.watch.Configure(TraySupport::ReadText(app.tray.ini));
+                watch.Configure(TraySupport::ReadText(app.tray.ini));
             return true;
         },
-    .configurationHint = L"请先在 groups.ini 的 [SSHFS] 中填写 Drive 盘符和 Remote 密钥映射路径。",
-    .configured        = [](const std::wstring& text) { return !SshfsTarget::Parse(text).drive.empty(); },
-    .configure         = [](Application& app, const std::wstring& text, bool) { app.watch.Configure(text); },
-    .stop              = Stop,
-    .message           = [](Application& app, UINT msg, WPARAM w, LPARAM) -> std::optional<LRESULT> {
-        if (msg == WM_QUERYENDSESSION && !app.plugins.Busy()) {
-            app.resumeWatch = app.watch.Active();
-            app.watch.Stop();
+    .configure = [](Application& app, const std::wstring& text, bool) { watch.Configure(text); },
+    .stop      = Stop,
+    .message   = [](Application& app, UINT msg, WPARAM w, LPARAM) -> std::optional<LRESULT> {
+        if (msg == WM_QUERYENDSESSION && !app.PluginBusy()) {
+            resumeWatch = watch.Active();
+            watch.Stop();
         }
-        if (msg == WM_ENDSESSION && !w && app.resumeWatch) {
-            app.resumeWatch = false;
-            app.watch.Configure(TraySupport::ReadText(app.tray.ini));
+        if (msg == WM_ENDSESSION && !w && resumeWatch) {
+            resumeWatch = false;
+            watch.Configure(TraySupport::ReadText(app.tray.ini));
         }
         return {};
     },

@@ -179,14 +179,14 @@ INT_PTR CALLBACK SettingsWindow::PageProc(HWND page, UINT message, WPARAM w, LPA
         return FALSE;
     bool wallpaper = page == state->pages[MonitorsPage];
     if (message == WM_DESTROY && wallpaper)
-        WallpaperPage::Destroy(page);
+        state->edit.apis.wallpaper->destroy(page);
     if (message == WM_COMMAND)
-        return wallpaper ? WallpaperPage::Command(page, w) : state->Command(page, w);
+        return wallpaper ? state->edit.apis.wallpaper->command(page, w) : state->Command(page, w);
     if (message != WM_NOTIFY)
         return FALSE;
     const auto& header = *(NMHDR*)l;
     if (header.code == PSN_SETACTIVE && wallpaper)
-        WallpaperPage::Initialize(page, state->session->root, state->edit.wallpaper);
+        state->edit.apis.wallpaper->initialize(page, state->session->root, state->edit.wallpaper);
     // 所有页面共用一次提交，其他页交给系统默认处理。
     if (header.code == PSN_APPLY && page == state->pages[state->firstPage]) {
         bool ok = state->Apply(((PSHNOTIFY*)l)->lParam != 0);
@@ -215,6 +215,9 @@ INT_PTR SettingsWindow::Command(HWND page, WPARAM w) {
     switch (w) {
     case IDC_ICON_DETAILS:
         ShowSelectedIcon();
+        return TRUE;
+    case IDC_FEATURE_MENU:
+        PostMessageW(host, WM_COMMAND, IDC_FEATURE_MENU, 0);
         return TRUE;
     case IDC_CHECK_UPDATE:
     case IDC_RESOURCES:
@@ -261,11 +264,11 @@ LRESULT CALLBACK SettingsWindow::SheetProc(HWND window, UINT message, WPARAM w, 
         return 0;
     }
     if (message == WM_TIMER && w == 1 && IsWindowVisible(sheet.pages[CapturePage])) {
-        SetDlgItemTextW(sheet.pages[CapturePage], IDC_CAPTURE_STATUS, CaptureTimer::StatusText().c_str());
+        SetDlgItemTextW(sheet.pages[CapturePage], IDC_CAPTURE_STATUS, sheet.edit.apis.capture->status(false).c_str());
         return 0;
     }
     if (message == WM_DISPLAYCHANGE && sheet.pages[MonitorsPage])
-        WallpaperPage::Refresh(sheet.pages[MonitorsPage]);
+        sheet.edit.apis.wallpaper->refresh(sheet.pages[MonitorsPage]);
     if (message == WM_EXITSIZEMOVE || message == WM_NCDESTROY)
         sheet.RememberPosition();
     if (message == WM_NCDESTROY)
@@ -310,7 +313,7 @@ void SettingsWindow::Reload(bool restoreOnly) {
         filling    = true;
         edit.draft = session->rules;
         if (pages[CapturePage])
-            edit.capture = CaptureTimer::GetPreferences();
+            edit.capture = edit.apis.capture->preferences();
         SyncOptions(false);
     }
     if (pages[GroupsPage])
@@ -397,7 +400,7 @@ bool SettingsWindow::Create(TraySession& tray, HWND owner, HICON icon, int page)
         SendDlgItemMessageW(capture, IDC_CAPTURE_DIRECTORY, EM_SETLIMITTEXT, 32767, 0);
         SendDlgItemMessageW(capture, IDC_CAPTURE_FORMAT, EM_SETLIMITTEXT, 255, 0);
         SendDlgItemMessageW(capture, IDC_CAPTURE_INTERVAL, EM_SETLIMITTEXT, 4, 0);
-        SetDlgItemTextW(capture, IDC_CAPTURE_STATUS, CaptureTimer::StatusText().c_str());
+        SetDlgItemTextW(capture, IDC_CAPTURE_STATUS, edit.apis.capture->status(false).c_str());
         SetTimer(window, 1, 1000, nullptr);
     }
     SetDlgItemTextW(pages[AboutPage], IDC_ABOUT_VERSION, L"TrayGroups " TRAYGROUPS_VERSION_W);

@@ -41,7 +41,7 @@ struct ResourceWindow {
     const TraySession* session{};
     double             lastCpu{};
     ULONGLONG          lastTick{};
-    bool               showCapture{};
-    void               Show(const TraySession& tray, HICON icon, bool captureEnabled);
-    std::wstring       Report();
+    SIZE_T (*capturePeak)(){};
+    void         Show(const TraySession& tray, HICON icon);
+    std::wstring Report();
 };

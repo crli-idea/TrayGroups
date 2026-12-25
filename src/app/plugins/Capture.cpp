@@ -42,7 +42,7 @@ bool Command(Application& app, UINT id) {
     return true;
 }
 void Configure(Application& app, const std::wstring& text, bool start) {
-    app.resources.showCapture = true;
+    app.resources.capturePeak = CaptureTimer::PeakPrivateWorkingSet;
     if (start)
         CaptureTimer::Initialize(app.window, app.tray.root, text);
     else
@@ -81,20 +81,22 @@ void Footer(PanelWindow& panel, const PluginSet&) {
     panel.buttons = {{IDC_CAPTURE_NOW, L"立即截图"}, {IDC_CAPTURE_SETTINGS, L"截图设置"}};
 }
 } // namespace
-const Plugin CapturePlugin{
+static const CaptureApi settings{CaptureTimer::GetPreferences, CaptureTimer::StagePreferences, CaptureTimer::ApplyPreferences,
+                                 CaptureTimer::StatusText};
+const Plugin            CapturePlugin{
     .id        = PluginId::Capture,
     .key       = L"Capture",
-    .title     = L"定时截图",
     .menu      = Menu,
     .command   = Command,
     .configure = Configure,
     .stop =
         [](Application& app) {
-            app.resources.showCapture = false;
+            app.resources.capturePeak = nullptr;
             CaptureTimer::Shutdown();
         },
     .message     = Message,
     .busy        = CaptureTimer::IsBusy,
     .prepareStop = [](Application&) { CaptureTimer::PrepareStop(); },
     .panel       = Footer,
+    .capture     = &settings,
 };

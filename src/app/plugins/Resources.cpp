@@ -3,15 +3,14 @@
 #include "../Application.h"
 
 const Plugin ResourcesPlugin{
-    .id    = PluginId::Resources,
-    .key   = L"Resources",
-    .title = L"资源占用",
-    .menu  = [](const Application&, HMENU menu) { AppendMenuW(menu, MF_STRING, IDC_RESOURCES, L"资源占用"); },
+    .id   = PluginId::Resources,
+    .key  = L"Resources",
+    .menu = [](const Application&, HMENU menu) { AppendMenuW(menu, MF_STRING, IDC_RESOURCES, L"资源占用"); },
     .command =
         [](Application& app, UINT id) {
             if (id != IDC_RESOURCES)
                 return false;
-            app.resources.Show(app.tray, app.icon, app.plugins.Has(PluginId::Capture));
+            app.resources.Show(app.tray, app.icon);
             return true;
         },
     .stop =

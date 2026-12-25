@@ -15,13 +15,15 @@ std::wstring Application::LoadSettings(bool reloadPlugins) {
         tray.LogError(L"无法读取 groups.ini，保留当前设置");
         return {};
     }
-    if (reloadPlugins && (plugins.Busy() || sheet.HasChanges()) && Plugins::Read(text) != plugins.Enabled()) {
+    if (reloadPlugins && (!plugins.CanReconfigure() || sheet.HasChanges() || (sheet.window && !IsWindowEnabled(sheet.window)))) {
         tray.LogError(L"请在后台任务完成并应用或取消设置后重新加载插件");
         return {};
     }
     tray.rules.config.Parse(text);
-    if (reloadPlugins)
+    if (reloadPlugins) {
         plugins.Configure(*this, text, true);
+        sheet.Reload();
+    }
     DebugLog::enabled = tray.rules.config.debugLogging;
     return text;
 }
@@ -34,39 +36,45 @@ HICON MakeAppIcon() {
     // 正式版与测试版都嵌入 T 图标。资源不可用时复制系统图标，保持句柄独立所有权。
     return embedded ? embedded : CopyIcon(LoadIconW(nullptr, IDI_APPLICATION));
 }
-void Application::SyncNotifications(bool show) {
-    if (registered == show)
-        return;
-    NOTIFYICONDATAW n{sizeof(n), window, TrayIconId, NIF_MESSAGE | NIF_ICON | NIF_TIP, TrayCallback, icon};
-    if (!show) {
-        Shell_NotifyIconW(NIM_DELETE, &n);
-        registered = false;
-        return;
-    }
-    wcscpy_s(n.szTip, L"TrayGroups " TRAYGROUPS_VERSION_W L" · 左键打开，右键菜单");
-    BOOL added = Shell_NotifyIconW(NIM_ADD, &n);
-    if (!added) {
-        DWORD error = GetLastError();
-        added       = Shell_NotifyIconW(NIM_MODIFY, &n);
-        DebugLog::Write(L"TRAY add failed win32=" + std::to_wstring(error) + L" modify-existing=" + std::to_wstring(added));
-    }
-    n.uVersion = NOTIFYICON_VERSION_4;
-    registered = added && Shell_NotifyIconW(NIM_SETVERSION, &n);
-    if (registered)
-        DebugLog::Write(L"TRAY registered id=" + std::to_wstring(TrayIconId) + L" version4=1");
-    else {
-        tray.LogError(L"注册 T 图标失败，Win32=" + std::to_wstring(GetLastError()));
-        if (added)
-            Shell_NotifyIconW(NIM_DELETE, &n);
-    }
-}
-
 static constexpr UINT RefreshInterval = 30000;
-void                  Application::StartTray(bool restore) {
-    SyncNotifications();
-    if (restore && plugins.Has(PluginId::Groups))
-        tray.Refresh(true);
-    SetTimer(window, RefreshTimer, RefreshInterval, nullptr);
+
+void Application::ShowSettings(int page) {
+    panel.Close();
+    sheet.edit.apis = plugins.Apis();
+    sheet.Show(tray, window, icon, page, plugins.Enabled());
+}
+void Application::LogError(const std::wstring& message) {
+    tray.LogError(message);
+}
+bool Application::PluginBusy() const {
+    return plugins.Busy();
+}
+bool Application::Forward(const TrayItem& identity, int action, POINT pos) {
+    Plugins::Call guard(plugins);
+    auto          groups = plugins.Groups();
+    return groups && groups->forward(*this, identity, action, pos);
+}
+void Application::CheckAfterClick() {
+    Plugins::Call guard(plugins);
+    if (auto groups = plugins.Groups())
+        groups->checkAfterClick(*this);
+}
+void Application::ShowGroups() {
+    Plugins::Call guard(plugins);
+    if (auto groups = plugins.Groups())
+        groups->show(*this);
+    else
+        ShowSettings();
+}
+void Application::OpenTrayPanel(POINT position) {
+    if (!plugins.Has(PluginId::Groups))
+        return;
+    panel.activate = [this](const TrayItem& item, int action, POINT point) { Forward(item, action, point); };
+    plugins.PopulatePanel(panel);
+    panel.folding = tray.rules.config.foldIcons;
+    panel.Open(window, position, tray.rules.config.panel, tray.PreparePanel());
+    if (!panel.window)
+        tray.LogError(L"无法打开分组面板");
 }
 void Application::ContinueRestoring() {
     // 恢复可重试，失败记录不能清空；退出还要同时等截图工作线程完成。
@@ -114,50 +122,57 @@ void Application::Shutdown(bool destroying) {
         DestroyWindow(sheet.window);
     plugins.Shutdown(*this);
     tray.RestoreHidden();
-    SyncNotifications(false);
     tray.icons.clear();
     PostQuitMessage(0);
 }
 LRESULT Application::Handle(HWND h, UINT msg, WPARAM w, LPARAM l) {
     const bool running = tray.phase == TraySession::Phase::Running;
     if (taskbarCreated && msg == taskbarCreated) {
-        registered = false;
-        if (running)
-            StartTray(true);
+        if (running) {
+            plugins.extensions.Notify(TG_EVENT_SHELL_RESTART);
+            if (plugins.Has(PluginId::Groups))
+                tray.Refresh(true);
+            SetTimer(h, RefreshTimer, RefreshInterval, nullptr);
+        }
         return 0;
     }
     if (auto result = plugins.Message(*this, msg, w, l))
         return *result;
     switch (msg) {
-    case TrayCallback: {
-        // 先退出 Explorer 的通知栈再打开窗口。
-        auto action = AppEvents::Decode(l);
-        if (action != AppEvents::Action::Ignore) {
-            DebugLog::Write(L"TRAY callback event=" + std::to_wstring(LOWORD(l)));
-            PostMessageW(h, TrayActionMessage, (WPARAM)action, 0);
-        }
+    case TrayCallback:
+        if (running)
+            plugins.extensions.Notify(TG_EVENT_TRAY, w, l);
         return 0;
-    }
     case TrayActionMessage:
-        if (running && w == (WPARAM)AppEvents::Action::OpenMenu)
+        if (running && w == TG_ACTION_MENU)
             RootMenu();
-        else if (running && w == (WPARAM)AppEvents::Action::TogglePanel)
+        else if (running && w == TG_ACTION_PANEL)
             panel.window ? panel.Close() : ShowGroups();
         return 0;
     case WM_TIMER: {
+        if (w == StopApp) {
+            KillTimer(h, StopApp);
+            PostMessageW(h, StopApp, 0, 0);
+            return 0;
+        }
         auto timer = AppEvents::Timer(w, running, panel.window || sheet.window);
         if (timer == RestoreTimer)
             ContinueRestoring();
         else if (timer == ReFoldTimer)
             CheckAfterClick();
         else if (timer == RefreshTimer) {
-            SyncNotifications();
+            plugins.extensions.Notify(TG_EVENT_REFRESH);
             if (plugins.Has(PluginId::Groups))
                 tray.Refresh();
         }
         return 0;
     }
     case StopApp:
+        if (plugins.InCallback() || (sheet.window && !IsWindowEnabled(sheet.window))) {
+            SetTimer(h, StopApp, 100, nullptr);
+            return 0;
+        }
+        [[fallthrough]];
     case WM_DESTROY:
         Shutdown(msg == WM_DESTROY);
         return 0;
@@ -168,8 +183,8 @@ LRESULT Application::Handle(HWND h, UINT msg, WPARAM w, LPARAM l) {
         RestoreAllOwnedIcons();
         return 0;
     case RefreshApp:
-        if (running && !LoadSettings(true).empty())
-            sheet.Reload();
+        if (running)
+            LoadSettings(true);
         return 0;
     case WM_COMMAND:
         HandleTrayCommand(LOWORD(w));
@@ -205,7 +220,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, LPWSTR cmd, int) {
     tray.recovery.path = AppPaths::Data(tray.root) + L"\\restore-icons.ini";
     SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
     auto args = Trim(cmd ? cmd : L"");
-    if (auto result = Plugins::Helper(args, tray.ini))
+    if (auto result = app.plugins.Helper(args, tray.ini))
         return *result;
     if (args.starts_with(L"--recovery-watch "))
         return tray.RunRecoveryWatch(args.substr(17));
@@ -224,7 +239,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, LPWSTR cmd, int) {
     if (existing || args == L"--stop" || args == L"--reload") {
         UINT msg = args == L"--stop" ? StopApp : args == L"--reload" ? RefreshApp : restore ? RestoreAllApp : WM_COMMAND;
         if (existing && args != L"--background")
-            PostMessageW(existing, msg, msg == WM_COMMAND ? WPARAM(SettingsCommand) : 0, 0);
+            PostMessageW(existing, msg, msg == WM_COMMAND ? WPARAM(args == L"--menu" ? IDC_FEATURE_MENU : SettingsCommand) : 0, 0);
         return 0;
     }
     InstanceLock instanceLock(restore ? 10000 : 3000);
@@ -256,9 +271,11 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, LPWSTR cmd, int) {
         tray.EnsureRecoveryGuard();
         SetTimer(app.window, RestoreTimer, 200, nullptr);
     }
-    app.StartTray(false);
+    SetTimer(app.window, RefreshTimer, RefreshInterval, nullptr);
     app.plugins.Configure(app, configText, false);
-    if (args != L"--background")
+    if (args == L"--menu")
+        PostMessageW(app.window, WM_COMMAND, IDC_FEATURE_MENU, 0);
+    else if (args != L"--background")
         app.ShowSettings();
     MSG msg;
     while (GetMessageW(&msg, nullptr, 0, 0) > 0) {

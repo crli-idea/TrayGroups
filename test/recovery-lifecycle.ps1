@@ -1,5 +1,8 @@
 $ErrorActionPreference = 'Stop'
 $binary = & "$PSScriptRoot\BuildHost.ps1" 'recovery-lifecycle'
+$plugins = Join-Path $PSScriptRoot 'build\recovery-lifecycle\portable\plugins'
+New-Item -ItemType Directory -Path $plugins -Force | Out-Null
+Copy-Item -Path "$PSScriptRoot\build\plugins\*.dll" -Destination $plugins -Force
 $process = Start-Process -FilePath $binary -WindowStyle Hidden -PassThru
 if (-not $process.WaitForExit(55000)) { throw 'Recovery lifecycle test timeout.' }
 Get-Content -LiteralPath "$PSScriptRoot\build\recovery-lifecycle\report.txt" -Encoding UTF8

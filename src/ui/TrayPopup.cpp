@@ -40,11 +40,6 @@ std::wstring          PanelWindow::Caption(const TrayItem& item, int cellWidth, 
         --lo;
     return TraySupport::Trim(label.substr(0, lo)) + L"…";
 }
-POINT PanelAnchor() {
-    POINT point = {};
-    GetCursorPos(&point);
-    return point;
-}
 RECT PanelWorkArea(POINT point) {
     MONITORINFO monitor{sizeof(monitor)};
     GetMonitorInfoW(MonitorFromPoint(point, MONITOR_DEFAULTTONEAREST), &monitor);

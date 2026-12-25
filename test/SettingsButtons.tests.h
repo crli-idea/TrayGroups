@@ -248,6 +248,7 @@ static bool TrayMenuRegression(std::wstring &report, const TrayItem &fixture, bo
           L"tray Exit requests the normal restore-and-shutdown path");
     for (UINT id = PluginToggleBase; id < PluginToggleBase + PluginCount; ++id)
         check(commands.erase(id) == 1, L"plugin toggle present in the menu");
+    check(commands.erase(TrayIconToggle) == 1, L"tray icon DLL toggle present");
     check(commands == selected, L"all enabled tray feature commands were exercised");
     report +=
         L"TrayMenuCoverage=" + std::to_wstring(selected.size()) + L"/" + std::to_wstring(commands.size()) + L"\n";
@@ -313,6 +314,9 @@ static bool SettingsButtonsRegression(std::wstring &report) {
           L"Focus notifications neither start an update nor enable Apply");
     check(click(5, IDC_CHECK_UPDATE) && Update::testRequests == requests + 1,
           L"About starts the same update check as the tray menu");
+    MSG menuRequest{};
+    check(click(5, IDC_FEATURE_MENU) && PeekMessageW(&menuRequest,app.window,WM_COMMAND,WM_COMMAND,PM_REMOVE) &&
+              menuRequest.wParam == IDC_FEATURE_MENU, L"About requests the menu independently of the tray icon");
     app.sheet.Select(0);
     auto selectFixture = [&]() -> int {
         for (int n = 0; n < (int)app.sheet.edit.icons.size(); ++n)

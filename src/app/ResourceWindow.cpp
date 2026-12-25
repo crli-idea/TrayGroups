@@ -24,10 +24,9 @@ std::wstring ResourceWindow::Report() {
                NativeResources::ThreadCount(), handles, (unsigned)session->rules.config.GroupNames().size(),
                (unsigned long long)session->icons.size(), (unsigned long long)session->recovery.records.size(), session->forwardingFailures);
     std::wstring result = report;
-    if (showCapture) {
+    if (capturePeak) {
         wchar_t sample[100]{};
-        swprintf_s(sample, L"\r\n\r\n最近截图采样峰值（专用工作集）：%.2f MiB\r\n不强制清空工作集。",
-                   CaptureTimer::PeakPrivateWorkingSet() / 1048576.0);
+        swprintf_s(sample, L"\r\n\r\n最近截图采样峰值（专用工作集）：%.2f MiB\r\n不强制清空工作集。", capturePeak() / 1048576.0);
         result += sample;
     }
     if (!session->lastError.empty())
@@ -43,14 +42,15 @@ static INT_PTR CALLBACK ResourceProc(HWND h, UINT msg, WPARAM w, LPARAM l) {
     auto* state = (ResourceWindow*)GetWindowLongPtrW(h, DWLP_USER);
     if (!state)
         return FALSE;
-    if (msg == WM_DESTROY)
-        *state = {};
+    if (msg == WM_DESTROY) {
+        state->window   = nullptr;
+        state->lastTick = 0;
+    }
     if (msg != WM_INITDIALOG && msg != WM_TIMER)
         return FALSE;
     return SetDlgItemTextW(h, IDC_DETAIL_TEXT, state->Report().c_str());
 }
-void ResourceWindow::Show(const TraySession& tray, HICON icon, bool captureEnabled) {
-    showCapture = captureEnabled;
+void ResourceWindow::Show(const TraySession& tray, HICON icon) {
     if (!window) {
         session = &tray;
         window  = CreateDialogParamW(GetModuleHandleW(nullptr), MAKEINTRESOURCEW(IDD_RESOURCES), nullptr, ResourceProc, (LPARAM)this);

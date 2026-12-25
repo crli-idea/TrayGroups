@@ -2,6 +2,13 @@
 #include "../src/common/AppVersion.h"
 #ifdef EMBED_UPDATER
 301 RCDATA "../test/build/TrayGroups.Update.exe"
+302 RCDATA "../test/build/plugins/TrayIcon.dll"
+303 RCDATA "../test/build/plugins/Groups.dll"
+304 RCDATA "../test/build/plugins/Capture.dll"
+305 RCDATA "../test/build/plugins/Resources.dll"
+306 RCDATA "../test/build/plugins/Wallpaper.dll"
+307 RCDATA "../test/build/plugins/Sshfs.dll"
+308 RCDATA "../test/build/plugins/Update.dll"
 #endif
 1 ICON "TrayGroups.ico"
 1 RT_MANIFEST "TrayGroups.manifest"
@@ -179,9 +186,10 @@ CAPTION "关于"
 FONT 9, "Segoe UI", 400, 0, 1
 BEGIN
     ICON 1, IDC_UI_ICON, 15, 19, 20, 20
+    PUSHBUTTON "功能菜单…", IDC_FEATURE_MENU, 252, 35, 77, 15
     LTEXT "", IDC_ABOUT_VERSION, 48, 16, 175, 12
     PUSHBUTTON "检查更新…", IDC_CHECK_UPDATE, 252, 14, 77, 15
-    LTEXT "托盘分组、定时截图和多屏壁纸", -1, 48, 32, 276, 12
+    LTEXT "托盘分组、定时截图和多屏壁纸", -1, 48, 32, 190, 12
     GROUPBOX "便携配置", -1, 5, 60, 334, 116
     LTEXT "所有设置", -1, 15, 78, 83, 12
     LTEXT "groups.ini", -1, 102, 78, 225, 12

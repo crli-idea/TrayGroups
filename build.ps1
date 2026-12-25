@@ -1,4 +1,10 @@
+param([switch]$HostOnly)
 $ErrorActionPreference = 'Stop'
+if (!$HostOnly) {
+    foreach ($plugin in @('TrayIcon','Groups','Capture','Resources','Wallpaper','Sshfs','Update')) {
+        & "$PSScriptRoot\build-plugin.ps1" -Name $plugin
+    }
+}
 . (Join-Path $PSScriptRoot 'src\Toolchain.ps1')
 $buildOutput = Join-Path $PSScriptRoot 'test\build'
 New-Item -ItemType Directory -Path $buildOutput -Force | Out-Null

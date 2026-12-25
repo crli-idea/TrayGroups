@@ -7,6 +7,8 @@ foreach ($script in @(
     (Join-Path $PSScriptRoot 'update.ps1'),
     (Join-Path $PSScriptRoot 'core-modules.ps1'),
     (Join-Path $PSScriptRoot 'wallpaper.ps1'),
+    (Join-Path $PSScriptRoot 'plugins.ps1'),
+    (Join-Path $PSScriptRoot 'sshfs-watch.ps1'),
     (Join-Path $PSScriptRoot 'recovery-lifecycle.ps1'),
     (Join-Path $PSScriptRoot 'capture-integration.ps1'),
     (Join-Path $PSScriptRoot 'run.ps1'),

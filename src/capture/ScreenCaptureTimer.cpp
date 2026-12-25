@@ -18,6 +18,14 @@ static Preferences         settings;
 static std::wstring        root;
 static HWND                mainWindow = nullptr;
 static std::atomic<bool>   busy(false);
+static NativeHandles::Handle worker;
+static void JoinWorker() {
+    // The completion message can arrive before the worker returns from DLL code.
+    if (worker) {
+        WaitForSingleObject(worker, INFINITE);
+        worker.Reset();
+    }
+}
 static std::atomic<SIZE_T> capturePeak(0);
 static bool                paused = false, locked = false, stopRequested = false;
 static ULONGLONG           nextTime         = 0;
@@ -374,7 +382,7 @@ void QueueCapture() {
     Preferences* s      = new Preferences(settings);
     HANDLE       thread = CreateThread(nullptr, 256 * 1024, Worker, s, STACK_SIZE_PARAM_IS_A_RESERVATION, nullptr);
     if (thread)
-        CloseHandle(thread);
+        worker = thread;
     else {
         DWORD error = GetLastError();
         delete s;
@@ -475,6 +483,7 @@ void OnSessionChange(WPARAM event) {
     }
 }
 void OnCompletion(bool success) {
+    JoinWorker();
     busy = false;
     SYSTEMTIME now;
     GetLocalTime(&now);
@@ -514,6 +523,7 @@ void TogglePause() {
     Reschedule();
 }
 void Shutdown() {
+    JoinWorker();
     WTSUnRegisterSessionNotification(mainWindow);
     KillTimer(mainWindow, IntegratedTimer);
     mainWindow = nullptr;

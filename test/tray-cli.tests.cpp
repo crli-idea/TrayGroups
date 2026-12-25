@@ -2,6 +2,7 @@
 #include "../src/common/Win32.h"
 
 #include "../src/app/AppEvents.h"
+#include "../plugins/TrayIconEvents.h"
 #include "../src/app/SettingsDraft.h"
 #include "../src/app/TrayCli.h"
 #include "../src/common/TraySupport.h"

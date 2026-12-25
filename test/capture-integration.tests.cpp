@@ -442,14 +442,13 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, LPWSTR, int) {
     app.HandleTrayCommand(PauseCommand);
     check(WaitForCompletion() && captures == 1 && CaptureTimer::nextTime > CaptureTimer::Now(),
           L"duplicate, late, locked and paused timers do not take a second screenshot");
-    app.registered = true;
+    check(app.plugins.extensions.TrayActive(), L"legacy configuration loads the T DLL");
     app.Handle(app.window, TrayCallback, 1, WM_LBUTTONUP);
     app.Handle(app.window, TrayCallback, 0, MAKELPARAM(WM_LBUTTONUP, 1));
     app.Handle(app.window, TrayCallback, 0, MAKELPARAM(NIN_SELECT, 1));
     MSG activation{};
     check(PeekMessageW(&activation, app.window, TrayActionMessage, TrayActionMessage, PM_REMOVE) && activation.wParam == 1 &&
               !PeekMessageW(&activation, app.window, TrayActionMessage, TrayActionMessage, PM_REMOVE), L"only v4 selection opens T and opens it once");
-    app.registered = false;
     for (bool right : {false, true}) {
         app.Handle(app.window, TrayCallback, 0, MAKELPARAM(right ? WM_CONTEXTMENU : NIN_SELECT, 1));
         MSG  click = {};
@@ -490,7 +489,6 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, LPWSTR, int) {
           L"debug log rotates at one MiB");
     CheckPlugins(check);
     app.plugins.Shutdown(app);
-    app.registered = false;
     DestroyWindow(app.window);
     app.window = nullptr;
     WriteText(app.tray.root + L"\\report.txt", report);

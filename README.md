@@ -8,10 +8,11 @@ SSH 地址：`git@github.com:crli-idea/TrayGroups.git`
 
 ## 插件管理
 
-1.16.0 开发版支持右键 **T → 插件**，勾选或取消即可切换。开关保存在程序目录内的 `groups.ini`。有未应用的设置时先应用或取消，正在截图时等本次任务完成。手动改文件后使用“重新加载配置并刷新”。
+1.17.0 开发版将七项功能分别编译到 `plugins/` 下的 DLL 中。右键 **T → 插件**，勾选时加载，取消时停止并卸载。开关保存在程序目录内的 `groups.ini`。有未应用的设置时先应用或取消，正在截图时等本次任务完成。手动改文件后使用“重新加载配置并刷新”。
 
 | 插件 | 配置键 | 启用后的入口 |
 | --- | --- | --- |
+| T 托盘图标 | `TrayIcon` | 左键打开分组面板或设置，右键打开功能菜单 |
 | 图标分组与隐藏 | `Groups` | 左键 T 打开面板，设置中显示分组、外观和高级页 |
 | 定时截图 | `Capture` | 定时截图菜单、截图页及分组面板底部截图区 |
 | 显示器壁纸 | `Wallpaper` | 壁纸页和重新应用壁纸命令 |
@@ -21,7 +22,9 @@ SSH 地址：`git@github.com:crli-idea/TrayGroups.git`
 
 开关位于 `[Plugins]`，值为 `1` 表示启用，`0` 表示关闭。旧配置沿用原来的功能。SSHFS 默认读取 `[SSHFS]` 的 `Enabled`，显式设置 `[Plugins]` 中的 `SSHFS` 后以插件开关为准，盘符和网络路径仍从 `[SSHFS]` 读取。
 
-关闭图标分组时，程序会恢复自己隐藏的图标，保留分组规则及折叠偏好。左键 T 此时打开设置。即使关闭全部插件，右键 T 仍可管理插件、编辑配置、查看日志或退出。
+关闭图标分组时，程序会恢复自己隐藏的图标，保留分组规则及折叠偏好。左键 T 此时打开设置。关闭 T 后，双击 `TrayGroups.exe`，通过 **关于 → 功能菜单 → 插件** 重新启用。也可以运行 `TrayGroups.exe --menu`。分组插件仍启用时，功能菜单可打开分组面板。全部插件关闭后还能进入设置、管理插件、编辑配置、查看日志和退出。
+
+**更新单个插件** 时，在菜单中取消勾选，替换对应的 DLL，再次勾选。宿主持续运行。新增 DLL 放入 `plugins/` 后重新打开菜单即可发现。独立扩展默认关闭，首次勾选后记录为 `[Plugins]` 下的 `DLL.文件名=1`，文件名省略扩展名。
 
 ## SSHFS 自动恢复
 
@@ -44,7 +47,7 @@ Remote=\\sshfs.k\user@host
 
 从 1.12.0 起，右键托盘的 **T → 检查更新**，或者打开 **设置 → 关于 → 检查更新**。仅在手动点击时连接 GitHub，可在检查或下载时取消。发现新版会显示当前版本与新版本，确认后才下载并安装。首次安装请下载 ZIP。
 
-更新器会核对下载的 SHA-256 和程序版本。安装前请应用或取消编辑中的设置。程序会等待截图写完、还原图标、退出恢复看护，然后只替换 `TrayGroups.exe` 并在后台重新启动。`groups.ini`、已有截图和壁纸沿用原文件。更新器运行文件位于 `data/TrayGroups.Update.exe`，旧版备份为 `data/backup/TrayGroups-previous.exe`。如果新版启动失败或在最初 2.5 秒内退出，更新器会尝试回退并启动旧版。
+更新器会核对下载的 SHA-256 和程序版本。安装前请应用或取消编辑中的设置。程序会等待截图写完、还原图标、退出恢复看护，然后只替换 `TrayGroups.exe` 并在后台重新启动。`groups.ini`、已有截图和壁纸沿用原文件。单独运行新版 EXE 且程序旁缺少 `plugins/` 目录时，首次启动会从内嵌资源初始化七个 DLL。已有目录沿用当前插件版本，升级整套程序时请同时复制便携包内的 DLL。更新器运行文件位于 `data/TrayGroups.Update.exe`，旧版备份为 `data/backup/TrayGroups-previous.exe`。如果新版启动失败或在最初 2.5 秒内退出，更新器会尝试回退并启动旧版。
 
 ## 版本记录
 
@@ -332,7 +335,7 @@ flowchart TD
 
 | 要修改的行为 | 从这里开始 |
 | --- | --- |
-| 插件注册、启停与事件分发 | `src/app/Plugins.h`、`Plugins.cpp` 和 `src/app/plugins/` |
+| 插件注册、启停与事件分发 | `src/app/Plugins.cpp` 管理项目功能，`src/app/DynamicPlugins.cpp` 管理 T 和独立扩展 |
 | 程序启动、消息循环、退出 | `src/app/TrayGroups.cpp`、`Application.h`、`AppEvents.h` |
 | 图标扫描后的冲突细分、批量折叠和恢复 | `src/session/TraySession.cpp`、`TrayRecovery.cpp`。同一 `TraySession` 持有规则、图标、恢复记录和看护句柄 |
 | 图标分组、唯一性、面板顺序、回调协议、失效规则 | `src/tray/`。`TrayIdentity` 按快照建立候选键索引，`TrayPanel` 和 `TrayDiagnostics` 处理分组显示和规则诊断 |
@@ -346,15 +349,21 @@ flowchart TD
 | 版本、文件、句柄、资源采样和日志 | `src/common/`。主程序、更新器和资源脚本共用 `AppVersion.h` |
 | 程序资源、默认配置、测试 | `resources/`、`defaults/`、`test/`。临时文件放在 `test/build/` |
 
-### 开发内置插件
+### 开发和替换 DLL
 
-Win32 宿主负责 T 图标、消息循环、设置窗口和退出恢复流程。插件静态链接到同一个 `TrayGroups.exe`，已有插件可运行时切换，新增插件需重新编译。
+Win32 宿主负责消息循环、插件菜单、共享设置窗口和退出恢复。只读命令行和紧急图标恢复可在插件缺失时使用。
 
-1. 在 `src/app/Plugins.h` 的 `PluginId` 末尾、`Count` 前添加 ID，声明对应的 `extern const Plugin`。
-2. 在 `src/app/plugins/` 下定义插件，参考 `Resources.cpp`。每个插件提供独立配置键、名称和需要的回调。菜单命令使用唯一编号，插件切换命令由 `ToggleId` 分配。
-3. 在 `src/app/Plugins.cpp` 的 `catalog` 注册插件，在 `src/Sources.ps1` 登记源文件。需要属性页时，同步添加资源和 `SettingsWindow.cpp` 中的页面可见条件。
-4. `configure` 的 `start` 参数区分首次启用和重新加载。用 `stop` 释放窗口、计时器和线程。后台任务可通过 `busy` 和 `prepareStop` 协调退出。默认启用的插件要兼容缺少配置节的旧文件。
-5. 运行 `build.ps1`、`test/architecture.ps1` 和 `test/capture-integration.ps1`，检查注册、禁用、重新启用、设置保存及旧配置兼容性。
+- 独立扩展采用 `src/common/PluginApi.h` 的 C 接口。参考 `plugins/TrayIcon.cpp` 或最小样例 `test/PluginFixture.cpp`。导出 `TrayGroupsPluginV1`，提供 `start`、`stop` 及可选的 `notify`。回调运行在宿主 UI 线程，启动失败应清理已申请的资源。停止回调返回前要释放窗口、定时器、钩子并结束工作线程。
+- 分组、资源、截图、壁纸、SSHFS 和更新使用项目内部的 `TrayGroupsFeatureV1` 接口，复用设置草稿和托盘会话。每个 DLL 使用同一版本的项目头文件及 MinGW 工具链。宿主检查接口版本、编译器版本、结构大小和插件身份。更改共享接口布局时同步升级接口和相关模块。
+- 既有 DLL 可单独构建。项目源码只改一个功能时，用 `-Name` 指定对应插件。自定义扩展用 `-Source` 指定源文件，文件名可使用英文字母、数字、下划线和短横线。默认输出目录为 `test/build/plugins/`。
+
+```powershell
+.\build-plugin.ps1 -Name TrayIcon
+.\build-plugin.ps1 -Name Sshfs
+.\build-plugin.ps1 -Source .\MyPlugin.cpp
+```
+
+运行 `test/plugins.ps1` 可在独立便携目录验证实际进程的模块加载、卸载、文件替换、开关持久化和独立扩展发现。该测试使用生产程序的单实例窗口，运行前先正常退出常驻实例。
 
 例如，排查图标未折叠时，先用 `--list` 查看匹配结果。规则有误时检查 `tray/TrayIdentity.cpp`，注册地址缺失时检查 `explorer/TrayAccess.cpp`，折叠后又出现时检查 `session/TraySession.cpp` 和 `session/TrayForwarding.cpp`。
 
@@ -418,17 +427,17 @@ IntervalMinutes=10
 
 截图设置中的“截图间隔”支持 1–1440 分钟，在 `[Capture]` 中保存为数字字段 `IntervalMinutes`，旧配置缺省为 10。按当地当天零点对齐：15 分钟为 00、15、30、45 分；90 分钟为 00:00、01:30、03:00……。间隔不整除一天（例如 7 分钟）时，末段在次日零点结束并重新对齐。保存后立即重新计算下次时间；锁屏和休眠错过的时点不补拍。
 
-运行 `build.ps1` 构建 TrayGroups 单一程序。截图源码在 `src/capture/`，截图测试在 `test/capture/`，所有新编译产物写入 `test/build/`。运行 `test/run-all.ps1` 执行全部测试。
+运行 `build.ps1` 构建宿主及七个插件 DLL。截图源码在 `src/capture/`，截图测试在 `test/capture/`，所有新编译产物写入 `test/build/`。运行 `test/run-all.ps1` 执行全部测试。
 
-运行 `.\package.ps1 -Version v1.16.0` 生成 `.\TrayGroups-v1.16.0-windows-x64.zip`。便携包包含 `TrayGroups.exe`、干净的默认 `groups.ini`、README 和两张 `resources/` 壁纸。INI 模板位于 `defaults/`，不包含个人分组或恢复记录。升级时保留自己已有的配置和恢复文件。打包脚本检查文件是否齐全，并校验版本标签与 EXE 版本一致。
+运行 `.\package.ps1 -Version v1.17.0` 生成 `.\TrayGroups-v1.17.0-windows-x64.zip`。便携包包含 `TrayGroups.exe`、`plugins/` 下的七个 DLL、干净的默认 `groups.ini`、README 和两张 `resources/` 壁纸。INI 模板位于 `defaults/`，不包含个人分组或恢复记录。升级时保留自己已有的配置和恢复文件。打包脚本检查文件是否齐全，并校验版本标签与 EXE 版本一致。
 
 提交到 `main` 的 PR、推送到 `main` 和推送 `v*` 标签都会通过 GitHub Actions 先构建和测试，通过后才打包。在对应运行页面的 Artifacts 中可下载 Windows 便携包。推送 `v*` 标签时会额外自动创建 Release，上传便携包、同一次构建的 `TrayGroups.exe` 和 `TrayGroups-update.txt`。更新清单只有一行，格式为 `v主版本.次版本.修订号 SHA256小写十六进制`。Release 需要仓库允许 Actions 的 `GITHUB_TOKEN` 写入内容。
 
 发布约定：每次完成 bug 修复或新增功能，都必须递增版本号、验证后提交，并为该提交创建及推送 `v版本号` 标签，触发自动构建和 Release。bug 修复递增补丁版本（例如 `v1.1.2`），新增功能递增次版本（例如 `v1.7.2`）；修改 `src/common/AppVersion.h` 中的数字与文本版本即可同步 EXE 资源、启动日志和托盘提示。标签发布后不覆盖或复用，后续修复使用新版本。仅推送 `main` 不算完成上述发布流程。
 
-每次版本发布前，必须在本地 Windows 上以发布模式运行 `.\build.ps1`，再运行 `.\package.ps1 -Version v版本号`，生成 `.\TrayGroups-v版本号-windows-x64.zip`，方便本地自测，直接在项目根目录查找。ZIP 必须包含对应版本的 `TrayGroups.exe`、默认 `groups.ini`、README 和两张带原图分辨率的壁纸；生成后校验包内容与 EXE 版本，并在发布说明中给出本地 ZIP 路径。更新版本号或包内文件后，重新生成本地 ZIP。
+每次版本发布前，必须在本地 Windows 上以发布模式运行 `.\build.ps1`，再运行 `.\package.ps1 -Version v版本号`，生成 `.\TrayGroups-v版本号-windows-x64.zip`，方便本地自测，直接在项目根目录查找。ZIP 必须包含对应版本的 `TrayGroups.exe`、七个插件 DLL、默认 `groups.ini`、README 和两张带原图分辨率的壁纸；生成后校验包内容与 EXE 版本，并在发布说明中给出本地 ZIP 路径。更新版本号或包内文件后，重新生成本地 ZIP。
 
-本机发布版构建并验证通过后，更新 `C:\Small Soft\Tiny\TrayGroups\`。先用旧版 `TrayGroups.exe --stop` 正常退出，等待托盘图标恢复及主进程、恢复看护进程退出，再用 `test\build\TrayGroups.exe` 替换安装目录里的 EXE，最后运行安装目录里的 `TrayGroups.exe --background` 并确认新版本已启动。沿用安装目录中的 `groups.ini`、恢复记录、截图及壁纸资源。更新前后核对配置文件哈希。
+本机发布版构建并验证通过后，更新 `C:\Small Soft\Tiny\TrayGroups\`。先用旧版 `TrayGroups.exe --stop` 正常退出，等待托盘图标恢复及主进程、恢复看护进程退出，再用 `test\build\TrayGroups.exe` 替换安装目录里的 EXE，同步 `test/build/plugins/` 下的七个项目 DLL，最后运行安装目录里的 `TrayGroups.exe --background` 并确认新版本已启动。沿用安装目录中的 `groups.ini`、恢复记录、截图及壁纸资源。更新前后核对配置文件哈希。
 
 以本次版本为例，提交后执行 `git tag -a v1.13.5 -m "TrayGroups v1.13.5"`，再执行 `git push origin main v1.13.5`，最后确认 Actions 成功且 Release 的便携包可下载。
 
