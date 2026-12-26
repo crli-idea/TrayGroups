@@ -1,5 +1,5 @@
 #pragma once
-#include "../../src/ui/UiStyle.h"
+#include "../../src/common/tg/win32/Controls.h"
 #include "TrayTypes.h"
 #include <shellapi.h>
 #include <vector>

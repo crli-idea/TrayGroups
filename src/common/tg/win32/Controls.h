@@ -1,19 +1,22 @@
 #pragma once
+#ifndef _WIN32_WINNT
+#define _WIN32_WINNT 0x0A00
+#endif
 #include <windows.h>
 
-#include "TraySettingsIds.h"
+#include "../Layout.h"
 #include <commctrl.h>
 #include <initializer_list>
+#include <string>
 #include <uxtheme.h>
-// 对话框使用系统主题。只为图标和 T 面板提供绘图辅助。
-namespace UiStyle {
+// 只使用系统控件和主题；窗口、控件 ID 及事件处理由调用方管理。
+namespace tg::win32 {
 inline RECT FitToWorkArea(RECT work, int x, int y, int width, int height) {
-    x = std::max((int)work.left, std::min(x, (int)work.right - width));
-    y = std::max((int)work.top, std::min(y, (int)work.bottom - height));
-    return {x, y, x + width, y + height};
+    auto box = ui::FitToWorkArea({work.left, work.top, work.right, work.bottom}, x, y, width, height);
+    return {box.left, box.top, box.right, box.bottom};
 }
 inline int Scale(HWND window, int value) {
-    return MulDiv(value, GetDpiForWindow(window), 96);
+    return ui::Scale{GetDpiForWindow(window)}(value);
 }
 inline HFONT MessageFont(UINT dpi, int size = 0) {
     NONCLIENTMETRICSW metrics{sizeof(metrics)};
@@ -23,11 +26,11 @@ inline HFONT MessageFont(UINT dpi, int size = 0) {
         wcscpy_s(font.lfFaceName, L"Microsoft YaHei UI");
     }
     if (size)
-        font.lfHeight = -MulDiv(size, dpi, 96);
+        font.lfHeight = -ui::Scale{dpi}(size);
     return CreateFontIndirectW(&font);
 }
 inline void Register(const wchar_t* name, WNDPROC proc, HICON icon = nullptr, UINT style = 0, int background = COLOR_WINDOW) {
-    WNDCLASSW cls{style, proc, 0, 0, GetModuleHandleW(nullptr), icon, LoadCursorW(nullptr, IDC_ARROW), GetSysColorBrush(background), nullptr, name};
+    WNDCLASSW cls{style, proc, 0, 0, GetModuleHandleW(nullptr), icon, LoadCursor(nullptr, IDC_ARROW), GetSysColorBrush(background), nullptr, name};
     RegisterClassW(&cls);
 }
 inline HWND Child(HWND parent, const wchar_t* type, const wchar_t* label, DWORD style, int x, int y, int width, int height, int id, HFONT font) {
@@ -46,7 +49,7 @@ inline int Insert(HWND list, int n, std::wstring label, int image = I_IMAGENONE,
         row.mask |= LVIF_GROUPID;
     row.iImage   = image;
     row.iGroupId = group;
-    return ListView_InsertItem(list, &row);
+    return static_cast<int>(SendMessageW(list, LVM_INSERTITEMW, 0, reinterpret_cast<LPARAM>(&row)));
 }
 struct Column {
     const wchar_t* title;
@@ -65,7 +68,7 @@ inline void InitColumns(HWND list, std::initializer_list<Column> columns) {
         value.mask      = LVCF_TEXT | LVCF_WIDTH;
         value.pszText   = const_cast<wchar_t*>(column.title);
         value.cx        = column.percent * width / 100;
-        ListView_InsertColumn(list, index++, &value);
+        SendMessageW(list, LVM_INSERTCOLUMNW, index++, reinterpret_cast<LPARAM>(&value));
     }
 }
 inline void InheritIcons(HWND window) {
@@ -77,4 +80,4 @@ inline void InheritIcons(HWND window) {
                 SendMessageW(window, WM_SETICON, size, icon);
         }
 }
-} // namespace UiStyle
+} // namespace tg::win32

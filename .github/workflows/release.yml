@@ -15,7 +15,19 @@ permissions:
   contents: write
 
 jobs:
+  portable:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - name: Test standalone C++ helpers on Linux
+        run: |
+          g++ -std=c++20 -Wall -Wextra -Werror -Isrc/common test/toolkit.tests.cpp -o "$RUNNER_TEMP/toolkit"
+          "$RUNNER_TEMP/toolkit"
+
   build:
+    needs: portable
     runs-on: windows-latest
     env:
       RELEASE_TAG: ${{ github.ref_type == 'tag' && github.ref_name || 'main' }}
@@ -31,6 +43,10 @@ jobs:
       - name: Build TrayGroups
         shell: pwsh
         run: .\build.ps1
+
+      - name: Test standalone C++ helpers on Windows
+        shell: pwsh
+        run: .\test\toolkit.ps1
 
       - name: Test update verification and rollback
         shell: pwsh
@@ -89,9 +105,9 @@ jobs:
           tag_name: ${{ env.RELEASE_TAG }}
           name: TrayGroups ${{ env.RELEASE_TAG }}
           body: |
-            Portable Windows release with TrayGroups grouping and scheduled multi-monitor capture in one executable.
+            Windows x64: TrayGroups and seven optional plugins. The portable C++ helper headers are included in the source archive.
 
-            Download the ZIP for a new installation. The EXE and update manifest are for the built-in updater.
+            安装或从 1.x 升级请下载完整 ZIP，退出后一起替换 EXE 和七个项目 DLL。保留已有的 groups.yml、数据和第三方插件。内置更新器只更新 EXE。
           files: |
             TrayGroups-${{ env.RELEASE_TAG }}-windows-x64.zip
             test/build/TrayGroups.exe

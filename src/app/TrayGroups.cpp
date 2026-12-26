@@ -3,7 +3,7 @@
 #include "../common/AppPaths.h"
 #include "../common/AppVersion.h"
 #include "../common/DebugLog.h"
-#include "../ui/UiStyle.h"
+#include "../common/tg/win32/Controls.h"
 #include "../update/UpdateProtocol.h"
 #include "Application.h"
 using namespace TraySupport;
@@ -286,7 +286,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, LPWSTR cmd, int) {
     INITCOMMONCONTROLSEX common = {sizeof(common), ICC_LISTVIEW_CLASSES | ICC_TAB_CLASSES};
     InitCommonControlsEx(&common);
     app.icon = MakeAppIcon();
-    UiStyle::Register(Update::HostClass, MainProc, app.icon);
+    tg::win32::Register(Update::HostClass, MainProc, app.icon);
     app.taskbarCreated = RegisterWindowMessageW(L"TaskbarCreated");
     DebugLog::Write(L"START version=" TRAYGROUPS_VERSION_W L" exe=" + exe + L" config=" + tray.profilePath);
     app.plugins.RunGroups(app);

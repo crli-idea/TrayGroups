@@ -1,19 +1,19 @@
 #include "../../src/common/Win32.h"
 
 #include "../../src/common/TraySupport.h"
+#include "../../src/common/tg/win32/Controls.h"
 #include "../../src/ui/TraySettingsIds.h"
-#include "../../src/ui/UiStyle.h"
 #include "TrayInspector.h"
 
 namespace TrayInspector {
 namespace {
 INT_PTR CALLBACK DetailsProc(HWND window, UINT message, WPARAM w, LPARAM l) {
     if (message == WM_INITDIALOG) {
-        UiStyle::InheritIcons(window);
+        tg::win32::InheritIcons(window);
         SetDlgItemTextW(window, IDC_DETAIL_TEXT, reinterpret_cast<const wchar_t*>(l));
         SendDlgItemMessageW(window, IDC_DETAIL_TEXT, EM_SETSEL, 0, 0);
         SendDlgItemMessageW(window, IDC_DETAIL_TEXT, EM_SETMARGINS, EC_LEFTMARGIN | EC_RIGHTMARGIN,
-                            MAKELPARAM(UiStyle::Scale(window, 10), UiStyle::Scale(window, 10)));
+                            MAKELPARAM(tg::win32::Scale(window, 10), tg::win32::Scale(window, 10)));
         SetFocus(GetDlgItem(window, IDOK));
         return FALSE;
     }
@@ -37,7 +37,7 @@ void FillRules(HWND window, RuleEditor& editor) {
     editor.rules = TrayDiagnostics::UnmatchedRules(editor.draft.config, editor.icons);
     for (size_t n = 0; n < editor.rules.size(); ++n) {
         auto& rule = editor.rules[n];
-        UiStyle::Insert(list, (int)n, rule.reason);
+        tg::win32::Insert(list, (int)n, rule.reason);
         ListView_SetItemText(list, n, 1, const_cast<wchar_t*>(rule.group.empty() ? L"（取消分组）" : rule.group.c_str()));
         ListView_SetItemText(list, n, 2, const_cast<wchar_t*>(rule.key.c_str()));
     }
@@ -61,11 +61,11 @@ void RefreshIcons(HWND window, RuleEditor& editor) {
 INT_PTR CALLBACK RulesProc(HWND window, UINT message, WPARAM w, LPARAM l) {
     auto* editor = reinterpret_cast<RuleEditor*>(GetWindowLongPtrW(window, DWLP_USER));
     if (message == WM_INITDIALOG) {
-        UiStyle::InheritIcons(window);
+        tg::win32::InheritIcons(window);
         editor = reinterpret_cast<RuleEditor*>(l);
         SetWindowLongPtrW(window, DWLP_USER, l);
         HWND list = GetDlgItem(window, IDC_RULE_LIST);
-        UiStyle::InitColumns(list, {{L"当前状态", 34}, {L"分组", 17}, {L"原规则", 49}});
+        tg::win32::InitColumns(list, {{L"当前状态", 34}, {L"分组", 17}, {L"原规则", 49}});
         RefreshIcons(window, *editor);
         return TRUE;
     }

@@ -1,5 +1,5 @@
 #pragma once
-#include "../common/NativeHandles.h"
+#include "../common/tg/win32/NativeHandles.h"
 #include "../common/TraySupport.h"
 #include <array>
 #include <bcrypt.h>

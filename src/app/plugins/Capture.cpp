@@ -1,7 +1,7 @@
 #include "../../common/Win32.h"
 
 #include "../../capture/CaptureTimer.h"
-#include "../../common/NativeHandles.h"
+#include "../../common/tg/win32/NativeHandles.h"
 #include "../FeatureApi.h"
 
 namespace {

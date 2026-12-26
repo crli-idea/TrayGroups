@@ -1,7 +1,7 @@
 #pragma once
 #include <windows.h>
 
-#include "../../src/common/NativeHandles.h"
+#include "../../src/common/tg/win32/NativeHandles.h"
 #include <cstdint>
 #include <string>
 // Explorer 可能将 HWND 零扩展，CreateWindow 返回符号扩展值。只统一窗口句柄，

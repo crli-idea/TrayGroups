@@ -175,9 +175,9 @@ void PanelWindow::Open(HWND owner, POINT position, const TrayConfig::Panel& popu
     if (!window)
         return;
     // T 面板可能在与主窗口不同的屏幕上弹出，按所在屏幕获取系统字体。
-    const auto dpi  = GetDpiForWindow(window);
-    const auto px   = [dpi](int value) { return MulDiv(value, dpi, 96); };
-    font            = UiStyle::MessageFont(dpi);
+    const auto          dpi = GetDpiForWindow(window);
+    const tg::ui::Scale px{dpi};
+    font            = tg::win32::MessageFont(dpi);
     auto textFont   = font ? (HFONT)font : (HFONT)GetStockObject(DEFAULT_GUI_FONT);
     int  width      = std::min(px(popupOptions.width), (int)(work.right - work.left - px(12)));
     bool showFooter = popupOptions.showCapture && status && !buttons.empty();
@@ -185,10 +185,10 @@ void PanelWindow::Open(HWND owner, POINT position, const TrayConfig::Panel& popu
     int  maxHeight = work.bottom - work.top - px(12);
     int  rowHeight = px(popupOptions.iconSize + (popupOptions.showNames ? 31 : 18));
     // 先让系统列表在可用高度内完成排版，再按实际内容一次定位整个窗口。
-    list = UiStyle::Child(window, WC_LISTVIEWW, L"分组图标",
-                          WS_TABSTOP | WS_BORDER | LVS_ICON | LVS_SINGLESEL | LVS_AUTOARRANGE | LVS_NOLABELWRAP | LVS_SHOWSELALWAYS |
-                              LVS_SHAREIMAGELISTS,
-                          gap, gap, width - 2 * gap, maxHeight - footer - gap, IDC_PANEL_ICONS, textFont);
+    list = tg::win32::Child(window, WC_LISTVIEWW, L"分组图标",
+                            WS_TABSTOP | WS_BORDER | LVS_ICON | LVS_SINGLESEL | LVS_AUTOARRANGE | LVS_NOLABELWRAP | LVS_SHOWSELALWAYS |
+                                LVS_SHAREIMAGELISTS,
+                            gap, gap, width - 2 * gap, maxHeight - footer - gap, IDC_PANEL_ICONS, textFont);
     if (!list) {
         Close();
         return;
@@ -224,7 +224,7 @@ void PanelWindow::Open(HWND owner, POINT position, const TrayConfig::Panel& popu
             auto& icon  = data.icons[source++];
             auto  label = popupOptions.showNames ? Caption(icon, cellWidth - px(6), perPath.at(icon.path) == 1) : L"";
             int   index = painter.Add(images, icon);
-            if (UiStyle::Insert(list, (int)icons.size(), std::move(label), index >= 0 ? index : I_IMAGENONE, group.iGroupId) >= 0)
+            if (tg::win32::Insert(list, (int)icons.size(), std::move(label), index >= 0 ? index : I_IMAGENONE, group.iGroupId) >= 0)
                 icons.push_back(std::move(icon));
         }
     }
@@ -244,7 +244,7 @@ void PanelWindow::Open(HWND owner, POINT position, const TrayConfig::Panel& popu
     RECT bounds = {0, 0, width, height};
     AdjustWindowRectExForDpi(&bounds, WS_POPUP | WS_BORDER, FALSE, WS_EX_TOOLWINDOW | WS_EX_TOPMOST, dpi);
     int  outerWidth = bounds.right - bounds.left, outerHeight = bounds.bottom - bounds.top;
-    auto placed = UiStyle::FitToWorkArea(work, position.x - outerWidth / 2, position.y - outerHeight, outerWidth, outerHeight);
+    auto placed = tg::win32::FitToWorkArea(work, position.x - outerWidth / 2, position.y - outerHeight, outerWidth, outerHeight);
     SetWindowPos(window, HWND_TOPMOST, placed.left, placed.top, outerWidth, outerHeight, 0);
     SetWindowPos(list, nullptr, gap, gap, width - gap * 2, height - footer - gap, SWP_NOZORDER);
     if (showFooter) {
@@ -252,11 +252,11 @@ void PanelWindow::Open(HWND owner, POINT position, const TrayConfig::Panel& popu
         const int count       = static_cast<int>(buttons.size());
         int       buttonWidth = std::min(px(82), (width - gap * 2 - px(102)) / count - space);
         int       firstButton = width - gap - count * buttonWidth - (count - 1) * space;
-        UiStyle::Child(window, L"STATIC", status(true).c_str(), SS_LEFT | SS_NOPREFIX, gap, top, firstButton - gap - space, px(38),
-                       CaptureStatusControl, textFont);
+        tg::win32::Child(window, L"STATIC", status(true).c_str(), SS_LEFT | SS_NOPREFIX, gap, top, firstButton - gap - space, px(38),
+                         CaptureStatusControl, textFont);
         for (int n = 0; n < count; ++n) {
-            HWND button = UiStyle::Child(window, L"BUTTON", buttons[n].second, WS_TABSTOP | BS_PUSHBUTTON, firstButton + n * (buttonWidth + space),
-                                         top + px(4), buttonWidth, px(26), buttons[n].first, textFont);
+            HWND button = tg::win32::Child(window, L"BUTTON", buttons[n].second, WS_TABSTOP | BS_PUSHBUTTON, firstButton + n * (buttonWidth + space),
+                                           top + px(4), buttonWidth, px(26), buttons[n].first, textFont);
             SetWindowSubclass(button, PanelControlProc, 1, (DWORD_PTR)this);
         }
         SetTimer(window, PopupStatusTimer, 1000, nullptr);

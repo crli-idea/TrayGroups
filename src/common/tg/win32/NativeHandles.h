@@ -1,39 +1,16 @@
 #pragma once
 #include <windows.h>
 
-#include <utility>
+#include "../Unique.h"
 // 仅封装所有权，不创建线程、不维护全局缓存。借用的系统句柄不能交给这些对象。
 namespace NativeHandles {
 // 不同 Win32 资源共用移动和重置语义。仅图标允许显式复制底层资源。
-template <class T, auto Close> class Unique {
-    T value;
-
-  public:
-    explicit Unique(T h = nullptr) : value(h) {}
-    ~Unique() { Reset(); }
-    Unique(Unique&& other) noexcept : value(other.Release()) {}
-    Unique& operator=(Unique&& other) noexcept {
-        if (this != &other)
-            Reset(other.Release());
-        return *this;
-    }
-    Unique& operator=(T h) {
-        Reset(h);
-        return *this;
-    }
-             operator T() const { return value; }
-    explicit operator bool() const { return value && value != INVALID_HANDLE_VALUE; }
-    T        Release() { return std::exchange(value, nullptr); }
-    void     Reset(T h = nullptr) {
-        if (value == h)
-            return;
-        if (*this)
-            Close(value);
-        value = h;
-    }
-};
-using Handle    = Unique<HANDLE, CloseHandle>;
-using GdiObject = Unique<HGDIOBJ, DeleteObject>;
+inline bool Valid(const void* h) {
+    return h && h != INVALID_HANDLE_VALUE;
+}
+template <class T, auto Close> using Unique = tg::Unique<T, Close, nullptr, Valid>;
+using Handle                                = Unique<HANDLE, CloseHandle>;
+using GdiObject                             = Unique<HGDIOBJ, DeleteObject>;
 inline void ReleaseScreen(HDC dc) {
     ReleaseDC(nullptr, dc);
 }

@@ -2,7 +2,7 @@
 
 #include "../common/AppVersion.h"
 #include "../common/DebugLog.h"
-#include "../ui/UiStyle.h"
+#include "../common/tg/win32/Controls.h"
 #include "../ui/WallpaperPage.h"
 #include "Dialogs.h"
 #include <windowsx.h>
@@ -289,7 +289,7 @@ RECT SettingsWindow::Placement() const {
     MONITORINFO monitor{sizeof(monitor)};
     GetMonitorInfoW(MonitorFromRect(&desired, MONITOR_DEFAULTTONEAREST), &monitor);
     auto work = monitor.rcWork;
-    return UiStyle::FitToWorkArea(work, position ? x : work.left + 40, position ? y : work.top + 40, width, height);
+    return tg::win32::FitToWorkArea(work, position ? x : work.left + 40, position ? y : work.top + 40, width, height);
 }
 void SettingsWindow::Reload(bool restoreOnly) {
     if (!window)
@@ -365,7 +365,7 @@ bool SettingsWindow::Create(TraySession& tray, HWND owner, HICON icon, int page)
         scope = GetDlgItem(groups, IDC_SCOPE);
         match = GetDlgItem(advanced, IDC_MATCH);
         fold  = GetDlgItem(advanced, IDC_FOLD);
-        UiStyle::InitColumns(list, {{L"图标", 58}, {L"分组", 22}, {L"状态", 20}});
+        tg::win32::InitColumns(list, {{L"图标", 58}, {L"分组", 22}, {L"状态", 20}});
         SendMessageW(group, CB_LIMITTEXT, 100, 0);
         SendMessageW(group, CB_SETCUEBANNER, 0, (LPARAM)L"选择或输入组名");
         for (auto text : {L"仅选中的图标", L"同一路径的所有图标", L"同一程序名的所有图标"})

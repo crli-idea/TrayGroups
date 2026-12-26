@@ -1,9 +1,9 @@
 #include "../common/Win32.h"
 
-#include "../common/NativeHandles.h"
 #include "../common/TraySupport.h"
+#include "../common/tg/win32/Controls.h"
+#include "../common/tg/win32/NativeHandles.h"
 #include "TraySettingsIds.h"
-#include "UiStyle.h"
 #include "WallpaperPage.h"
 #include <commdlg.h>
 
@@ -144,7 +144,7 @@ void Identify(HWND page, State& state) {
                                        height, GetParent(page), nullptr, GetModuleHandleW(nullptr), nullptr);
         if (!overlay)
             continue;
-        NativeHandles::GdiObject font(UiStyle::MessageFont(GetDpiForWindow(overlay), 18));
+        NativeHandles::GdiObject font(tg::win32::MessageFont(GetDpiForWindow(overlay), 18));
         if (!SetTimer(overlay, 1, 3000, nullptr) || !SetPropW(overlay, Marker, &state) ||
             !SetWindowSubclass(overlay, MarkerProc, 1, (DWORD_PTR)(HGDIOBJ)font)) {
             DestroyWindow(overlay);

@@ -1,6 +1,6 @@
 #include "../../src/app/FeatureApi.h"
 #include "../../src/common/AppPaths.h"
-#include "../../src/ui/UiStyle.h"
+#include "../../src/common/tg/win32/Controls.h"
 #include "GroupApi.h"
 #include "TrayCli.h"
 #include "TrayInspector.h"
@@ -41,13 +41,13 @@ static HIMAGELIST Populate(GroupEditor edit, HWND list, std::vector<TrayItem>* s
     rows       = std::move(model.rows);
     ListView_SetImageList(list, nullptr, LVSIL_SMALL);
     // 系统列表按图像高度排版。将图标居中画入带留白的行，避免相邻图标贴在一起。
-    int                  cell = UiStyle::Scale(list, 20), size = UiStyle::Scale(list, 16);
+    int                  cell = tg::win32::Scale(list, 20), size = tg::win32::Scale(list, 16);
     UiStyle::IconPainter painter(cell, size);
     auto                 images = ImageList_Create(cell, cell, ILC_COLOR24, (int)icons.size() + 1, 4);
     ListView_SetImageList(list, images, LVSIL_SMALL);
     for (size_t n = 0; n < icons.size(); n++) {
         auto& icon = icons[n];
-        UiStyle::Insert(list, (int)n, TrayPanel::FriendlyIconName(icon), painter.Add(images, icon));
+        tg::win32::Insert(list, (int)n, TrayPanel::FriendlyIconName(icon), painter.Add(images, icon));
     }
     return images;
 }
@@ -81,7 +81,7 @@ static bool Manage(GroupEditor edit, HWND window) {
     return TrayInspector::ManageRules(window, edit.draft, [&] { return edit.session.ScanIcons(false); });
 }
 static void Open(TraySession& tray, PanelWindow& panel, HWND owner, POINT position) {
-    UiStyle::Register(PopupClass, PopupProc, (HICON)GetClassLongPtrW(owner, GCLP_HICON), CS_DBLCLKS | CS_DROPSHADOW, COLOR_BTNFACE);
+    tg::win32::Register(PopupClass, PopupProc, (HICON)GetClassLongPtrW(owner, GCLP_HICON), CS_DBLCLKS | CS_DROPSHADOW, COLOR_BTNFACE);
     panel.folding = tray.rules.config.foldIcons;
     panel.Open(owner, position, tray.rules.config.panel, tray.PreparePanel());
 }

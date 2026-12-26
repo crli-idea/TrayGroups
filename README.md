@@ -46,13 +46,15 @@ plugins:
 
 ## 检查更新
 
-从 1.x 升级到 2.0.0 请退出常驻，使用完整 ZIP 一起替换 EXE 和七个项目 DLL。保留自己的 `groups.yml`、数据和其他扩展。内置更新器只替换 EXE，不能独自完成这次接口升级。
+从 1.x 升级到 2.x 请退出常驻，使用完整 ZIP 一起替换 EXE 和七个项目 DLL。保留自己的 `groups.yml`、数据和其他扩展。内置更新器只替换 EXE，不能独自完成这次接口升级。
 
 从 1.12.0 起，右键托盘的 **T → 检查更新**，或者打开 **设置 → 关于 → 检查更新**。仅在手动点击时连接 GitHub，可在检查或下载时取消。发现新版会显示当前版本与新版本，确认后才下载并安装。首次安装请下载 ZIP。
 
 更新器会核对下载的 SHA-256 和程序版本。安装前请应用或取消编辑中的设置。程序会等待截图写完、还原图标、退出恢复看护，然后只替换 `TrayGroups.exe` 并在后台重新启动。`groups.yml`、已有截图和壁纸沿用原文件。单独运行新版 EXE 且程序旁缺少 `plugins/` 目录时，首次启动会从内嵌资源初始化七个 DLL。已有目录沿用当前插件版本，升级整套程序时请同时复制便携包内的 DLL。更新器运行文件位于 `data/TrayGroups.Update.exe`，旧版备份为 `data/backup/TrayGroups-previous.exe`。如果新版启动失败或在最初 2.5 秒内退出，更新器会尝试回退并启动旧版。
 
 ## 版本记录
+
+2.1.0 增加按需包含的 C++ 工具头文件。窗口定位、DPI 换算与资源所有权管理可在 Windows 和 Linux 上独立使用。设置窗口、分组面板和壁纸页使用可选的 Win32 控件辅助。插件接口 V1/V5 不变。
 
 2.0.0 主程序统一管理插件启动、配置重载、停止和卸载。插件菜单标记加载失败，单项开关只切换目标插件。截图配置未变时不重排计时，SSHFS 映射未变时保留暂停状态。项目内部 DLL 统一使用 V5，独立扩展的 C 接口仍为 V1。
 
@@ -343,7 +345,7 @@ flowchart TD
 | T 面板和原程序点击 | `plugins/Groups/TrayPopup.cpp` 显示快照并上报所选图标和操作。`plugins/Groups/TrayForwarding.cpp` 重新核验图标身份并转发点击。分组插件负责安排点击后的折叠检查 |
 | 设置窗口、资源窗口 | `src/app/SettingsWindow.cpp` 持有编辑草稿。`src/app/plugins/Resources.cpp` 自行管理资源窗口，按需读取宿主返回的统计值 |
 | 托盘菜单和共用命令 | `src/app/TrayMenu.cpp`。窗口通过 `WM_COMMAND` 请求宿主执行菜单操作，命令编号与同名按钮共用 |
-| 共用控件、图标详情和壁纸属性页 | `src/ui/`。`UiStyle.h` 管理通用控件，`plugins/Groups/TrayList.h` 供设置列表和 T 面板绘制图标、提供提示。窗口接收数据或草稿引用 |
+| 共用控件、图标详情和壁纸属性页 | `src/ui/`。`src/common/tg/win32/Controls.h` 管理通用控件，`plugins/Groups/TrayList.h` 供设置列表和 T 面板绘制图标、提供提示。窗口接收数据或草稿引用 |
 | 设置应用与文件格式 | `src/app/SettingsDraft.h` 管理图标列表、编辑预览和各页提交，`src/config/Profile.cpp` 只在宿主中解析 YAML、导入旧配置和提交文件，`Node.h` 提供单个插件的内存配置。`TrayConfig.cpp` 读写分组配置，`TrayRecovery.cpp` 单独校验恢复记录 |
 | 截图、壁纸、更新 | 分别在 `src/capture/`、`src/wallpaper/` 和 `src/update/` |
 | 版本、文件、句柄、资源采样和日志 | `src/common/`。主程序、更新器和资源脚本共用 `AppVersion.h` |
@@ -374,6 +376,34 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\test\changed.ps1 -Plugin S
 
 设置页由主程序统一提交 YAML。修改开关只处理目标插件；需要运行时状态的插件按需实现 start、reload、prepareStop、stop。手动重载时，配置不合法的插件会停止，其他插件继续工作。调试日志可搜索 PLUGIN start、PLUGIN reload、PLUGIN stop 核对顺序。
 
+### 可选的插件工具库
+
+只需包含用到的头文件。可直接复制 [src/common/tg/](src/common/tg/) 目录，在编译时把它的父目录加入包含路径。不需要链接主程序、加载工具 DLL 或注册服务。独立扩展仍可只使用 `PluginApi.h`。
+
+| 头文件 | 平台 | 用途 |
+| --- | --- | --- |
+| `tg/Unique.h` | Windows、Linux | 移动独占资源；自定义关闭函数、空值及可选的有效性判断 |
+| `tg/Layout.h` | Windows、Linux | 按 DPI 换算逻辑像素，把窗口移回工作区，支持负坐标副屏 |
+| `tg/win32/NativeHandles.h` | Windows | 自动释放文件句柄、图标和 GDI 资源 |
+| `tg/win32/Controls.h` | Windows | 创建系统子控件、读取系统字体、设置列表列宽和窗口位置 |
+
+```cpp
+#include <tg/Layout.h>
+
+constexpr tg::ui::Scale px{144};
+auto box = tg::ui::FitToWorkArea({-1920, 0, 0, 1080}, -100, 900, px(420), px(220));
+```
+
+由插件提供当前屏幕工作区和缩放比例，并使用本机控件绘制。坐标与宽高均为实际像素；界面工具已提供逻辑坐标时不要再缩放。桌面宿主和 DLL 仍为 Windows x64，Linux 只验证公共部分。Windows 插件使用 `build-plugin.ps1` 已设置包含路径和 Windows 10 目标；自行编译 Win32 控件请在所有头文件前指定 `-D_WIN32_WINNT=0x0A00`。
+
+独立验证：Windows 运行 `.\test\toolkit.ps1`；Linux 在仓库根目录运行以下命令，不依赖图形会话。
+
+```sh
+mkdir -p test/build
+g++ -std=c++20 -Wall -Wextra -Werror -Isrc/common test/toolkit.tests.cpp -o test/build/toolkit-linux
+./test/build/toolkit-linux
+```
+
 ### 开发和替换 DLL
 
 Win32 宿主负责消息循环、菜单、共享设置窗口、YAML 提交和退出协调。分组入口在 `plugins/Groups/Groups.cpp`，接口在 `plugins/Groups/GroupApi.h`。分组实现只编译进 Groups.dll。关闭插件时先关闭相关窗口并恢复图标，再卸载 DLL。看护使用 EXE 内嵌的插件副本，避免锁住安装目录的 DLL。插件缺失时，`--list`、`--panel` 和紧急恢复可临时加载内嵌副本，不会重新安装插件。
@@ -395,7 +425,7 @@ Win32 宿主负责消息循环、菜单、共享设置窗口、YAML 提交和退
 
 正式版和窗口集成测试共用 `src/Sources.ps1` 的编译清单。`test/TrayHarness.h` 负责装配窗口集成测试和模拟截图编码器。`test/cli.ps1` 会调用 `test/architecture.ps1`，检查本地包含路径、模块依赖和编译清单，禁止 `ui/` 与 `session/` 互相引用，也禁止两者依赖 `app/`。只有 `session/` 可以直接调用 `explorer/`。设置窗口、资源窗口和设置草稿不依赖 `Application.h`。
 
-`src/common/NativeHandles.h` 提供小型 RAII 封装。进程/文件句柄、远程读取缓冲区和截图 GDI 资源按作用域自动释放。托盘图标按值复制时调用 `CopyIcon`，移动时转移所有权，容器销毁时自动释放，避免裸 `HICON` 浅拷贝；系统借用图标先复制再持有。
+`src/common/tg/win32/NativeHandles.h` 提供小型 RAII 封装。进程/文件句柄、远程读取缓冲区和截图 GDI 资源按作用域自动释放。托盘图标按值复制时调用 `CopyIcon`，移动时转移所有权，容器销毁时自动释放，避免裸 `HICON` 浅拷贝；系统借用图标先复制再持有。
 
 `resources/TrayGroups.manifest` 启用系统控件主题，使用当前用户权限运行。`build.ps1` 依赖支持 C++20 的 MinGW g++、windres、libyaml、libpng 和 zlib，以 `-Os -s` 构建发布版，输出 `test/build/TrayGroups.exe`。运行 `test/run-all.ps1` 顺序验证独立模块、截图集成、图标身份、隐藏与恢复、原左右键、设置页和截图编码；测试不会点击其他程序的图标。
 
@@ -459,7 +489,7 @@ plugins:
 
 运行 `build.ps1` 构建宿主及七个插件 DLL。截图源码在 `src/capture/`，截图测试在 `test/capture/`，所有新编译产物写入 `test/build/`。运行 `test/run-all.ps1` 执行全部测试。
 
-运行 `.\package.ps1 -Version v2.0.0` 生成 `.\TrayGroups-v2.0.0-windows-x64.zip`。便携包包含 `TrayGroups.exe`、`plugins/` 下的七个 DLL、干净的默认模板 `defaults/groups.yml`、README 和两张 `resources/` 壁纸。YAML 模板位于 `defaults/`，不包含个人分组或恢复记录。升级时保留自己已有的配置和恢复文件。打包脚本检查文件是否齐全，并校验版本标签与 EXE 版本一致。
+运行 `.\package.ps1 -Version v2.1.0` 生成 `.\TrayGroups-v2.1.0-windows-x64.zip`。便携包包含 `TrayGroups.exe`、`plugins/` 下的七个 DLL、干净的默认模板 `defaults/groups.yml`、README 和两张 `resources/` 壁纸。YAML 模板位于 `defaults/`，不包含个人分组或恢复记录。升级时保留自己已有的配置和恢复文件。打包脚本检查文件是否齐全，并校验版本标签与 EXE 版本一致。
 
 提交到 `main` 的 PR、推送到 `main` 和推送 `v*` 标签都会通过 GitHub Actions 先构建和测试，通过后才打包。在对应运行页面的 Artifacts 中可下载 Windows 便携包。推送 `v*` 标签时会额外自动创建 Release，上传便携包、同一次构建的 `TrayGroups.exe` 和 `TrayGroups-update.txt`。更新清单只有一行，格式为 `v主版本.次版本.修订号 SHA256小写十六进制`。Release 需要仓库允许 Actions 的 `GITHUB_TOKEN` 写入内容。
 
@@ -469,7 +499,7 @@ plugins:
 
 本机发布版构建并验证通过后，更新 `C:\Small Soft\Tiny\TrayGroups\`。先用旧版 `TrayGroups.exe --stop` 正常退出，等待托盘图标恢复及主进程、恢复看护进程退出，再用 `test\build\TrayGroups.exe` 替换安装目录里的 EXE，同步 `test/build/plugins/` 下的七个项目 DLL，最后运行安装目录里的 `TrayGroups.exe --background` 并确认新版本已启动。沿用安装目录中的 `groups.yml`、恢复记录、截图及壁纸资源。更新前后核对配置文件哈希。
 
-以本次版本为例，提交后执行 `git tag -a v2.0.0 -m "TrayGroups v2.0.0"`，再执行 `git push origin main v2.0.0`，最后确认 Actions 成功且 Release 的便携包可下载。
+以本次版本为例，提交后执行 `git tag -a v2.1.0 -m "TrayGroups v2.1.0"`，再执行 `git push origin main v2.1.0`，最后确认 Actions 成功且 Release 的便携包可下载。
 
 ## 本地调试日志
 

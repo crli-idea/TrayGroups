@@ -54,12 +54,15 @@ foreach ($file in $files) {
         if ($file.Name -in 'SettingsWindow.cpp','Dialogs.h','SettingsDraft.h' -and
             [IO.Path]::GetFileName($include) -eq 'Application.h') { throw "$relative must not depend on the host" }
         $target = (Resolve-Path -LiteralPath (Join-Path $file.DirectoryName $include)).Path
+        if ($relative -like 'common\tg\*' -and (RelativePath $target) -notlike 'common\tg\*') {
+            throw "Optional helpers must be independent: $relative -> $include"
+        }
         $dependency = (RelativePath $target).Split('\')[0]
         if ($module -eq 'app' -and $dependency -eq 'Groups' -and [IO.Path]::GetFileName($target) -notin 'GroupApi.h','TrayPopup.h') {
             throw "$relative bypasses the Groups interface with $include"
         }
         if ($module -eq 'Groups' -and $dependency -ne 'Groups' -and
-            (RelativePath $target) -notmatch '^(common\\|config\\(PortableIni|TrayConfig)\.h$|ui\\(TraySettingsIds|UiStyle)\.h$|app\\FeatureApi\.h$)') {
+            (RelativePath $target) -notmatch '^(common\\|config\\(PortableIni|TrayConfig)\.h$|ui\\TraySettingsIds\.h$|app\\FeatureApi\.h$)') {
             throw "$relative must not depend on $include"
         }
         if ($dependency -ne $module -and $dependency -notin $allowed[$module]) { throw "$relative -> $include" }

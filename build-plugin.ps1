@@ -24,7 +24,7 @@ New-Item -ItemType Directory -Path $OutputDirectory -Force | Out-Null
 $dll = Join-Path $OutputDirectory "$pluginName.dll"
 $staging = "$dll.$PID.tmp"
 try {
-    & $compiler @compileFlags -shared -s -DUNICODE "-I$PSScriptRoot\src\common" @extraFlags -o $staging @sources @hostLibraries
+    & $compiler @compileFlags -shared -s -DUNICODE -D_WIN32_WINNT=0x0A00 "-I$PSScriptRoot\src\common" @extraFlags -o $staging @sources @hostLibraries
     if ($LASTEXITCODE) { throw "Plugin build failed: $pluginName" }
     if (Test-Path -LiteralPath $dll) {
         [IO.File]::Replace($staging, $dll, [System.Management.Automation.Language.NullString]::Value)

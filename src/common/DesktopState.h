@@ -1,5 +1,5 @@
 #pragma once
-#include "NativeHandles.h"
+#include "tg/win32/NativeHandles.h"
 #include <wtsapi32.h>
 
 // 锁屏后启动时可能收不到锁屏通知，输入桌面也可能仍叫 Default。
