@@ -18,7 +18,6 @@ if ($Source) {
     $pluginName = @('Groups','Capture','Resources','Wallpaper','Sshfs','Update') | Where-Object { $_ -eq $Name }
     $sources = @(& "$PSScriptRoot\src\Sources.ps1" -Plugin $pluginName)
     $extraFlags = @("-DTG_FEATURE=$($pluginName)Plugin")
-    if ($Name -eq 'Groups') { $extraFlags += '-DTG_GROUPS' }
 }
 if ($pluginName -notmatch '^[a-zA-Z0-9_-]+$') { throw 'Use letters, digits, underscore or hyphen for plugin names.' }
 New-Item -ItemType Directory -Path $OutputDirectory -Force | Out-Null

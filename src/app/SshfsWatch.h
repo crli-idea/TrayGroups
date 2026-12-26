@@ -6,6 +6,7 @@
 
 struct SshfsTarget {
     std::wstring       drive, remote, login, port;
+    bool               operator==(const SshfsTarget&) const = default;
     static SshfsTarget Mapping(std::wstring drive, const std::wstring& remote);
     bool               Matches(const std::wstring& device) const;
 };
@@ -14,6 +15,7 @@ struct SshfsTarget {
 struct SshfsSelection {
     bool                  automatic{};
     SshfsTarget           fixed;
+    bool                  operator==(const SshfsSelection&) const = default;
     explicit              operator bool() const { return automatic || !fixed.drive.empty(); }
     static SshfsSelection Parse(const Config::Node& options);
     static std::wstring   Saved(const std::wstring& drive);
@@ -68,6 +70,7 @@ class SshfsWatch {
     void       Resume(HWND window);
     void       Scan();
     void       Stop();
+    bool       Matches(const Config::Node& options) const { return selection == SshfsSelection::Parse(options); }
     bool       Active() const { return owner != nullptr; }
     bool       Configured() const { return bool(selection); }
     static int Helper(const std::wstring& args, const Config::Node& config);

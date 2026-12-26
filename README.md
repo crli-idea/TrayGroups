@@ -46,13 +46,15 @@ plugins:
 
 ## 检查更新
 
-从 1.19.x 升级到 1.20.0 时请使用完整 ZIP，至少同步替换 `TrayGroups.exe` 和 `plugins/Groups.dll`。仅更新 EXE 不会替换旧 DLL，旧分组接口将被拒绝加载。
+从 1.x 升级到 2.0.0 请退出常驻，使用完整 ZIP 一起替换 EXE 和七个项目 DLL。保留自己的 `groups.yml`、数据和其他扩展。内置更新器只替换 EXE，不能独自完成这次接口升级。
 
 从 1.12.0 起，右键托盘的 **T → 检查更新**，或者打开 **设置 → 关于 → 检查更新**。仅在手动点击时连接 GitHub，可在检查或下载时取消。发现新版会显示当前版本与新版本，确认后才下载并安装。首次安装请下载 ZIP。
 
 更新器会核对下载的 SHA-256 和程序版本。安装前请应用或取消编辑中的设置。程序会等待截图写完、还原图标、退出恢复看护，然后只替换 `TrayGroups.exe` 并在后台重新启动。`groups.yml`、已有截图和壁纸沿用原文件。单独运行新版 EXE 且程序旁缺少 `plugins/` 目录时，首次启动会从内嵌资源初始化七个 DLL。已有目录沿用当前插件版本，升级整套程序时请同时复制便携包内的 DLL。更新器运行文件位于 `data/TrayGroups.Update.exe`，旧版备份为 `data/backup/TrayGroups-previous.exe`。如果新版启动失败或在最初 2.5 秒内退出，更新器会尝试回退并启动旧版。
 
 ## 版本记录
+
+2.0.0 主程序统一管理插件启动、配置重载、停止和卸载。插件菜单标记加载失败，单项开关只切换目标插件。截图配置未变时不重排计时，SSHFS 映射未变时保留暂停状态。项目内部 DLL 统一使用 V5，独立扩展的 C 接口仍为 V1。
 
 1.20.0 将托盘扫描、匹配、折叠、点击、面板和恢复独立编入 `plugins/Groups.dll`。升级时一起替换 EXE 和 Groups.dll，保留原来的 groups.yml。其余插件接口不变。
 
@@ -357,12 +359,27 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\test\changed.ps1 -Plugin S
 
 运行 `.\test\plugin-lines.ps1` 统计插件入口、实现和头文件的物理行数，包括注释和空行。Groups 包括托盘扫描、身份匹配、折叠恢复、点击转发、分组面板与详情、分组配置和托盘 CLI。宿主编译的分组配置文件 `src/config/TrayConfig.*` 也归入 Groups，每个文件只计一次。
 
+### 插件生命周期
+
+右键 **T → 插件** 查看各项状态：勾选为运行中，未勾选为关闭，加载失败会单独标注。详细错误见调试日志。修正配置或替换不兼容的 DLL 后重新加载即可重试。
+
+| 操作 | 管理器行为 |
+| --- | --- |
+| 发现 | 列出项目插件与目录中的扩展。新第三方 DLL 默认关闭。 |
+| 启用 | 加载 DLL、检查接口和身份、校验插件自己的 YAML 配置，再启动一次。启动失败不进入运行态。 |
+| 运行 | 插件按需处理命令、窗口消息和计时器。没有全局逐帧 update。 |
+| 手动重载配置 | 宿主重新读取 groups.yml。已启用的插件走 reload，独立扩展收到 TG_EVENT_RELOAD。不会重复调用 start。 |
+| 关闭或退出 | 先停止接收新任务，等待需要结束的后台工作和托盘恢复。关闭借用接口的窗口，执行清理，再释放 DLL。 |
+| 替换插件版本 | 关闭该插件，替换其 DLL，再重新勾选。重载配置不会更换 DLL 文件。 |
+
+设置页由主程序统一提交 YAML。修改开关只处理目标插件；需要运行时状态的插件按需实现 start、reload、prepareStop、stop。手动重载时，配置不合法的插件会停止，其他插件继续工作。调试日志可搜索 PLUGIN start、PLUGIN reload、PLUGIN stop 核对顺序。
+
 ### 开发和替换 DLL
 
 Win32 宿主负责消息循环、菜单、共享设置窗口、YAML 提交和退出协调。分组入口在 `plugins/Groups/Groups.cpp`，接口在 `plugins/Groups/GroupApi.h`。分组实现只编译进 Groups.dll。关闭插件时先关闭相关窗口并恢复图标，再卸载 DLL。看护使用 EXE 内嵌的插件副本，避免锁住安装目录的 DLL。插件缺失时，`--list`、`--panel` 和紧急恢复可临时加载内嵌副本，不会重新安装插件。
 
 - 独立扩展采用 `src/common/PluginApi.h` 的 C 接口。参考 `plugins/TrayIcon.cpp` 或最小样例 `test/PluginFixture.cpp`。导出 `TrayGroupsPluginV1`，提供 `start`、`stop` 及可选的 `notify`。回调运行在宿主 UI 线程，启动失败应清理已申请的资源。停止回调返回前要释放窗口、定时器、钩子并结束工作线程。
-- 分组使用 `TrayGroupsFeatureV4`，资源、截图、壁纸、SSHFS 和更新使用 `TrayGroupsFeatureV3` 接口。项目插件只依赖 `src/app/FeatureApi.h` 和自身模块，不得包含宿主或其他插件的实现头。只有分组插件的专用回调接收托盘会话。各 DLL 在同一个进程运行，接口隔离不提供进程级故障隔离。每个 DLL 使用同一版本的项目头文件及 MinGW 工具链。宿主检查接口版本、编译器版本、结构大小和插件身份。更改共享接口布局时同步升级接口和相关模块。
+- 分组、资源、截图、壁纸、SSHFS 和更新统一使用 `TrayGroupsFeatureV5` 接口。项目插件只依赖 `src/app/FeatureApi.h` 和自身模块，不得包含宿主或其他插件的实现头。只有分组插件的专用回调接收托盘会话。各 DLL 在同一个进程运行，接口隔离不提供进程级故障隔离。每个 DLL 使用同一版本的项目头文件及 MinGW 工具链。宿主检查接口版本、编译器版本、结构大小和插件身份。更改共享接口布局时同步升级接口和相关模块。
 - 既有 DLL 可单独构建。项目源码只改一个功能时，用 `-Name` 指定对应插件。自定义扩展用 `-Source` 指定源文件，文件名可使用英文字母、数字、下划线和短横线。默认输出目录为 `test/build/plugins/`。
 
 ```powershell
@@ -442,7 +459,7 @@ plugins:
 
 运行 `build.ps1` 构建宿主及七个插件 DLL。截图源码在 `src/capture/`，截图测试在 `test/capture/`，所有新编译产物写入 `test/build/`。运行 `test/run-all.ps1` 执行全部测试。
 
-运行 `.\package.ps1 -Version v1.20.0` 生成 `.\TrayGroups-v1.20.0-windows-x64.zip`。便携包包含 `TrayGroups.exe`、`plugins/` 下的七个 DLL、干净的默认模板 `defaults/groups.yml`、README 和两张 `resources/` 壁纸。YAML 模板位于 `defaults/`，不包含个人分组或恢复记录。升级时保留自己已有的配置和恢复文件。打包脚本检查文件是否齐全，并校验版本标签与 EXE 版本一致。
+运行 `.\package.ps1 -Version v2.0.0` 生成 `.\TrayGroups-v2.0.0-windows-x64.zip`。便携包包含 `TrayGroups.exe`、`plugins/` 下的七个 DLL、干净的默认模板 `defaults/groups.yml`、README 和两张 `resources/` 壁纸。YAML 模板位于 `defaults/`，不包含个人分组或恢复记录。升级时保留自己已有的配置和恢复文件。打包脚本检查文件是否齐全，并校验版本标签与 EXE 版本一致。
 
 提交到 `main` 的 PR、推送到 `main` 和推送 `v*` 标签都会通过 GitHub Actions 先构建和测试，通过后才打包。在对应运行页面的 Artifacts 中可下载 Windows 便携包。推送 `v*` 标签时会额外自动创建 Release，上传便携包、同一次构建的 `TrayGroups.exe` 和 `TrayGroups-update.txt`。更新清单只有一行，格式为 `v主版本.次版本.修订号 SHA256小写十六进制`。Release 需要仓库允许 Actions 的 `GITHUB_TOKEN` 写入内容。
 
@@ -452,7 +469,7 @@ plugins:
 
 本机发布版构建并验证通过后，更新 `C:\Small Soft\Tiny\TrayGroups\`。先用旧版 `TrayGroups.exe --stop` 正常退出，等待托盘图标恢复及主进程、恢复看护进程退出，再用 `test\build\TrayGroups.exe` 替换安装目录里的 EXE，同步 `test/build/plugins/` 下的七个项目 DLL，最后运行安装目录里的 `TrayGroups.exe --background` 并确认新版本已启动。沿用安装目录中的 `groups.yml`、恢复记录、截图及壁纸资源。更新前后核对配置文件哈希。
 
-以本次版本为例，提交后执行 `git tag -a v1.20.0 -m "TrayGroups v1.20.0"`，再执行 `git push origin main v1.20.0`，最后确认 Actions 成功且 Release 的便携包可下载。
+以本次版本为例，提交后执行 `git tag -a v2.0.0 -m "TrayGroups v2.0.0"`，再执行 `git push origin main v2.0.0`，最后确认 Actions 成功且 Release 的便携包可下载。
 
 ## 本地调试日志
 

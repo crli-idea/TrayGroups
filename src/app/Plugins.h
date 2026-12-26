@@ -36,19 +36,26 @@ struct PluginSet {
 };
 
 class Plugins {
+    enum class State { Off, Running, Stopping, Failed };
     struct Module {
         std::wstring                                key, title;
         UINT                                        command;
         NativeHandles::Unique<HMODULE, FreeLibrary> library{};
         const Plugin*                               feature{};
         const TG_PluginV1*                          extension{};
+        State                                       state{};
         size_t                                      Index() const { return command - PluginToggleBase; }
         PluginId                                    Id() const { return static_cast<PluginId>(Index()); }
         bool                                        External() const { return command >= TrayIconToggle; }
         bool                                        Loaded() const { return feature || extension; }
-        std::wstring                                Open(Application& app, const std::wstring& file = {});
-        std::wstring                                Load(Application& app, const Config::Node& profile);
-        void                                        Unload(bool stop = true);
+        bool                                        Requested(const Config::Node& options) const {
+            return options.Flag(L"enabled", External() ? command == TrayIconToggle : Id() != PluginId::Sshfs);
+        }
+        std::wstring Open(Application& app, const std::wstring& file = {});
+        std::wstring Load(Application& app, const Config::Node& options);
+        void         Activate(Application& app, const Config::Node& options);
+        void         PrepareStop();
+        void         Unload(bool failed = false);
     };
     // 顺序同时决定菜单和启动顺序；关闭时反向遍历。
     Module builtins[PluginCount]{
@@ -60,7 +67,8 @@ class Plugins {
     UINT                           nextCommand = TrayIconToggle + 1;
     PluginSet                      enabled;
     unsigned                       calls{};
-    bool                           started{};
+    bool                           initialized{};
+    void                           Publish(Application& app, PluginSet next, const Config::Node& profile, bool reload);
     void                           Toggle(Application& app, Module& item);
 
   public:

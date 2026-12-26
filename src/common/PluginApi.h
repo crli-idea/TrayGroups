@@ -7,6 +7,7 @@
 #define TG_EVENT_TRAY 1u
 #define TG_EVENT_SHELL_RESTART 2u
 #define TG_EVENT_REFRESH 3u
+#define TG_EVENT_RELOAD 4u // Explicit settings reload; not a timer or a DLL upgrade.
 #define TG_ACTION_PANEL 1u
 #define TG_ACTION_MENU 2u
 

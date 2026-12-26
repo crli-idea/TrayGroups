@@ -13,6 +13,7 @@ Invoke-TrayTest '--layout' 30
 Invoke-TrayTest '--layout96' 30
 if ($LayoutOnly) { return }
 Invoke-TrayTest '' 25
-Invoke-TrayTest '--ui' 75
-Invoke-TrayTest '--ui96' 75
+# Full UI exercises every control and reopens the property sheet on all six tabs.
+Invoke-TrayTest '--ui' 150
+Invoke-TrayTest '--ui96' 150
 Get-Content -LiteralPath "$PSScriptRoot\build\self-test.txt","$PSScriptRoot\build\ui-self-test.txt" -Encoding UTF8

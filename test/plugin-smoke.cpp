@@ -63,11 +63,11 @@ static void WallpaperCheck(Host& host, const WallpaperApi& api) {
 static void CaptureCheck(Host& host, const Plugin& plugin, bool real) {
     Config::Node node;
     node.Set(L"interval_minutes", L"1440");
-    plugin.configure(host, node, true);
+    plugin.start(host, node);
     auto api = plugin.capture;
     assert(api->preferences().intervalMinutes == 1440);
     node.Set(L"interval_minutes", L"23");
-    plugin.configure(host, node, false);
+    plugin.reload(host, node);
     assert(api->preferences().intervalMinutes == 23);
     plugin.message(host, WM_WTSSESSION_CHANGE, WTS_SESSION_LOCK, 0);
     auto click = std::ranges::find(plugin.actions, IDC_CAPTURE_NOW, &MenuAction::id);
@@ -150,7 +150,7 @@ int wmain(int argc, wchar_t** argv) {
             TrayCheck(host, dll);
         else {
             using Query = const Plugin*(WINAPI*)(DWORD, size_t, size_t, void (*)(const std::wstring&));
-            auto query  = (Query)GetProcAddress(dll, name == L"Groups" ? "TrayGroupsFeatureV4" : "TrayGroupsFeatureV3");
+            auto query  = (Query)GetProcAddress(dll, "TrayGroupsFeatureV5");
             assert(query);
             auto plugin = query(__GNUC__ * 100 + __GNUC_MINOR__, sizeof(FeatureHost), sizeof(Plugin), [](const std::wstring&) {});
             assert(plugin && plugin->id < PluginId::Count && name == names[(int)plugin->id] && !plugin->actions.empty());
@@ -167,8 +167,25 @@ int wmain(int argc, wchar_t** argv) {
                 assert(plugin->validate(opts));
                 opts.Set(L"remote", L"\\\\sshfs.k\\fixture@unmapped.invalid");
                 assert(!plugin->validate(opts));
-                plugin->configure(host, opts, true);
+                plugin->start(host, opts);
+                auto watchLabel = [&] {
+                    HMENU menu = CreatePopupMenu();
+                    plugin->menu(menu);
+                    wchar_t text[128]{};
+                    assert(GetMenuStringW(menu, PauseWatchCommand, text, 128, MF_BYCOMMAND));
+                    DestroyMenu(menu);
+                    return std::wstring(text);
+                };
+                auto active = watchLabel();
+                plugin->actions.front().run(host);
+                auto paused = watchLabel();
+                assert(active != paused);
+                plugin->reload(host, opts);
+                assert(watchLabel() == paused);
+                puts("PASS unchanged SSHFS settings preserve manual pause on reload");
             }
+            if (plugin->prepareStop)
+                plugin->prepareStop();
             if (plugin->stop)
                 plugin->stop();
             if (name == L"Groups") {

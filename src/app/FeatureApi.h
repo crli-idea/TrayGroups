@@ -61,8 +61,10 @@ struct Plugin {
     PluginId id;
     const wchar_t* (*validate)(const Config::Node&) = nullptr;
     std::span<const MenuAction> actions{};
-    void (*menu)(HMENU)                                                   = nullptr;
-    void (*configure)(FeatureHost&, const Config::Node&, bool start)      = nullptr;
+    void (*menu)(HMENU) = nullptr;
+    // 每次启用只启动一次。手动重载配置时保留运行状态，不重复注册资源。
+    void (*start)(FeatureHost&, const Config::Node&)                      = nullptr;
+    void (*reload)(FeatureHost&, const Config::Node&)                     = nullptr;
     void (*stop)()                                                        = nullptr;
     std::optional<LRESULT> (*message)(FeatureHost&, UINT, WPARAM, LPARAM) = nullptr;
     bool (*busy)()                                                        = nullptr;

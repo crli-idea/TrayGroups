@@ -10,7 +10,7 @@ static bool         Save(const Preferences& value) {
     return api.stage(value, options, error);
 }
 static void Reload() {
-    Load(options);
+    CaptureTimer::Reload(options);
 }
 
 static bool IntervalTests() {

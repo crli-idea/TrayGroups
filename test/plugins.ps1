@@ -11,6 +11,7 @@ using System;
 using System.Runtime.InteropServices;
 public static class TrayGroupsDllTest {
     [DllImport("user32.dll",CharSet=CharSet.Unicode)] public static extern IntPtr FindWindow(string cls, IntPtr name);
+    [DllImport("user32.dll",CharSet=CharSet.Unicode)] public static extern bool SetProp(IntPtr window, string name, IntPtr value);
     [DllImport("user32.dll",CharSet=CharSet.Unicode)] public static extern IntPtr GetProp(IntPtr window, string name);
     [DllImport("user32.dll",CharSet=CharSet.Unicode)] public static extern IntPtr FindWindow(string cls, string title);
     [DllImport("user32.dll")] public static extern IntPtr GetDlgItem(IntPtr hwnd, int id);
@@ -145,8 +146,36 @@ try {
     Send-HostCommand 3201
     Check-Module PluginFixture $true
     if ([TrayGroupsDllTest]::GetProp($window,'TrayGroups.PluginFixture') -ne $window) { throw 'Start hook missing' }
+    function Check-Hooks([int]$start, [int]$reload, [int]$stop) {
+        foreach ($name in 'Start','Reload','Stop') {
+            $observed = [TrayGroupsDllTest]::GetProp($window, "Fixture.$name").ToInt64()
+            if ($observed -ne (Get-Variable $name -ValueOnly)) { throw "Unexpected $name count: $observed" }
+        }
+    }
+    Check-Hooks 1 0 0
+    Send-HostCommand $commands.Resources
+    Send-HostCommand $commands.Resources
+    Check-Hooks 1 0 0
+    Send-HostCommand 0 0x8004
+    Check-Hooks 1 1 0
     Send-HostCommand 3201
     Check-Module PluginFixture $false
+    Check-Hooks 1 1 1
+    if (![TrayGroupsDllTest]::SetProp($window, 'Fixture.Reject', [IntPtr]1)) { throw 'Cannot arm start failure' }
+    $disabled = Get-Content -LiteralPath $ini -Encoding UTF8 -Raw
+    $retry = $disabled -replace "(dll\.pluginfixture'?:\s+enabled: )false",'$1true'
+    if ($disabled -eq $retry) { throw 'Missing saved extension switch' }
+    $retry | Set-Content -LiteralPath $ini -Encoding UTF8
+    Send-HostCommand 0 0x8004
+    Check-Module PluginFixture $false
+    Check-Hooks 2 1 1
+    [void][TrayGroupsDllTest]::SetProp($window, 'Fixture.Reject', [IntPtr]::Zero)
+    Send-HostCommand 0 0x8004
+    Check-Module PluginFixture $true
+    Check-Hooks 3 1 1
+    Send-HostCommand 3201
+    Check-Hooks 3 1 2
+    'PASS only started extensions receive reload and stop; failed start can be retried without duplicate callbacks'
     if ([TrayGroupsDllTest]::GetProp($window,'TrayGroups.PluginFixture') -ne [IntPtr]::Zero) { throw 'Stop hook missing' }
     'PASS dynamically discovered an independently built DLL and ran its start and stop hooks'
     # A stale command from an open popup must not switch a replacement extension.

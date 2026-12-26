@@ -16,11 +16,15 @@ extern const Plugin SshfsPlugin{
     .validate = [](const Config::Node& options) -> const wchar_t* {
         return SshfsSelection::Parse(options) ? nullptr : L"Drive 和 Remote 均留空可自动发现，或同时填写盘符与 SSHFS 密钥映射。";
     },
-    .actions   = commands,
-    .menu      = [](HMENU menu) { AppendMenuW(menu, MF_STRING, PauseWatchCommand, watch.Active() ? commands[0].title : L"继续 SSHFS 自动恢复"); },
-    .configure = [](FeatureHost& app, const Config::Node& options, bool) { watch.Configure(app.Window(), options); },
-    .stop      = Stop,
-    .message   = [](FeatureHost& app, UINT msg, WPARAM w, LPARAM) -> std::optional<LRESULT> {
+    .actions = commands,
+    .menu    = [](HMENU menu) { AppendMenuW(menu, MF_STRING, PauseWatchCommand, watch.Active() ? commands[0].title : L"继续 SSHFS 自动恢复"); },
+    .start   = [](FeatureHost& app, const Config::Node& options) { watch.Configure(app.Window(), options); },
+    .reload =
+        [](FeatureHost& app, const Config::Node& options) {
+            if (!watch.Matches(options))
+                watch.Configure(app.Window(), options);
+        },
+    .message = [](FeatureHost& app, UINT msg, WPARAM w, LPARAM) -> std::optional<LRESULT> {
         if (msg == WM_TIMER && w == SshfsWatch::ScanTimer) {
             watch.Scan();
             return 0;

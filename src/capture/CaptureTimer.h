@@ -9,6 +9,7 @@ namespace CaptureTimer {
 extern const CaptureApi api;
 // 使用宿主窗口接收计时和完成消息；配置、截图目录以 directory 为便携根目录。
 void Initialize(HWND owner, const std::wstring& directory, const Config::Node& options);
+void Reload(const Config::Node& options);
 // 宿主必须把这两种消息分别交回 OnCompletion / OnTimer，保持截图状态与 UI 同步。
 inline constexpr UINT IntegratedTimer = WM_APP + 30, IntegratedDone = WM_APP + 31;
 bool                  IsBusy();

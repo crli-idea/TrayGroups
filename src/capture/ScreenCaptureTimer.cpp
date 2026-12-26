@@ -113,7 +113,7 @@ static std::wstring FormatName(const std::wstring& format, const SYSTEMTIME& t) 
         return L"";
     return r;
 }
-static void Load(const Config::Node& options) {
+static Preferences ReadPreferences(const Config::Node& options) {
     Preferences next;
     auto        directory = options.Get(L"output_directory");
     if (directory.empty())
@@ -127,7 +127,7 @@ static void Load(const Config::Node& options) {
         if (ValidInterval(minutes))
             next.intervalMinutes = minutes;
     }
-    settings = std::move(next);
+    return next;
 }
 static bool DesktopAvailable() {
     return !DesktopState::Current().locked && DesktopState::DefaultInput();
@@ -339,9 +339,14 @@ void Initialize(HWND owner, const std::wstring& directory, const Config::Node& o
         root          = directory;
         AppPaths::EnsureData(root);
     }
-    Load(options);
+    settings = ReadPreferences(options);
     Reschedule();
     Log(L"START integrated capture; locked=" + std::to_wstring(locked) + L" fileFormat=" + settings.format + L" output=" + settings.directory);
+}
+void Reload(const Config::Node& options) {
+    auto next = ReadPreferences(options);
+    if (next != settings)
+        api.apply(next);
 }
 bool IsBusy() {
     return busy.load();
