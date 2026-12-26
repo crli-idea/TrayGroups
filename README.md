@@ -54,6 +54,8 @@ plugins:
 
 ## 版本记录
 
+2.1.1 Windows 自动构建显式使用安装了 libyaml 和 libpng 的 MSYS2 编译器。
+
 2.1.0 增加按需包含的 C++ 工具头文件。窗口定位、DPI 换算与资源所有权管理可在 Windows 和 Linux 上独立使用。设置窗口、分组面板和壁纸页使用可选的 Win32 控件辅助。插件接口 V1/V5 不变。
 
 2.0.0 主程序统一管理插件启动、配置重载、停止和卸载。插件菜单标记加载失败，单项开关只切换目标插件。截图配置未变时不重排计时，SSHFS 映射未变时保留暂停状态。项目内部 DLL 统一使用 V5，独立扩展的 C 接口仍为 V1。
@@ -489,7 +491,7 @@ plugins:
 
 运行 `build.ps1` 构建宿主及七个插件 DLL。截图源码在 `src/capture/`，截图测试在 `test/capture/`，所有新编译产物写入 `test/build/`。运行 `test/run-all.ps1` 执行全部测试。
 
-运行 `.\package.ps1 -Version v2.1.0` 生成 `.\TrayGroups-v2.1.0-windows-x64.zip`。便携包包含 `TrayGroups.exe`、`plugins/` 下的七个 DLL、干净的默认模板 `defaults/groups.yml`、README 和两张 `resources/` 壁纸。YAML 模板位于 `defaults/`，不包含个人分组或恢复记录。升级时保留自己已有的配置和恢复文件。打包脚本检查文件是否齐全，并校验版本标签与 EXE 版本一致。
+运行 `.\package.ps1 -Version v2.1.1` 生成 `.\TrayGroups-v2.1.1-windows-x64.zip`。便携包包含 `TrayGroups.exe`、`plugins/` 下的七个 DLL、干净的默认模板 `defaults/groups.yml`、README 和两张 `resources/` 壁纸。YAML 模板位于 `defaults/`，不包含个人分组或恢复记录。升级时保留自己已有的配置和恢复文件。打包脚本检查文件是否齐全，并校验版本标签与 EXE 版本一致。
 
 提交到 `main` 的 PR、推送到 `main` 和推送 `v*` 标签都会通过 GitHub Actions 先构建和测试，通过后才打包。在对应运行页面的 Artifacts 中可下载 Windows 便携包。推送 `v*` 标签时会额外自动创建 Release，上传便携包、同一次构建的 `TrayGroups.exe` 和 `TrayGroups-update.txt`。更新清单只有一行，格式为 `v主版本.次版本.修订号 SHA256小写十六进制`。Release 需要仓库允许 Actions 的 `GITHUB_TOKEN` 写入内容。
 
@@ -499,7 +501,7 @@ plugins:
 
 本机发布版构建并验证通过后，更新 `C:\Small Soft\Tiny\TrayGroups\`。先用旧版 `TrayGroups.exe --stop` 正常退出，等待托盘图标恢复及主进程、恢复看护进程退出，再用 `test\build\TrayGroups.exe` 替换安装目录里的 EXE，同步 `test/build/plugins/` 下的七个项目 DLL，最后运行安装目录里的 `TrayGroups.exe --background` 并确认新版本已启动。沿用安装目录中的 `groups.yml`、恢复记录、截图及壁纸资源。更新前后核对配置文件哈希。
 
-以本次版本为例，提交后执行 `git tag -a v2.1.0 -m "TrayGroups v2.1.0"`，再执行 `git push origin main v2.1.0`，最后确认 Actions 成功且 Release 的便携包可下载。
+以本次版本为例，提交后执行 `git tag -a v2.1.1 -m "TrayGroups v2.1.1"`，再执行 `git push origin main v2.1.1`，最后确认 Actions 成功且 Release 的便携包可下载。
 
 ## 本地调试日志
 
