@@ -39,14 +39,27 @@ jobs:
         with:
           msystem: MINGW64
           update: true
-          install: mingw-w64-x86_64-gcc mingw-w64-x86_64-zlib mingw-w64-x86_64-libyaml mingw-w64-x86_64-libpng
+          install: mingw-w64-x86_64-gcc mingw-w64-x86_64-zlib mingw-w64-x86_64-ninja mingw-w64-x86_64-libpng
 
-      - name: Select the toolchain with the installed PNG and YAML libraries
+      - name: Select the MSYS2 toolchain
         shell: pwsh
         run: |
           $bin = Join-Path '${{ steps.msys2.outputs.msys2-location }}' 'mingw64\bin'
           if (!(Test-Path "$bin\g++.exe")) { throw "Missing MSYS2 compiler: $bin" }
           $bin >> $env:GITHUB_PATH
+
+      # MSYS2's libyaml package ships only the DLL import library.
+      - name: Build static libyaml for the portable executable
+        shell: pwsh
+        working-directory: ${{ runner.temp }}
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          curl.exe -fsSL --retry 3 https://github.com/yaml/libyaml/archive/0.2.7/libyaml-0.2.7.tar.gz -o yaml.tar.gz
+          if ((Get-FileHash yaml.tar.gz).Hash -ne '7f76964485c67dc4e1537fdfd4ad5c8772bcef501c5451b617e43f831034994e') { throw 'libyaml checksum mismatch' }
+          tar.exe -xf yaml.tar.gz
+          cmake -S libyaml-0.2.7 -B yaml-build -G Ninja -DCMAKE_C_COMPILER=gcc -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF -DBUILD_SHARED_LIBS=OFF
+          cmake --build yaml-build
+          cmake --install yaml-build --prefix '${{ steps.msys2.outputs.msys2-location }}\mingw64'
 
       - name: Build TrayGroups
         shell: pwsh
