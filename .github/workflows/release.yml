@@ -39,7 +39,19 @@ jobs:
         with:
           msystem: MINGW64
           update: true
-          install: mingw-w64-x86_64-gcc mingw-w64-x86_64-zlib mingw-w64-x86_64-ninja mingw-w64-x86_64-libpng
+          install: zstd mingw-w64-x86_64-gcc mingw-w64-x86_64-zlib mingw-w64-x86_64-ninja mingw-w64-x86_64-libpng
+
+      # Internal plugins check the host's GCC major/minor. Keep the compiler
+      # and static C++ library together in this job's temporary MSYS2 tree.
+      - name: Match the GCC 15.2 plugin ABI
+        shell: msys2 {0}
+        run: |
+          set -eu
+          file=mingw-w64-x86_64-gcc-15.2.0-14-any.pkg.tar.zst
+          curl -fsSL --retry 3 "https://repo.msys2.org/mingw/mingw64/$file" -o "$file"
+          echo "44edc4a3fe821dd9cab75a0c4ce25e94495568562afd868582f73aef97d9fd02  $file" | sha256sum -c -
+          tar --zstd -xf "$file" -C / mingw64
+          test "$(g++ -dumpfullversion)" = 15.2.0
 
       - name: Select the MSYS2 toolchain
         shell: pwsh
