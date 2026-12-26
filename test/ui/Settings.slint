@@ -1,0 +1,39 @@
+﻿import { Button, LineEdit, GridBox, VerticalBox, HorizontalBox } from "std-widgets.slint";
+
+export component Settings inherits Window {
+    title: "定时截图";
+    width: 400px;
+    height: 246px;
+    in-out property <string> minutes <=> a.text;
+    in-out property <string> folder <=> b.text;
+    in-out property <string> pattern <=> c.text;
+    in property <string> error;
+    callback save();
+    callback cancel();
+    VerticalBox {
+        padding: 20px;
+        spacing: 12px;
+        GridBox {
+            spacing: 12px;
+            Row {
+                Text { text: "截图间隔（分钟）"; vertical-alignment: center; }
+                a := LineEdit {}
+            }
+            Row {
+                Text { text: "保存目录"; vertical-alignment: center; }
+                b := LineEdit {}
+            }
+            Row {
+                Text { text: "文件名格式"; vertical-alignment: center; }
+                c := LineEdit {}
+            }
+        }
+        Text { text: root.error; color: #bb3434; }
+        HorizontalBox {
+            alignment: end;
+            spacing: 8px;
+            Button { text: "保存"; primary: true; clicked => { root.save(); } }
+            Button { text: "取消"; clicked => { root.cancel(); } }
+        }
+    }
+}

@@ -1,0 +1,19 @@
+﻿#pragma code_page(65001)
+#include <windows.h>
+101 DIALOGEX 0, 0, 256, 146
+STYLE DS_SETFONT | DS_MODALFRAME | WS_POPUP | WS_CAPTION | WS_SYSMENU
+CAPTION "定时截图"
+FONT 9, "Microsoft YaHei UI"
+BEGIN
+#ifndef FORM
+    LTEXT "截图间隔（分钟）", -1, 12, 15, 80, 12
+    EDITTEXT 10, 98, 12, 146, 16, ES_NUMBER | ES_AUTOHSCROLL
+    LTEXT "保存目录", -1, 12, 45, 80, 12
+    EDITTEXT 11, 98, 42, 146, 16, ES_AUTOHSCROLL
+    LTEXT "文件名格式", -1, 12, 75, 80, 12
+    EDITTEXT 12, 98, 72, 146, 16, ES_AUTOHSCROLL
+#endif
+    LTEXT "", 20, 12, 94, 232, 12
+    DEFPUSHBUTTON "保存", IDOK, 132, 114, 52, 20
+    PUSHBUTTON "取消", IDCANCEL, 192, 114, 52, 20
+END

@@ -1,0 +1,51 @@
+﻿<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>TrayGroups · 五种设置窗口实测</title>
+<style>
+*{box-sizing:border-box} body{margin:auto;max-width:1090px;padding:30px 22px;background:#f4f6f6;color:#182c30;font:15px/1.6 "Segoe UI","Microsoft YaHei UI",sans-serif}
+header{color:#197663;letter-spacing:2px;font-size:12px;font-weight:700}h1,h2,p{margin:8px 0 12px}h1{font-size:28px}h2{font-size:19px}p,small{color:#4b6265}
+section{margin:19px 0;padding:18px;background:white;border:1px solid #dbe3e2;border-radius:14px;overflow:auto}
+button{color:inherit;background:#eef3f2;border:0;border-radius:7px;margin:3px 6px 4px 0;font:inherit;cursor:pointer;padding:6px 12px}
+button[aria-pressed=true]{background:#146c5e;color:#fff}#pic{padding:18px;text-align:center;background:#f5f7f9;border:1px solid #dbe3e2;border-radius:8px;margin-top:10px}
+img{vertical-align:middle;max-width:100%;box-shadow:0 5px 14px #0c242422}
+table{width:100%;border-collapse:collapse;white-space:nowrap;font-variant-numeric:tabular-nums}td,th{padding:9px;text-align:right;font-size:14px;border-bottom:1px solid #ebefef}
+td:first-child,th:first-child{text-align:left}th{color:#506866}tr.active{background:#ebf6f2}b{color:#176657}svg{display:block;width:100%;min-width:520px}text{font:13px "Segoe UI",sans-serif;fill:#566}
+</style>
+<header>TRAYGROUPS　/　UI LAB　·　WINDOWS X64</header>
+<h1>五种设置窗口，反复打开十次</h1>
+<p>在同一个最小宿主中分别测试。专用工作集包含宿主，不是给常驻程序增加的内存。样例只修改内存中的测试值。</p>
+<section><h2>实际窗口截图</h2><div id="tabs"></div><div id="pic"><img id="shot" alt="定时截图设置样例"></div><p id="desc"></p></section>
+<section><h2>十次开窗时的专用工作集 · MiB</h2><div id="modes"></div><div id="legend"></div><div id="plot"></div>
+<small>每轮重载：三个新进程逐轮取中位数。保持加载：每款另开一个进程，连续关闭并重开窗口。红线为 7 MiB 目标。</small></section>
+<section><h2>加载、关窗和卸载 · MiB</h2><table><thead><tr><th>方案</th><th>加载后</th><th>首次开窗</th><th>关窗后</th><th>首次卸载</th><th>第 10 次开窗</th><th>第 10 次卸载</th><th>分发大小</th><th>样例行数</th></tr></thead><tbody></tbody></table>
+<p>首次开窗前，空宿主约 0.8 MiB。加载后指调用 start 后尚未开窗；关窗后在 stop 前取样。分发大小包含样例 DLL 及随附的 Slint 运行库，不含宿主与系统运行库。</p>
+<small>每项行数均计入共享字段与校验 Fields.h，以及自身的自动化、布局、空行和资源文件；按实际编译分支统计，不含共用宿主、测试协议、生成代码和库源码。五个样例均用模态窗口或自己的事件循环，并未嵌入生产设置页。</small></section>
+<script>
+const data=/*DATA*/[],colors=['#18785a','#4671cc','#ae5d11','#89449c','#da425a'];
+const $=id=>document.getElementById(id),fmt=n=>n.toFixed(2);
+let selected=0,mode=0;
+function buttons(id,titles,active,click){
+ const box=$(id);box.replaceChildren();
+ titles.forEach((title,i)=>{const b=document.createElement('button');b.textContent=title;b.setAttribute('aria-pressed',i===active);b.onclick=()=>{click(i);draw()};box.append(b)})
+}
+function draw(){
+ buttons('tabs',data.map(r=>r.name),selected,i=>selected=i);
+ buttons('modes',['每轮重载 DLL','保持 DLL 加载'],mode,i=>mode=i);
+ const r=data[selected];
+ $('shot').src='data:image/png;base64,'+r.image;
+ $('desc').textContent=r.name+'　插件本身 '+fmt(r.own)+' MiB　·　需分发 '+fmt(r.size)+' MiB　·　30 次卸载中 '+r.deferred+' 次未立即释放，均在等待期内完成。';
+ document.querySelector('tbody').innerHTML=data.map((d,i)=>'<tr class="'+(i===selected?'active':'')+'"><td>'+d.name+'</td>'+[d.loaded,d.opened[0],d.closed,d.unloaded[0],d.opened[9],d.unloaded[9],d.size].map(x=>'<td>'+fmt(x)+'</td>').join('')+'<td>'+d.lines+'</td></tr>').join('');
+ $('legend').innerHTML=data.map((d,i)=>'<span style="color:'+colors[i]+'">● '+d.name+'　</span>').join('');
+ let plot='',x=i=>47+89*i,y=v=>289-26*v;
+ for(let j=0;j<=10;j++){
+ plot+='<text x="14" y="'+(y(j)+4)+'">'+j+'</text><path d="M40 '+y(j)+'H860" stroke="'+(j===7?'#e77878':'#edf1f2')+'" stroke-dasharray="'+(j===7?'4 5':'none')+'"/>';
+ if(j<10)plot+='<text x="'+x(j)+'" y="313">'+(j+1)+'</text>';
+ }
+ data.forEach((d,i)=>{
+ const series=mode?d.keep:d.opened;
+ plot+='<polyline fill="none" stroke="'+colors[i]+'" stroke-width="'+(i===selected?3:1.5)+'" points="'+series.map((v,j)=>x(j)+','+y(v)).join(' ')+'"/>';
+ series.forEach((v,j)=>plot+='<circle cx="'+x(j)+'" cy="'+y(v)+'" r="3.5" fill="'+colors[i]+'"><title>'+d.name+' · '+fmt(v)+' MiB</title></circle>');
+ });
+ $('plot').innerHTML='<svg viewBox="0 0 900 325">'+plot+'</svg>';
+}
+draw();
+</script></html>
