@@ -40,7 +40,7 @@ if ($Executable) {
     Copy-Item -LiteralPath $Executable -Destination $program
     Copy-Item -LiteralPath $fixture -Destination $ini
     $before = (Get-FileHash -LiteralPath $ini).Hash
-    foreach ($mode in @('--list', '--panel', '--form capture schema', '--form panel show', '--form capture set --dry-run interval_minutes=15')) {
+    foreach ($mode in @('--list', '--panel', '--form capture schema', '--form panel schema', '--form panel show', '--form capture set --dry-run interval_minutes=15')) {
         $run = [Diagnostics.ProcessStartInfo]::new()
         $run.FileName = $program
         $run.Arguments = $mode
@@ -59,6 +59,9 @@ if ($Executable) {
         $expectedCount = if ($mode -eq '--list') { $report.total } else { $report.panelCount }
         if ($mode -eq '--form capture schema') {
             if ($report.Count -ne 3 -or $report[0].max -ne 1440) { throw 'Invalid capture schema' }
+            if ($report[1].control -ne 'folder' -or $report[2].presets -notcontains 'HH-mm-ss') { throw 'Capture hints missing' }
+        } elseif ($mode -eq '--form panel schema') {
+            if ($report[0].control -ne 'slider' -or $report[4].requiresFeature -ne 'capture') { throw 'Panel hints missing' }
         } elseif ($mode -eq '--form panel show') {
             if ($report.width -ne 420 -or !$report.show_names) { throw 'Invalid panel defaults' }
         } elseif ($mode -like '--form capture set*') {

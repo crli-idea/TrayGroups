@@ -410,6 +410,44 @@ static bool SettingsButtonsRegression(std::wstring &report) {
     CaptureTimer::settings.directory = directory;
     RemoveDirectoryW(firstDirectory.c_str());
     CaptureTimer::testOpenFolder = nullptr;
+    static std::wstring folderName;
+    folderName = L"测试 目录 " + std::to_wstring(GetTickCount64());
+    auto selectedPath = app.tray.root + L"\\" + folderName;
+    bool created = CreateDirectoryW(selectedPath.c_str(),nullptr) != FALSE;
+    static bool navigated;
+    static SIZE_T pickerMemory;
+    navigated=false;
+    auto pickTimer = SetTimer(nullptr,0,80,[](HWND,UINT,UINT_PTR id,DWORD){
+        auto dlg = ButtonDialog(L"选择保存目录");
+        if (!dlg)
+            return;
+        KillTimer(nullptr,id);
+        pickerMemory = NativeResources::Read().privateWorking;
+        SetDlgItemTextW(dlg,10,app.tray.root.c_str());
+        SendDlgItemMessageW(dlg,13,BM_CLICK,0,0);
+        auto enter=[&]{
+            auto list=GetDlgItem(dlg,11);
+            auto row=SendMessageW(list,LB_FINDSTRINGEXACT,-1,(LPARAM)folderName.c_str());
+            if(row==LB_ERR)
+                return false;
+            SendMessageW(list,LB_SETCURSEL,row,0);
+            SendMessageW(dlg,WM_COMMAND,MAKEWPARAM(11,LBN_DBLCLK),(LPARAM)list);
+            return ControlText(GetDlgItem(dlg,10))==app.tray.root+L"\\"+folderName;
+        };
+        bool ok=enter();
+        SendDlgItemMessageW(dlg,12,BM_CLICK,0,0);
+        navigated=ok && ControlText(GetDlgItem(dlg,10))==app.tray.root && enter();
+        SendDlgItemMessageW(dlg,navigated?IDOK:IDCANCEL,BM_CLICK,0,0);
+    });
+    check(click(2, IDC_CAPTURE_BROWSE) && navigated && app.sheet.HasChanges() &&
+              ControlText(GetDlgItem(app.sheet.pages[2], IDC_CAPTURE_DIRECTORY)) == selectedPath &&
+              CaptureTimer::settings.directory == directory, L"folder picker navigates Unicode paths and changes only the draft");
+    KillTimer(nullptr,pickTimer);
+    report += L"FolderPickerPrivateWorkingSetBytes="+std::to_wstring(pickerMemory)+L"\n";
+    check(pickerMemory && pickerMemory<7*1048576,L"folder picker with settings open stays below 7 MiB");
+    SetDlgItemTextW(app.sheet.pages[2], IDC_CAPTURE_DIRECTORY, directory.c_str());
+    if (created)
+        RemoveDirectoryW(selectedPath.c_str());
     if (!WallpaperPageButtons(report))
         ok = false;
     clicked.insert({4, IDC_WALL_IDENTIFY});

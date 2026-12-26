@@ -78,8 +78,11 @@ bool SettingsWindow::ApplyGroupEdit(bool ungroup) {
 }
 namespace {
 constexpr tg::win32::Form panelForm{TrayConfig::PanelFields,
-                                    {IDC_PANEL_WIDTH, IDC_PANEL_ICON_SIZE, IDC_PANEL_COLUMNS, IDC_PANEL_NAMES, IDC_PANEL_CAPTURE}};
-constexpr tg::win32::Form captureForm{CaptureTimer::Fields, {IDC_CAPTURE_INTERVAL, IDC_CAPTURE_DIRECTORY, IDC_CAPTURE_FORMAT}};
+                                    {IDC_PANEL_WIDTH, IDC_PANEL_ICON_SIZE, IDC_PANEL_COLUMNS, IDC_PANEL_NAMES, IDC_PANEL_CAPTURE},
+                                    {IDC_WIDTH_SLIDER, IDC_SIZE_SLIDER}};
+constexpr tg::win32::Form captureForm{CaptureTimer::Fields,
+                                      {IDC_CAPTURE_INTERVAL, IDC_CAPTURE_DIRECTORY, IDC_CAPTURE_FORMAT},
+                                      {0, IDC_CAPTURE_BROWSE}};
 } // namespace
 bool SettingsWindow::ReadForms() {
     auto read = [&](int tab, const auto& form, auto& draft) {
@@ -94,7 +97,10 @@ bool SettingsWindow::ReadForms() {
         Select(tab);
         auto input = GetDlgItem(page, id);
         SetFocus(input);
-        SendMessageW(input, EM_SETSEL, 0, -1);
+        if (id == IDC_CAPTURE_FORMAT)
+            SendMessageW(input, CB_SETEDITSEL, 0, MAKELPARAM(0, -1));
+        else
+            SendMessageW(input, EM_SETSEL, 0, -1);
         return false;
     };
     return read(AppearancePage, panelForm, edit.draft.config.panel) && read(CapturePage, captureForm, edit.capture);
@@ -138,6 +144,8 @@ INT_PTR CALLBACK SettingsWindow::PageProc(HWND page, UINT message, WPARAM w, LPA
     auto* state = (SettingsWindow*)GetWindowLongPtrW(page, GWLP_USERDATA);
     if (!state)
         return FALSE;
+    if (message == WM_HSCROLL && page == state->pages[AppearancePage])
+        return panelForm.Scroll(page, (HWND)l);
     if (message == WM_CTLCOLORSTATIC && (page == state->pages[AppearancePage] || page == state->pages[CapturePage])) {
         HIGHCONTRASTW contrast{sizeof(contrast)};
         if (SystemParametersInfoW(SPI_GETHIGHCONTRAST, sizeof(contrast), &contrast, 0) && !(contrast.dwFlags & HCF_HIGHCONTRASTON)) {
@@ -188,6 +196,8 @@ INT_PTR CALLBACK SettingsWindow::PageProc(HWND page, UINT message, WPARAM w, LPA
 INT_PTR SettingsWindow::Command(HWND page, WPARAM w) {
     if (filling)
         return FALSE;
+    if (page == pages[CapturePage] && captureForm.Browse(page, w, GetModuleHandleW(nullptr), IDD_FOLDER))
+        return TRUE;
     // 按控件和通知组合分派，焦点改变不会标记为编辑。
     switch (w) {
     case IDC_ICON_DETAILS:
@@ -224,15 +234,16 @@ INT_PTR SettingsWindow::Command(HWND page, WPARAM w) {
     case MAKEWPARAM(IDC_SCOPE, CBN_SELCHANGE):
     case MAKEWPARAM(IDC_MATCH, CBN_SELCHANGE):
     case IDC_FOLD:
-    case IDC_PANEL_NAMES:
-    case IDC_PANEL_CAPTURE:
         break;
     default:
-        if (HIWORD(w) != EN_CHANGE)
+        if (page == pages[AppearancePage] || page == pages[CapturePage]) {
+            bool changed = page == pages[AppearancePage] ? panelForm.Changed(page, w) : captureForm.Changed(page, w);
+            if (!changed)
+                return FALSE;
+            SetDlgItemTextW(page, IDC_FORM_ERROR, L"");
+        } else if (HIWORD(w) != EN_CHANGE)
             return FALSE;
     }
-    if (page == pages[AppearancePage] || page == pages[CapturePage])
-        SetDlgItemTextW(page, IDC_FORM_ERROR, L"");
     PropSheet_Changed(window, page);
     return TRUE;
 }
@@ -371,8 +382,12 @@ bool SettingsWindow::Create(TraySession& tray, HWND owner, HICON icon, int page)
         return false;
     }
     SetWindowSubclass(window, SheetProc, 1, (DWORD_PTR)this);
-    if ((pages[AppearancePage] && !panelForm.Create(pages[AppearancePage], 51)) ||
-        (pages[CapturePage] && !captureForm.Create(pages[CapturePage], 51))) {
+    auto available = [](HWND page, std::wstring_view key) {
+        auto& view = *(SettingsWindow*)GetWindowLongPtrW(page, GWLP_USERDATA);
+        return key == L"capture" && view.pages[CapturePage] != nullptr;
+    };
+    if ((pages[AppearancePage] && !panelForm.Create(pages[AppearancePage], 40, available)) ||
+        (pages[CapturePage] && !captureForm.Create(pages[CapturePage], 40))) {
         tray.LogError(L"无法创建设置控件");
         DestroyWindow(window);
         return false;
@@ -404,8 +419,6 @@ bool SettingsWindow::Create(TraySession& tray, HWND owner, HICON icon, int page)
         ComboBox_SetCurSel(scope, 0);
         for (auto text : {L"路径 + 窗口类别 + 图标编号", L"路径 + 图标编号", L"路径 + 窗口类别 + 提示文字", L"自动 · 优先使用完整路径，冲突时细分"})
             ComboBox_AddString(match, text);
-        if (!pages[CapturePage])
-            ShowWindow(GetDlgItem(pages[AppearancePage], IDC_PANEL_CAPTURE), SW_HIDE);
         if (!edit.plugins.Has(PluginId::Resources))
             ShowWindow(GetDlgItem(advanced, IDC_RESOURCES), SW_HIDE);
     }

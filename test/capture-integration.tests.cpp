@@ -334,7 +334,8 @@ template <class Check> static void CheckPlugins(Check check) {
               !app.plugins.Enabled().Has(PluginId::Capture), L"disabled capture stops its timer, commands and panel controls");
     app.panel.Close();
     app.ShowSettings();
-    check(app.sheet.pages[GroupsPage] && !app.sheet.pages[CapturePage] && app.sheet.pages[MonitorsPage],
+    check(app.sheet.pages[GroupsPage] && !app.sheet.pages[CapturePage] && app.sheet.pages[MonitorsPage] &&
+              !GetDlgItem(app.sheet.pages[AppearancePage], IDC_PANEL_CAPTURE),
           L"settings omit disabled capture");
     const auto fold = app.tray.rules.config.foldIcons;
     toggle(PluginId::Groups);
@@ -354,9 +355,16 @@ template <class Check> static void CheckPlugins(Check check) {
     auto capture = app.sheet.pages[CapturePage];
     check(capture && !app.sheet.pages[GroupsPage] && PropSheet_GetCurrentPageHwnd(app.sheet.window) == capture &&
               CaptureTimer::mainWindow == app.window, L"standalone capture restarts and maps its settings to the first tab");
+    auto format = GetDlgItem(capture, IDC_CAPTURE_FORMAT);
+    SendMessageW(format, CB_SETCURSEL, 1, 0);
+    SendMessageW(capture, WM_COMMAND, MAKEWPARAM(IDC_CAPTURE_FORMAT, CBN_SELCHANGE), (LPARAM)format);
+    check(app.sheet.HasChanges(), L"format selection enables Apply independently");
+    SetWindowTextW(format, L"yyyyMMdd_HH-mm-ss");
     SetDlgItemInt(capture, IDC_CAPTURE_INTERVAL, 23, FALSE);
     bool applied = PropSheet_Apply(app.sheet.window);
     auto saved = ReadText(app.tray.profilePath);
+    check(applied && CaptureTimer::api.preferences().format == L"yyyyMMdd_HH-mm-ss" && saved.find(L"yyyyMMdd_HH-mm-ss") != saved.npos,
+          L"custom format overrides the preset and survives Apply");
     Config::Node switches;
     check(Config::Parse(saved,switches) && applied && CaptureTimer::api.preferences().intervalMinutes == 23 && app.tray.rules.config.foldIcons == fold &&
               switches.Plugin(L"groups").At(L"icons").Get(L"path|fixture") == L"工具" && switches.Plugin(L"wallpaper").At(L"monitors").Get(L"test") == L"chosen.jpg" &&

@@ -68,7 +68,13 @@ plugins:
 
 首次使用先正常启动一次生成 groups.yml。保存时如果有同路径常驻进程，由它串行提交；窗口有未应用修改、运行中任务阻止更新或另一份便携程序已启动时，返回 busy。未运行时由主程序取得单实例锁后写入。成功输出 JSON，失败向标准错误输出 JSON。退出码 2 为参数无效、3 为忙碌、4 为读取或提交未确认。若未确认，先 show 核对再决定是否重试。
 
+外观页可以拖动滑块或直接输入面板宽度、图标大小。未启用截图插件时不显示底部截图区开关，已有偏好仍保留。截图页可从下拉框选择常用格式，也可直接输入，例如 `yyyyMMdd_HH-mm`。
+
+“浏览…”只列出本地固定磁盘。双击进入目录，点“上一级”返回，或粘贴路径后点“转到”。单层最多列出 1000 个子目录，超出时可直接输入。点“选择当前目录”只更新草稿，仍需在设置页点“应用”或“确定”。网络路径、SSHFS 映射盘或待新建的目录可在截图页直接填写。
+
 ## 版本记录
+
+2.3.0 表单支持可编辑的格式下拉框、本地目录选择、数值滑块、按插件状态显示字段和分组布局。CLI schema 同步提供字段分组、控件提示、格式建议和可见条件。
 
 2.2.0 新增可选轻量表单框架。外观与截图页共用字段绑定、页内校验和键盘导航，命令行可查询、预演并批量修改两页的设置。
 
@@ -404,7 +410,8 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\test\changed.ps1 -Plugin S
 | --- | --- | --- |
 | `tg/Unique.h` | Windows、Linux | 移动独占资源；自定义关闭函数、空值及可选的有效性判断 |
 | `tg/Form.h` | Windows、Linux | 定义文本、非负整数、布尔字段，通过成员指针读取和校验草稿 |
-| `tg/win32/Form.h` | Windows | 在已有对话框内生成控件、加载草稿、按页校验，不拥有消息循环 |
+| `tg/win32/Form.h` | Windows | 在对话框内生成分组、输入框、复选框、下拉框和滑块，加载与校验草稿 |
+| `tg/win32/Folder.h` | Windows | 按需浏览本地目录，配合资源模板 `IDD_FOLDER` 使用 |
 | `tg/Layout.h` | Windows、Linux | 按 DPI 换算逻辑像素，把窗口移回工作区，支持负坐标副屏 |
 | `tg/win32/NativeHandles.h` | Windows | 自动释放文件句柄、图标和 GDI 资源 |
 | `tg/win32/Controls.h` | Windows | 创建系统子控件、读取系统字体、设置列表列宽和窗口位置 |
@@ -437,13 +444,15 @@ struct Options {
     bool notify = true;
 };
 constexpr tg::ui::Field<Options> fields[] = {
-    {L"minutes", L"检查间隔", &Options::minutes, {1, 60}, L"分钟"},
-    {L"notify", L"完成时通知", &Options::notify},
+    {L"minutes", L"检查间隔", &Options::minutes, {1, 60}, L"分钟", 0, {tg::ui::Control::Slider, L"定时"}},
+    {L"notify", L"完成时通知", &Options::notify, {}, L"", 0, {tg::ui::Control::Auto, L"定时"}},
 };
-constexpr tg::win32::Form form{fields, {101, 102}};
+constexpr tg::win32::Form form{fields, {101, 102}, {103, 0}};
 // 初始化：检查 form.Create(page, 12) 成功后调用 form.Load(page, draft)。
 // 应用：form.Read(page, draft, error) 返回 0 才能提交，否则返回出错的控件 ID。
 ```
+
+第三个数组为每个字段的辅助控件 ID，例如滑块 103；没有则填 0。页面将 WM_HSCROLL 交给 `form.Scroll(page, (HWND)lParam)`，将 WM_COMMAND 交给 `form.Changed(page, wParam)`，返回 true 时标记草稿已编辑。初始化与重载期间忽略变更通知。目录按钮先调用 `form.Browse(page, wParam, instance, IDD_FOLDER)`。连续的同名组共用一个分组框。可向 Create 传入第三个参数，按功能键判断字段是否显示。未创建的条件字段不修改草稿。下拉框 presets 仅提供建议，允许输入自定义字符串。
 
 Win32 宿主负责消息循环、菜单、共享设置窗口、YAML 提交和退出协调。分组入口在 `plugins/Groups/Groups.cpp`，接口在 `plugins/Groups/GroupApi.h`。分组实现只编译进 Groups.dll。关闭插件时先关闭相关窗口并恢复图标，再卸载 DLL。看护使用 EXE 内嵌的插件副本，避免锁住安装目录的 DLL。插件缺失时，`--list`、`--panel` 和紧急恢复可临时加载内嵌副本，不会重新安装插件。
 
@@ -528,7 +537,7 @@ plugins:
 
 运行 `build.ps1` 构建宿主及七个插件 DLL。截图源码在 `src/capture/`，截图测试在 `test/capture/`，所有新编译产物写入 `test/build/`。运行 `test/run-all.ps1` 执行全部测试。
 
-运行 `.\package.ps1 -Version v2.2.0` 生成 `.\TrayGroups-v2.2.0-windows-x64.zip`。便携包包含 `TrayGroups.exe`、`plugins/` 下的七个 DLL、干净的默认模板 `defaults/groups.yml`、README 和两张 `resources/` 壁纸。YAML 模板位于 `defaults/`，不包含个人分组或恢复记录。升级时保留自己已有的配置和恢复文件。打包脚本检查文件是否齐全，并校验版本标签与 EXE 版本一致。
+运行 `.\package.ps1 -Version v2.3.0` 生成 `.\TrayGroups-v2.3.0-windows-x64.zip`。便携包包含 `TrayGroups.exe`、`plugins/` 下的七个 DLL、干净的默认模板 `defaults/groups.yml`、README 和两张 `resources/` 壁纸。YAML 模板位于 `defaults/`，不包含个人分组或恢复记录。升级时保留自己已有的配置和恢复文件。打包脚本检查文件是否齐全，并校验版本标签与 EXE 版本一致。
 
 提交到 `main` 的 PR、推送到 `main` 和推送 `v*` 标签都会通过 GitHub Actions 先构建和测试，通过后才打包。在对应运行页面的 Artifacts 中可下载 Windows 便携包。推送 `v*` 标签时会额外自动创建 Release，上传便携包、同一次构建的 `TrayGroups.exe` 和 `TrayGroups-update.txt`。更新清单只有一行，格式为 `v主版本.次版本.修订号 SHA256小写十六进制`。Release 需要仓库允许 Actions 的 `GITHUB_TOKEN` 写入内容。
 
@@ -538,7 +547,7 @@ plugins:
 
 本机发布版构建并验证通过后，更新 `C:\Small Soft\Tiny\TrayGroups\`。先用旧版 `TrayGroups.exe --stop` 正常退出，等待托盘图标恢复及主进程、恢复看护进程退出，再用 `test\build\TrayGroups.exe` 替换安装目录里的 EXE，同步 `test/build/plugins/` 下的七个项目 DLL，最后运行安装目录里的 `TrayGroups.exe --background` 并确认新版本已启动。沿用安装目录中的 `groups.yml`、恢复记录、截图及壁纸资源。更新前后核对配置文件哈希。
 
-以本次版本为例，提交后执行 `git tag -a v2.2.0 -m "TrayGroups v2.2.0"`，再执行 `git push origin main v2.2.0`，最后确认 Actions 成功且 Release 的便携包可下载。
+以本次版本为例，提交后执行 `git tag -a v2.3.0 -m "TrayGroups v2.3.0"`，再执行 `git push origin main v2.3.0`，最后确认 Actions 成功且 Release 的便携包可下载。
 
 ## 本地调试日志
 

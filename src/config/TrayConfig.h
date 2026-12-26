@@ -18,9 +18,11 @@ struct Panel {
     bool                      operator==(const Panel&) const = default;
 };
 inline constexpr tg::ui::Field<Panel> PanelFields[] = {
-    {L"width", L"面板宽度", &Panel::width, Panel::Width, L"像素"},     {L"icon_size", L"图标大小", &Panel::iconSize, Panel::IconSize, L"像素"},
-    {L"columns", L"每行图标", &Panel::columns, Panel::Columns, L"个"}, {L"show_names", L"显示图标名称", &Panel::showNames},
-    {L"show_capture", L"显示底部截图区", &Panel::showCapture},
+    {L"width", L"面板宽度", &Panel::width, Panel::Width, L"像素", 0, {tg::ui::Control::Slider, L"布局"}},
+    {L"icon_size", L"图标大小", &Panel::iconSize, Panel::IconSize, L"像素", 0, {tg::ui::Control::Slider, L"布局"}},
+    {L"columns", L"每行图标", &Panel::columns, Panel::Columns, L"个", 0, {tg::ui::Control::Auto, L"布局"}},
+    {L"show_names", L"显示图标名称", &Panel::showNames, {}, L"", 0, {tg::ui::Control::Auto, L"显示内容"}},
+    {L"show_capture", L"显示底部截图区", &Panel::showCapture, {}, L"", 0, {tg::ui::Control::Auto, L"显示内容", {}, L"capture"}},
 };
 struct WindowPosition {
     int left, top;

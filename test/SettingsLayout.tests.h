@@ -105,9 +105,33 @@ static bool SettingsLayoutRegression(std::wstring& report) {
     HWND capturePage = second.sheet.pages[CapturePage];
     auto tab = [&](HWND item) { return GetNextDlgTabItem(capturePage, item, FALSE); };
     auto interval = GetDlgItem(capturePage, IDC_CAPTURE_INTERVAL);
-    check(tab(nullptr) == interval && tab(interval) == GetDlgItem(capturePage, IDC_CAPTURE_DIRECTORY) &&
-              tab(tab(interval)) == GetDlgItem(capturePage, IDC_CAPTURE_FORMAT) &&
-              tab(tab(tab(interval))) == GetDlgItem(capturePage, IDC_CAPTURE_NOW), L"generated fields precede actions in keyboard order");
+    auto directory = GetDlgItem(capturePage, IDC_CAPTURE_DIRECTORY);
+    auto browse = GetDlgItem(capturePage, IDC_CAPTURE_BROWSE);
+    auto format = GetDlgItem(capturePage, IDC_CAPTURE_FORMAT);
+    check(tab(nullptr) == interval && tab(interval) == directory && tab(directory) == browse && tab(browse) == format &&
+              tab(format) == GetDlgItem(capturePage, IDC_CAPTURE_NOW), L"generated fields and folder picker precede actions in keyboard order");
+    auto oldPath = ControlText(directory);
+    auto cancelTimer = SetTimer(nullptr, 0, 50, [](HWND, UINT, UINT_PTR id, DWORD) {
+        if (HWND dialog = ButtonDialog(L"选择保存目录")) {
+            KillTimer(nullptr, id);
+            SendDlgItemMessageW(dialog, IDCANCEL, BM_CLICK, 0, 0);
+        }
+    });
+    SendMessageW(browse, BM_CLICK, 0, 0);
+    KillTimer(nullptr,cancelTimer);
+    check(!second.sheet.HasChanges() && ControlText(directory) == oldPath, L"cancelled directory picker leaves a clean form");
+    auto track = GetDlgItem(otherPage, IDC_WIDTH_SLIDER);
+    auto size = GetDlgItem(otherPage, IDC_SIZE_SLIDER);
+    bool sliders = track && size && SendMessageW(track, TBM_GETPOS, 0, 0) == 550;
+    SetDlgItemInt(otherPage, IDC_PANEL_ICON_SIZE, 38, FALSE);
+    SendMessageW(track, TBM_SETPOS, TRUE, 472);
+    SendMessageW(otherPage, WM_HSCROLL, TB_THUMBTRACK, (LPARAM)track);
+    check(sliders && SendMessageW(size, TBM_GETPOS, 0, 0) == 38 && GetDlgItemInt(otherPage, IDC_PANEL_WIDTH, nullptr, FALSE) == 472,
+          L"slider and typed values synchronize in both directions");
+    check(ComboBox_GetCount(format) == 4 && ComboBox_SetCurSel(format, 1) == 1 && ControlText(format) == L"HH-mm-ss",
+          L"filename presets populate the editable combo box");
+    SetWindowTextW(format, L"yyyyMMdd_HH-mm");
+    check(ControlText(format) == L"yyyyMMdd_HH-mm", L"custom filename remains editable");
     auto before = ReadText(second.tray.profilePath);
     SetDlgItemInt(otherPage, IDC_PANEL_WIDTH, 463, FALSE);
     SetDlgItemInt(otherPage, IDC_PANEL_COLUMNS, 7, FALSE);

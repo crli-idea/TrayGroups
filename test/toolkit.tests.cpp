@@ -25,11 +25,13 @@ int main() {
         bool enabled = false;
         std::wstring name;
     } draft;
+    static constexpr const wchar_t* presets[]{L"one", L"two"};
     constexpr tg::ui::Field<Options> fields[]{
-        {L"minutes", L"Interval", &Options::minutes, {1, 1440}},
+        {L"minutes", L"Interval", &Options::minutes, {1, 1440}, L"", 0, {tg::ui::Control::Slider, L"Timer"}},
         {L"enabled", L"Enabled", &Options::enabled},
-        {L"name", L"Name", &Options::name, {}, L"", 6},
+        {L"name", L"Name", &Options::name, {}, L"", 6, {tg::ui::Control::Presets, L"Output", presets, L"capture"}},
     };
+    static_assert(fields[2].view.presets.size() == 2);
     for (auto input : {L"", L"0", L"-1", L" 1", L"3x", L"1441", L"9999999999999999999999999"})
         assert(!fields[0].Set(draft, input) && draft.minutes == 10);
     assert(fields[0].Set(draft, L"1440") && fields[0].Get(draft) == L"1440");

@@ -20,10 +20,11 @@ struct Preferences {
     unsigned     intervalMinutes                      = 10;
     bool         operator==(const Preferences&) const = default;
 };
-inline constexpr tg::ui::Field<Preferences> Fields[] = {
-    {L"interval_minutes", L"截图间隔", &Preferences::intervalMinutes, {1, 1440}, L"分钟，从每天零点起算"},
-    {L"output_directory", L"保存目录", &Preferences::directory, {}, L"", 32767},
-    {L"file_name_format", L"文件名格式", &Preferences::format, {}, L"例如 HH-mm 生成 16-10.png", 255},
+inline constexpr const wchar_t*             Formats[] = {L"HH-mm", L"HH-mm-ss", L"yyyy-MM-dd_HH-mm-ss", L"HH-mm-ss-fff"};
+inline constexpr tg::ui::Field<Preferences> Fields[]  = {
+    {L"interval_minutes", L"截图间隔", &Preferences::intervalMinutes, {1, 1440}, L"分钟，从每天零点起算", 0, {tg::ui::Control::Auto, L"定时"}},
+    {L"output_directory", L"保存目录", &Preferences::directory, {}, L"", 32767, {tg::ui::Control::Folder, L"保存图片"}},
+    {L"file_name_format", L"文件名格式", &Preferences::format, {}, L"可自定义", 255, {tg::ui::Control::Presets, L"保存图片", Formats}},
 };
 ULONGLONG Now();
 void      OnTimer(ULONGLONG now = Now());

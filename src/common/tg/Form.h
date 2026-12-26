@@ -1,5 +1,6 @@
 #pragma once
 #include <cwchar>
+#include <span>
 #include <string>
 #include <variant>
 
@@ -7,6 +8,13 @@
 namespace tg::ui {
 struct Range {
     int min, max;
+};
+enum class Control { Auto, Slider, Folder, Presets };
+struct Presentation {
+    Control                         control = Control::Auto;
+    const wchar_t*                  group   = L"";
+    std::span<const wchar_t* const> presets{};
+    const wchar_t*                  requiresFeature = L"";
 };
 template <class T> struct Field {
     using Member = std::variant<int T::*, unsigned T::*, bool T::*, std::wstring T::*>;
@@ -16,6 +24,7 @@ template <class T> struct Field {
     Range          range{};
     const wchar_t* hint  = L"";
     unsigned       limit = 0;
+    Presentation   view{};
     bool           Flag() const { return std::holds_alternative<bool T::*>(member); }
     bool           Text() const { return std::holds_alternative<std::wstring T::*>(member); }
     std::wstring   Get(const T& model) const {

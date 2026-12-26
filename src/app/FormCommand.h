@@ -31,6 +31,21 @@ Result Run(Application& app, const tg::ui::Field<T> (&fields)[N], T model, int c
                 output += L",\"min\":" + std::to_wstring(f.range.min) + L",\"max\":" + std::to_wstring(f.range.max);
             if (f.limit)
                 output += L",\"maxLength\":" + std::to_wstring(f.limit);
+            auto& view = f.view;
+            if (*view.group)
+                output += L",\"group\":" + Quote(view.group);
+            if (*view.requiresFeature)
+                output += L",\"requiresFeature\":" + Quote(view.requiresFeature);
+            if (view.control == tg::ui::Control::Slider)
+                output += L",\"control\":\"slider\"";
+            if (view.control == tg::ui::Control::Folder)
+                output += L",\"control\":\"folder\"";
+            if (!view.presets.empty()) {
+                output += L",\"presets\":[";
+                for (auto v : view.presets)
+                    output += Quote(v) + L",";
+                output.back() = L']';
+            }
             output += L"}";
         }
         output += L"]";
