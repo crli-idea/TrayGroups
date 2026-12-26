@@ -40,7 +40,7 @@ if ($Executable) {
     Copy-Item -LiteralPath $Executable -Destination $program
     Copy-Item -LiteralPath $fixture -Destination $ini
     $before = (Get-FileHash -LiteralPath $ini).Hash
-    foreach ($mode in @('--list', '--panel')) {
+    foreach ($mode in @('--list', '--panel', '--form capture schema', '--form panel show', '--form capture set --dry-run interval_minutes=15')) {
         $run = [Diagnostics.ProcessStartInfo]::new()
         $run.FileName = $program
         $run.Arguments = $mode
@@ -57,7 +57,13 @@ if ($Executable) {
         if ($child.ExitCode -ne 0 -or -not $text.Result) { throw "$mode did not return JSON." }
         $report = $text.Result | ConvertFrom-Json
         $expectedCount = if ($mode -eq '--list') { $report.total } else { $report.panelCount }
-        if ($null -eq $expectedCount -or $report.icons.Count -ne $expectedCount -or
+        if ($mode -eq '--form capture schema') {
+            if ($report.Count -ne 3 -or $report[0].max -ne 1440) { throw 'Invalid capture schema' }
+        } elseif ($mode -eq '--form panel show') {
+            if ($report.width -ne 420 -or !$report.show_names) { throw 'Invalid panel defaults' }
+        } elseif ($mode -like '--form capture set*') {
+            if ($report.interval_minutes -ne 15) { throw 'Invalid dry run' }
+        } elseif ($null -eq $expectedCount -or $report.icons.Count -ne $expectedCount -or
             @($report.icons | Where-Object panel).Count -ne $report.panelCount) {
             throw "$mode reported inconsistent counts."
         }

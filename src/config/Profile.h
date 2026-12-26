@@ -19,6 +19,7 @@ class Transaction {
   public:
     Node root;
     explicit Transaction(const std::wstring& file);
+    bool Valid() const { return valid; }
     bool Prepare(std::wstring& error, const Node* baseline = nullptr);
     bool Commit(std::wstring& error);
     bool Save(std::wstring& error) { return Prepare(error) && Commit(error); }

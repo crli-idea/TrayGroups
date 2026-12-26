@@ -6,6 +6,7 @@
 #include "../common/tg/win32/Controls.h"
 #include "../update/UpdateProtocol.h"
 #include "Application.h"
+#include "FormCommand.h"
 using namespace TraySupport;
 // 主程序仅负责将配置变化同步到日志及窗口，不承担 YAML 解析。
 std::optional<Config::Node> Application::LoadSettings(bool reloadPlugins) {
@@ -154,6 +155,8 @@ LRESULT Application::Handle(HWND h, UINT msg, WPARAM w, LPARAM l) {
         }
         return 0;
     }
+    if (msg == WM_COPYDATA)
+        return FormCommand::Receive(*this, reinterpret_cast<const COPYDATASTRUCT*>(l));
     if (auto result = plugins.Message(*this, msg, w, l))
         return *result;
     switch (msg) {
@@ -248,6 +251,8 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, LPWSTR cmd, int) {
         return app.plugins.RunGroups(app, args);
     }
     HWND existing = FindWindowW(Update::HostClass, nullptr);
+    if (args.starts_with(L"--form"))
+        return FormCommand::Dispatch(app, args, existing);
     if (args == L"--list" || args == L"--panel") {
         // 独立只读快照：不调用 Refresh，避免注册 T、折叠、恢复或写入配置。
         Config::Node profile;

@@ -102,7 +102,21 @@ static bool SettingsLayoutRegression(std::wstring& report) {
     auto otherPage = second.sheet.pages[AppearancePage];
     bool isolated = second.sheet.window && second.sheet.window != firstWindow && firstPage != otherPage &&
                     GetDlgItemInt(otherPage, IDC_PANEL_WIDTH, nullptr, FALSE) == 550;
+    HWND capturePage = second.sheet.pages[CapturePage];
+    auto tab = [&](HWND item) { return GetNextDlgTabItem(capturePage, item, FALSE); };
+    auto interval = GetDlgItem(capturePage, IDC_CAPTURE_INTERVAL);
+    check(tab(nullptr) == interval && tab(interval) == GetDlgItem(capturePage, IDC_CAPTURE_DIRECTORY) &&
+              tab(tab(interval)) == GetDlgItem(capturePage, IDC_CAPTURE_FORMAT) &&
+              tab(tab(tab(interval))) == GetDlgItem(capturePage, IDC_CAPTURE_NOW), L"generated fields precede actions in keyboard order");
+    auto before = ReadText(second.tray.profilePath);
     SetDlgItemInt(otherPage, IDC_PANEL_WIDTH, 463, FALSE);
+    SetDlgItemInt(otherPage, IDC_PANEL_COLUMNS, 7, FALSE);
+    SendDlgItemMessageW(second.sheet.window, IDC_APPLY, BM_CLICK, 0, 0);
+    check(second.sheet.window && second.sheet.edit.draft.config.panel.width == 550 &&
+              !ControlText(GetDlgItem(otherPage, IDC_FORM_ERROR)).empty() && ReadText(second.tray.profilePath) == before,
+          L"out-of-range form input reports inline and discards the entire page patch");
+    SetDlgItemInt(otherPage, IDC_PANEL_COLUMNS, 4, FALSE);
+    check(ControlText(GetDlgItem(otherPage, IDC_FORM_ERROR)).empty(), L"editing the page clears its inline error");
     isolated &= IsWindowEnabled(GetDlgItem(second.sheet.window, IDC_APPLY)) && !IsWindowEnabled(GetDlgItem(firstWindow, IDC_APPLY));
     SendMessageW(second.sheet.window, WM_CLOSE, 0, 0);
     check(isolated && !second.sheet.window && second.tray.rules.config.panel.width == 550 && app.sheet.window == firstWindow &&

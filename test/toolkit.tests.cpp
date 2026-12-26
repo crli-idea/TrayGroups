@@ -1,4 +1,5 @@
 // Standalone plugin consumer: no host, YAML library or desktop session.
+#include <tg/Form.h>
 #include <tg/Layout.h>
 #include <tg/Unique.h>
 #include <cassert>
@@ -19,6 +20,23 @@ static void Close(int id) {
 }
 
 int main() {
+    struct Options {
+        unsigned minutes = 10;
+        bool enabled = false;
+        std::wstring name;
+    } draft;
+    constexpr tg::ui::Field<Options> fields[]{
+        {L"minutes", L"Interval", &Options::minutes, {1, 1440}},
+        {L"enabled", L"Enabled", &Options::enabled},
+        {L"name", L"Name", &Options::name, {}, L"", 6},
+    };
+    for (auto input : {L"", L"0", L"-1", L" 1", L"3x", L"1441", L"9999999999999999999999999"})
+        assert(!fields[0].Set(draft, input) && draft.minutes == 10);
+    assert(fields[0].Set(draft, L"1440") && fields[0].Get(draft) == L"1440");
+    assert(fields[1].Set(draft, L"true") && !fields[1].Set(draft, L"off") && draft.enabled);
+    assert(fields[2].Set(draft, L"中文") && !fields[2].Set(draft, L"abc\ndef") && !fields[2].Set(draft, L"1234567"));
+    assert(fields[2].Get(draft) == L"中文");
+    puts("PASS portable fields: bounds, booleans, Unicode and rejected input preserve the draft");
     using Resource = tg::Unique<int, Close, -1>;
     static_assert(!std::is_copy_constructible_v<Resource>);
     {

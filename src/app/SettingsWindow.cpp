@@ -3,6 +3,7 @@
 #include "../common/AppVersion.h"
 #include "../common/DebugLog.h"
 #include "../common/tg/win32/Controls.h"
+#include "../common/tg/win32/Form.h"
 #include "../ui/WallpaperPage.h"
 #include "Dialogs.h"
 #include <windowsx.h>
@@ -75,52 +76,31 @@ bool SettingsWindow::ApplyGroupEdit(bool ungroup) {
     editing = false;
     return true;
 }
-// 双向绑定非分组字段。打开、重载和应用只维护一份控件、范围与配置字段的映射。
-bool SettingsWindow::SyncOptions(bool reading) {
-    auto& panel   = edit.draft.config.panel;
-    auto& capture = edit.capture;
-    auto  number  = [&](int page, int id, auto& field, TrayConfig::Range range) {
-        HWND parent = pages[page];
-        if (!parent)
+namespace {
+constexpr tg::win32::Form panelForm{TrayConfig::PanelFields,
+                                    {IDC_PANEL_WIDTH, IDC_PANEL_ICON_SIZE, IDC_PANEL_COLUMNS, IDC_PANEL_NAMES, IDC_PANEL_CAPTURE}};
+constexpr tg::win32::Form captureForm{CaptureTimer::Fields, {IDC_CAPTURE_INTERVAL, IDC_CAPTURE_DIRECTORY, IDC_CAPTURE_FORMAT}};
+} // namespace
+bool SettingsWindow::ReadForms() {
+    auto read = [&](int tab, const auto& form, auto& draft) {
+        auto page = pages[tab];
+        if (!page)
             return true;
-        if (!reading)
-            return SetDlgItemInt(parent, id, field, FALSE) != FALSE;
-        BOOL valid = FALSE;
-        UINT n     = GetDlgItemInt(parent, id, &valid, FALSE);
-        if (valid && n >= (UINT)range.min && n <= (UINT)range.max) {
-            field = n;
+        std::wstring error;
+        int          id = form.Read(page, draft, error);
+        SetDlgItemTextW(page, IDC_FORM_ERROR, error.c_str());
+        if (!id)
             return true;
-        }
-        Select(page);
-        SetFocus(GetDlgItem(parent, id));
-        MessageBoxW(window, L"请输入说明范围内的整数。", L"数值无效", MB_ICONWARNING);
+        Select(tab);
+        auto input = GetDlgItem(page, id);
+        SetFocus(input);
+        SendMessageW(input, EM_SETSEL, 0, -1);
         return false;
     };
-    if (auto appearance = pages[AppearancePage]) {
-        for (auto [id, value] : {std::pair{IDC_PANEL_NAMES, &panel.showNames}, {IDC_PANEL_CAPTURE, &panel.showCapture}}) {
-            if (id == IDC_PANEL_CAPTURE && !pages[CapturePage])
-                continue;
-            if (reading)
-                *value = IsDlgButtonChecked(appearance, id) == BST_CHECKED;
-            else
-                CheckDlgButton(appearance, id, *value);
-        }
-    }
-    if (auto page = pages[CapturePage]) {
-        for (auto [id, value] : {std::pair{IDC_CAPTURE_DIRECTORY, &capture.directory}, {IDC_CAPTURE_FORMAT, &capture.format}})
-            if (reading)
-                *value = Trim(WindowText(GetDlgItem(page, id)));
-            else
-                SetDlgItemTextW(page, id, value->c_str());
-    }
-    using TrayConfig::Panel;
-    return number(AppearancePage, IDC_PANEL_WIDTH, panel.width, Panel::Width) &&
-           number(AppearancePage, IDC_PANEL_ICON_SIZE, panel.iconSize, Panel::IconSize) &&
-           number(AppearancePage, IDC_PANEL_COLUMNS, panel.columns, Panel::Columns) &&
-           number(CapturePage, IDC_CAPTURE_INTERVAL, capture.intervalMinutes, {1, 1440});
+    return read(AppearancePage, panelForm, edit.draft.config.panel) && read(CapturePage, captureForm, edit.capture);
 }
 bool SettingsWindow::Apply(bool closing) {
-    if (!ApplyGroupEdit() || !SyncOptions(true))
+    if (!ApplyGroupEdit() || !ReadForms())
         return false;
     if (fold)
         edit.draft.config.foldIcons = Button_GetCheck(fold) == BST_CHECKED;
@@ -128,10 +108,11 @@ bool SettingsWindow::Apply(bool closing) {
     using Result = SettingsDraft::Result;
     auto result  = edit.Apply(session->rules, DebugLog::enabled.load(), session->profilePath, session->root, error);
     if (result == Result::InvalidCapture || result == Result::SaveFailed) {
-        bool capture = result == Result::InvalidCapture;
-        if (capture)
+        if (result == Result::InvalidCapture) {
             Select(CapturePage);
-        MessageBoxW(window, error.c_str(), capture ? L"截图设置无效" : L"未能应用设置", capture ? MB_ICONWARNING : MB_ICONERROR);
+            SetDlgItemTextW(pages[CapturePage], IDC_FORM_ERROR, error.c_str());
+        } else
+            MessageBoxW(window, error.c_str(), L"未能应用设置", MB_ICONERROR);
         return false;
     }
     if (result == Result::RefreshTray) {
@@ -157,6 +138,16 @@ INT_PTR CALLBACK SettingsWindow::PageProc(HWND page, UINT message, WPARAM w, LPA
     auto* state = (SettingsWindow*)GetWindowLongPtrW(page, GWLP_USERDATA);
     if (!state)
         return FALSE;
+    if (message == WM_CTLCOLORSTATIC && (page == state->pages[AppearancePage] || page == state->pages[CapturePage])) {
+        HIGHCONTRASTW contrast{sizeof(contrast)};
+        if (SystemParametersInfoW(SPI_GETHIGHCONTRAST, sizeof(contrast), &contrast, 0) && !(contrast.dwFlags & HCF_HIGHCONTRASTON)) {
+            auto brush = DefWindowProcW(page, message, w, l);
+            int  id    = GetDlgCtrlID((HWND)l);
+            if (id == IDC_FORM_TITLE || id == IDC_FORM_NOTE || id == IDC_FORM_ERROR)
+                SetTextColor((HDC)w, id == IDC_FORM_ERROR ? RGB(166, 40, 35) : id == IDC_FORM_TITLE ? RGB(18, 106, 91) : RGB(75, 88, 99));
+            return brush;
+        }
+    }
     bool wallpaper = page == state->pages[MonitorsPage];
     if (message == WM_DESTROY && wallpaper)
         state->edit.plugins.Wallpaper()->destroy(page);
@@ -240,6 +231,8 @@ INT_PTR SettingsWindow::Command(HWND page, WPARAM w) {
         if (HIWORD(w) != EN_CHANGE)
             return FALSE;
     }
+    if (page == pages[AppearancePage] || page == pages[CapturePage])
+        SetDlgItemTextW(page, IDC_FORM_ERROR, L"");
     PropSheet_Changed(window, page);
     return TRUE;
 }
@@ -291,6 +284,23 @@ RECT SettingsWindow::Placement() const {
     auto work = monitor.rcWork;
     return tg::win32::FitToWorkArea(work, position ? x : work.left + 40, position ? y : work.top + 40, width, height);
 }
+void SettingsWindow::ReloadForm(int tab, const Config::Node& plugin) {
+    auto page = pages[tab];
+    if (!page)
+        return;
+    filling = true;
+    if (tab == CapturePage) {
+        edit.baseline[L"plugins"][L"capture"] = plugin;
+        edit.capture                          = edit.plugins.Capture()->preferences();
+        captureForm.Load(page, edit.capture);
+    } else {
+        edit.baseline[L"plugins"][L"groups"][L"panel"] = plugin.At(L"panel");
+        edit.draft.config.panel                        = session->rules.config.panel;
+        panelForm.Load(page, edit.draft.config.panel);
+    }
+    SetDlgItemTextW(page, IDC_FORM_ERROR, L"");
+    filling = false;
+}
 void SettingsWindow::Reload(bool restoreOnly) {
     if (!window)
         return;
@@ -303,7 +313,10 @@ void SettingsWindow::Reload(bool restoreOnly) {
         Config::Read(session->profilePath, edit.baseline);
         if (pages[CapturePage])
             edit.capture = edit.plugins.Capture()->preferences();
-        SyncOptions(false);
+        if (auto page = pages[AppearancePage])
+            panelForm.Load(page, edit.draft.config.panel);
+        if (auto page = pages[CapturePage])
+            captureForm.Load(page, edit.capture);
     }
     if (pages[GroupsPage])
         Fill();
@@ -358,6 +371,24 @@ bool SettingsWindow::Create(TraySession& tray, HWND owner, HICON icon, int page)
         return false;
     }
     SetWindowSubclass(window, SheetProc, 1, (DWORD_PTR)this);
+    if ((pages[AppearancePage] && !panelForm.Create(pages[AppearancePage], 51)) ||
+        (pages[CapturePage] && !captureForm.Create(pages[CapturePage], 51))) {
+        tray.LogError(L"无法创建设置控件");
+        DestroyWindow(window);
+        return false;
+    }
+    for (auto page : {pages[AppearancePage], pages[CapturePage]}) {
+        if (!page)
+            continue;
+        LOGFONTW font{};
+        if (!heading && GetObjectW((HFONT)SendMessageW(page, WM_GETFONT, 0, 0), sizeof(font), &font)) {
+            font.lfWeight = FW_SEMIBOLD;
+            font.lfHeight = MulDiv(font.lfHeight, 4, 3);
+            heading       = CreateFontIndirectW(&font);
+        }
+        if (heading)
+            SendDlgItemMessageW(page, IDC_FORM_TITLE, WM_SETFONT, (WPARAM)(HGDIOBJ)heading, TRUE);
+    }
     auto groups = pages[GroupsPage], advanced = pages[AdvancedPage];
     if (groups) {
         list  = GetDlgItem(groups, IDC_ICON_LIST);
@@ -386,9 +417,8 @@ bool SettingsWindow::Create(TraySession& tray, HWND owner, HICON icon, int page)
     RECT placement = Placement();
     SetWindowPos(window, nullptr, placement.left, placement.top, 0, 0, SWP_NOSIZE | SWP_NOZORDER);
     if (auto capture = pages[CapturePage]) {
-        SendDlgItemMessageW(capture, IDC_CAPTURE_DIRECTORY, EM_SETLIMITTEXT, 32767, 0);
-        SendDlgItemMessageW(capture, IDC_CAPTURE_FORMAT, EM_SETLIMITTEXT, 255, 0);
-        SendDlgItemMessageW(capture, IDC_CAPTURE_INTERVAL, EM_SETLIMITTEXT, 4, 0);
+        for (auto id : {IDC_CAPTURE_NOW, IDC_CAPTURE_FOLDER})
+            SetWindowPos(GetDlgItem(capture, id), HWND_BOTTOM, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
         SetDlgItemTextW(capture, IDC_CAPTURE_STATUS, edit.plugins.Capture()->status(false).c_str());
         SetTimer(window, 1, 1000, nullptr);
     }

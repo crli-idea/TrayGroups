@@ -5,10 +5,11 @@
 #include "../common/AppPaths.h"
 #include "../common/DebugLog.h"
 #include "../common/DesktopState.h"
-#include "../common/tg/win32/NativeHandles.h"
 #include "../common/NativeResources.h"
 #include "../common/TraySupport.h"
+#include "../common/tg/win32/NativeHandles.h"
 #include "CaptureTimer.h"
+#include "Format.h"
 #include <atomic>
 #include <png.h>
 #include <shlobj.h>
@@ -62,7 +63,7 @@ ULONGLONG Now() {
     return Ticks(t);
 }
 static bool ValidInterval(unsigned minutes) {
-    return minutes >= 1 && minutes <= 1440;
+    return minutes >= (unsigned)Fields[0].range.min && minutes <= (unsigned)Fields[0].range.max;
 }
 static ULONGLONG Next(ULONGLONG ticks) {
     // Ticks 使用本地墙上时间，每天从零点重新对齐，最后一个间隔截止次日零点。
@@ -71,62 +72,13 @@ static ULONGLONG Next(ULONGLONG ticks) {
     auto                elapsed = ticks % day;
     return ticks - elapsed + std::min(day, (elapsed / step + 1) * step);
 }
-static std::wstring FormatName(const std::wstring& format, const SYSTEMTIME& t) {
-    std::wstring_view           f = format.empty() ? std::wstring_view(L"HH-mm") : format;
-    std::wstring                r;
-    constexpr std::wstring_view tokens   = L"yMdHhmsf";
-    const int                   values[] = {t.wYear, t.wMonth, t.wDay, t.wHour, (t.wHour + 11) % 12 + 1, t.wMinute, t.wSecond, t.wMilliseconds};
-    for (size_t i = 0; i < f.size();) {
-        wchar_t c   = f[i];
-        size_t  end = i + 1;
-        while (end < f.size() && f[end] == c)
-            end++;
-        int n = (int)(end - i);
-        if (auto token = tokens.find(c); token != tokens.npos) {
-            int width = std::min(c == L'f' ? 3 : 6, n), value = values[token];
-            if (c == L'y' && n == 2)
-                value %= 100;
-            if (c == L'f')
-                value /= width == 1 ? 100 : width == 2 ? 10 : 1;
-            wchar_t b[32];
-            swprintf_s(b, L"%0*d", width, value);
-            r += b;
-        } else if (c == L'\'' || c == L'"') {
-            size_t close = f.find(c, i + 1);
-            if (close == std::wstring::npos)
-                return L"";
-            r += f.substr(i + 1, close - i - 1);
-            end = close + 1;
-        } else
-            r += f.substr(i, end - i);
-        i = end;
-    }
-    if (r.empty() || r.size() > 150 || r.back() == L'.' || r.back() == L' ')
-        return L"";
-    if (r.find_first_of(L"<>:\"/\\|?*") != r.npos || std::ranges::any_of(r, [](wchar_t ch) { return ch < 32; }))
-        return {};
-    std::wstring stem = r.substr(0, r.find(L'.'));
-    if (!stem.empty())
-        CharUpperBuffW(&stem[0], stem.size());
-    if (stem == L"CON" || stem == L"PRN" || stem == L"AUX" || stem == L"NUL" ||
-        ((stem.size() == 4) && (stem.substr(0, 3) == L"COM" || stem.substr(0, 3) == L"LPT") && stem[3] >= L'1' && stem[3] <= L'9'))
-        return L"";
-    return r;
-}
 static Preferences ReadPreferences(const Config::Node& options) {
     Preferences next;
-    auto        directory = options.Get(L"output_directory");
-    if (directory.empty())
-        directory = L"Captures";
-    next.directory = directory.starts_with(L"\\\\") || (directory.size() > 1 && directory[1] == L':') ? directory : root + L"\\" + directory;
-    if (auto format = options.Get(L"file_name_format"); !format.empty())
-        next.format = std::move(format);
-    auto interval = options.Get(L"interval_minutes");
-    if (!interval.empty() && interval.find_first_not_of(L"0123456789") == std::wstring::npos) {
-        auto minutes = wcstoul(interval.c_str(), nullptr, 10);
-        if (ValidInterval(minutes))
-            next.intervalMinutes = minutes;
-    }
+    for (auto& field : Fields)
+        if (auto& value = options.At(field.key).value)
+            field.Set(next, *value);
+    if (!next.directory.starts_with(L"\\\\") && !(next.directory.size() > 1 && next.directory[1] == L':'))
+        next.directory = root + L"\\" + next.directory;
     return next;
 }
 static bool DesktopAvailable() {
@@ -357,15 +309,16 @@ static bool StagePreferences(const Preferences& value, Config::Node& options, st
     GetLocalTime(&now);
     if (!ValidInterval(value.intervalMinutes))
         return TraySupport::Fail(error, L"截图间隔请输入 1 到 1440 分钟。");
-    if (value.directory.size() < 3 || (value.directory[1] != L':' && value.directory.compare(0, 2, L"\\\\") != 0) ||
-        FormatName(value.format, now).empty())
+    if (!ValidDirectory(value.directory) || value.directory.size() < 3 ||
+        (value.directory[1] != L':' && value.directory.compare(0, 2, L"\\\\") != 0) || FormatName(value.format, now).empty())
         return TraySupport::Fail(error, L"请输入完整保存路径，以及 HH-mm、HH-mm-ss 等文件名格式。");
     if (value.directory.find_first_of(L"\r\n") != std::wstring::npos || value.format.find_first_of(L"\r\n") != std::wstring::npos ||
         !MakeDirectories(value.directory))
         return TraySupport::Fail(error, L"截图目录或设置无效。");
-    options.Set(L"output_directory", TraySupport::RelativeTo(root, value.directory));
-    options.Set(L"file_name_format", value.format);
-    options.Set(L"interval_minutes", std::to_wstring(value.intervalMinutes));
+    auto saved      = value;
+    saved.directory = TraySupport::RelativeTo(root, value.directory);
+    for (auto& field : Fields)
+        options.Set(field.key, field.Get(saved));
     return true;
 }
 // Windows 计时器会重复触发，每次按当地时间重新计算下一个边界，避免累积漂移。

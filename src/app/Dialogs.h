@@ -11,8 +11,10 @@ struct SettingsWindow {
     HWND                                                 host{}, window{}, pages[SettingsPageCount]{}, list{}, group{}, fold{}, scope{}, match{};
     bool                                                 editing = false, filling = false;
     NativeHandles::Unique<HIMAGELIST, ImageList_Destroy> images{};
+    NativeHandles::GdiObject                             heading{};
     void                                                 Show(TraySession& tray, HWND owner, HICON icon, int page, const PluginSet& plugins);
     void                                                 Reload(bool restoreOnly = false);
+    void                                                 ReloadForm(int page, const Config::Node& plugin);
     bool                                                 HasChanges() const { return window && IsWindowEnabled(GetDlgItem(window, IDC_APPLY)); }
     void                                                 Fill(std::optional<std::vector<TrayItem>> scan = {});
     void                                                 Select(int page) { PropSheet_SetCurSel(window, nullptr, tabs[page]); }
@@ -29,7 +31,7 @@ struct SettingsWindow {
     void                    CloseIfFinished();
     INT_PTR                 Command(HWND page, WPARAM w);
     void                    ShowAssignments();
-    bool                    SyncOptions(bool reading);
+    bool                    ReadForms();
     bool                    Apply(bool closing);
     static INT_PTR CALLBACK PageProc(HWND, UINT, WPARAM, LPARAM);
     static LRESULT CALLBACK SheetProc(HWND, UINT, WPARAM, LPARAM, UINT_PTR, DWORD_PTR);

@@ -32,15 +32,12 @@ void Settings::Parse(const Config::Node& profile) {
     if (std::ranges::find(MatchModes, mode) != std::end(MatchModes))
         iconMatch = mode;
     auto& fields = groups.At(L"panel");
-    auto  number = [&](const wchar_t* key, int& value, Range range) {
-        if (auto& text = fields.At(key).value)
-            value = std::clamp(_wtoi(text->c_str()), range.min, range.max);
-    };
-    number(L"width", panel.width, Panel::Width);
-    number(L"icon_size", panel.iconSize, Panel::IconSize);
-    number(L"columns", panel.columns, Panel::Columns);
-    panel.showNames   = fields.Flag(L"show_names", true);
-    panel.showCapture = fields.Flag(L"show_capture", true);
+    for (auto& field : PanelFields) {
+        if (auto flag = std::get_if<bool Panel::*>(&field.member))
+            panel.*(*flag) = fields.Flag(field.key, true);
+        else if (auto& text = fields.At(field.key).value)
+            panel.*std::get<int Panel::*>(field.member) = std::clamp(_wtoi(text->c_str()), field.range.min, field.range.max);
+    }
     if (auto& order = groups.At(L"order"); order.sequence) {
         panel.groupOrder.clear();
         std::set<std::wstring> seen;
@@ -62,11 +59,8 @@ void Settings::Stage(Config::Node& groups) const {
     groups.FlagTo(L"fold_original_icons", foldIcons);
     groups.Set(L"icon_match", iconMatch);
     auto& fields = groups[L"panel"];
-    fields.Set(L"width", std::to_wstring(panel.width));
-    fields.Set(L"icon_size", std::to_wstring(panel.iconSize));
-    fields.Set(L"columns", std::to_wstring(panel.columns));
-    fields.FlagTo(L"show_names", panel.showNames);
-    fields.FlagTo(L"show_capture", panel.showCapture);
+    for (auto& field : PanelFields)
+        fields.Set(field.key, field.Get(panel));
     auto& order    = groups[L"order"];
     order          = {};
     order.sequence = true;

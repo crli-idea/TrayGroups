@@ -1,6 +1,7 @@
 #pragma once
 #include <windows.h>
 
+#include "../common/tg/Form.h"
 #include "../config/Node.h"
 // 截图模块的公共接口：主程序只调用这些操作，调度和 PNG 编码留在 .cpp 中。
 // 除后台截图工作线程外，这些函数均由主窗口消息线程调用；本头文件不创建线程。
@@ -15,9 +16,14 @@ inline constexpr UINT IntegratedTimer = WM_APP + 30, IntegratedDone = WM_APP + 3
 bool                  IsBusy();
 // 属性页编辑使用值副本；校验不写盘，应用成功后重新计算下次截图时间。
 struct Preferences {
-    std::wstring directory, format = L"HH-mm";
+    std::wstring directory = L"Captures", format = L"HH-mm";
     unsigned     intervalMinutes                      = 10;
     bool         operator==(const Preferences&) const = default;
+};
+inline constexpr tg::ui::Field<Preferences> Fields[] = {
+    {L"interval_minutes", L"截图间隔", &Preferences::intervalMinutes, {1, 1440}, L"分钟，从每天零点起算"},
+    {L"output_directory", L"保存目录", &Preferences::directory, {}, L"", 32767},
+    {L"file_name_format", L"文件名格式", &Preferences::format, {}, L"例如 HH-mm 生成 16-10.png", 255},
 };
 ULONGLONG Now();
 void      OnTimer(ULONGLONG now = Now());

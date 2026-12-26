@@ -18,6 +18,14 @@ public static class TrayGroupsSettingsShell {
     [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr window, uint message, IntPtr w, IntPtr l);
     [DllImport("user32.dll")] public static extern bool IsWindow(IntPtr window);
     [DllImport("user32.dll")] public static extern IntPtr SendMessage(IntPtr window, uint message, IntPtr w, IntPtr l);
+    [DllImport("user32.dll")] public static extern IntPtr GetDlgItem(IntPtr page, int id);
+    [DllImport("user32.dll",CharSet=CharSet.Unicode,EntryPoint="SendMessageW")] static extern IntPtr Read(IntPtr window,uint msg,IntPtr count,StringBuilder value);
+    [DllImport("user32.dll",CharSet=CharSet.Unicode,EntryPoint="SendMessageW")] public static extern IntPtr Write(IntPtr window,uint msg,IntPtr w,string value);
+    public static string Value(IntPtr edit) {
+        var text=new StringBuilder(32);
+        Read(edit,13,(IntPtr)text.Capacity,text);
+        return text.ToString();
+    }
     public static IntPtr Dialog(uint pid) {
         IntPtr result=IntPtr.Zero;
         EnumWindows((window, data) => {
@@ -44,6 +52,28 @@ Copy-Item -Path "$PSScriptRoot\build\plugins\*.dll" -Destination $plugins -Force
 Copy-Item -LiteralPath (Join-Path $projectRoot 'test\build\TrayGroups.exe') -Destination $binary -Force
 (Get-Content (Join-Path $projectRoot 'defaults\groups.yml') -Encoding UTF8 -Raw).Replace('interval_minutes: 10','interval_minutes: 1440') | Set-Content -LiteralPath (Join-Path $portable 'groups.yml') -Encoding UTF8
 $checks = [System.Collections.Generic.List[string]]::new()
+function Test-Form([string]$command, [int]$expected=0) {
+    $start = [Diagnostics.ProcessStartInfo]::new($binary, "--form $command")
+    $start.UseShellExecute = $false
+    $start.CreateNoWindow = $true
+    $start.RedirectStandardOutput = $true
+    $start.RedirectStandardError = $true
+    $proc = [Diagnostics.Process]::Start($start)
+    $outText = $proc.StandardOutput.ReadToEndAsync()
+    $errText = $proc.StandardError.ReadToEndAsync()
+    if (!$proc.WaitForExit(6000) -or $proc.ExitCode -ne $expected) { throw "Unexpected result for $command : $($proc.ExitCode) $($errText.Result)" }
+    if ($expected) { return ($errText.Result | ConvertFrom-Json) }
+    return ($outText.Result | ConvertFrom-Json)
+}
+$profileFile = Join-Path $portable 'groups.yml'
+$baseHash = (Get-FileHash $profileFile).Hash
+foreach ($bad in 'capture set interval_minutes=0','capture set interval_minutes=12x','capture set interval_minutes=1 interval_minutes=2',
+                 'panel set width=422 columns=9','panel set show_names=yes','capture set file_name_format=HH:mm','capture set output_directory=D:bad') {
+    if (!(Test-Form $bad 2).error) { throw "No field error for $bad" }
+}
+if ((Get-FileHash $profileFile).Hash -ne $baseHash) { throw 'Invalid patch wrote configuration' }
+if (!(Test-Form 'panel set width=451 show_names=false').saved -or (Test-Form 'panel show').width -ne 451) { throw 'Offline set failed' }
+$checks.Add('PASS offline set, invalid batches and duplicate keys')
 $app = $null
 try {
     $app = Start-Process -FilePath $binary -ArgumentList '--background' -WindowStyle Hidden -PassThru
@@ -78,6 +108,22 @@ try {
         $tabs = [TrayGroupsSettingsShell]::SendMessage($dialog, 1140, [IntPtr]::Zero, [IntPtr]::Zero)
         $selected = [TrayGroupsSettingsShell]::SendMessage($tabs, 4875, [IntPtr]::Zero, [IntPtr]::Zero)
         if ($selected.ToInt32() -ne $page) { throw "Production page $page was not selected." }
+        if ($page -eq 2) {
+            $current = [TrayGroupsSettingsShell]::SendMessage($dialog,1142,[IntPtr]::Zero,[IntPtr]::Zero)
+            $edit = [TrayGroupsSettingsShell]::GetDlgItem($current,135)
+            $prior = [TrayGroupsSettingsShell]::Value($edit)
+            if ($prior -ne '1440') { throw "Missing interval before CLI: page=$current edit=$edit value=$prior" }
+            $saved = Test-Form 'capture set interval_minutes=1439'
+            $shown = [TrayGroupsSettingsShell]::Value($edit)
+            if (!$saved.saved -or $shown -ne '1439') { throw "Live interval: expected 1439, got $shown, saved=$($saved.saved)" }
+            if (!(Test-Form 'panel set width=460').saved -or (Test-Form 'panel show').width -ne 460) { throw 'Live appearance update failed' }
+            $savedHash = (Get-FileHash $profileFile).Hash
+            [void][TrayGroupsSettingsShell]::Write($edit,12,[IntPtr]::Zero,'13')
+            if ((Test-Form 'capture set interval_minutes=17' 3).error -ne 'busy' -or
+                [TrayGroupsSettingsShell]::Value($edit) -ne '13' -or
+                (Get-FileHash $profileFile).Hash -ne $savedHash) { throw 'CLI overwrote the unsaved form' }
+            $checks.Add('PASS resident updates open controls, preserves dirty edits and refuses conflicting CLI writes')
+        }
         # The title-bar X sends WM_SYSCOMMAND / SC_CLOSE, rather than WM_CLOSE.
         [void][TrayGroupsSettingsShell]::SendMessage($dialog, 274, [IntPtr]61536, [IntPtr]::Zero)
         if ([TrayGroupsSettingsShell]::IsWindow($dialog)) { throw "Production title-bar X did not close page $page." }

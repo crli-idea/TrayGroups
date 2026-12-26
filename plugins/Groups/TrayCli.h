@@ -22,13 +22,5 @@ inline std::string Report(std::vector<TrayItem> icons, const TrayConfig::Setting
     return result + "]}\r\n";
 }
 
-inline int Output(const std::string& text, DWORD stream = STD_OUTPUT_HANDLE) {
-    HANDLE output = GetStdHandle(stream);
-    if (!output || output == INVALID_HANDLE_VALUE) {
-        if (!AttachConsole(ATTACH_PARENT_PROCESS))
-            return 1;
-        output = GetStdHandle(stream);
-    }
-    return TraySupport::WriteAll(output, text.data(), (DWORD)text.size()) ? 0 : 1;
-}
+using TraySupport::Output;
 } // namespace TrayCli

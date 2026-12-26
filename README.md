@@ -52,7 +52,25 @@ plugins:
 
 更新器会核对下载的 SHA-256 和程序版本。安装前请应用或取消编辑中的设置。程序会等待截图写完、还原图标、退出恢复看护，然后只替换 `TrayGroups.exe` 并在后台重新启动。`groups.yml`、已有截图和壁纸沿用原文件。单独运行新版 EXE 且程序旁缺少 `plugins/` 目录时，首次启动会从内嵌资源初始化七个 DLL。已有目录沿用当前插件版本，升级整套程序时请同时复制便携包内的 DLL。更新器运行文件位于 `data/TrayGroups.Update.exe`，旧版备份为 `data/backup/TrayGroups-previous.exe`。如果新版启动失败或在最初 2.5 秒内退出，更新器会尝试回退并启动旧版。
 
+## 轻量表单和命令行
+
+“外观”和“截图”使用一份字段定义生成原生输入控件、范围提示和 CLI 参数。输入有误时在页内提示，取消丢弃草稿。复杂的分组列表和壁纸预览保留各自的界面。
+
+```powershell
+.\TrayGroups.exe --form capture schema | ConvertFrom-Json
+.\TrayGroups.exe --form capture show | ConvertFrom-Json
+.\TrayGroups.exe --form capture set --dry-run interval_minutes=15 | ConvertFrom-Json
+.\TrayGroups.exe --form capture set interval_minutes=15 file_name_format=HH-mm | ConvertFrom-Json
+.\TrayGroups.exe --form panel set width=420 columns=4 show_names=true | ConvertFrom-Json
+```
+
+两个表单都支持 schema、show、set 和 set --dry-run。show 读取程序目录中的已保存配置；预演返回整张表单的候选值，不建目录、不写文件。目录可使用相对程序目录的路径；例如 `'output_directory=截图 存档'`。实际目录权限在保存图片时检查。命令行不会启动图形界面，也不会启用已关闭的插件。
+
+首次使用先正常启动一次生成 groups.yml。保存时如果有同路径常驻进程，由它串行提交；窗口有未应用修改、运行中任务阻止更新或另一份便携程序已启动时，返回 busy。未运行时由主程序取得单实例锁后写入。成功输出 JSON，失败向标准错误输出 JSON。退出码 2 为参数无效、3 为忙碌、4 为读取或提交未确认。若未确认，先 show 核对再决定是否重试。
+
 ## 版本记录
+
+2.2.0 新增可选轻量表单框架。外观与截图页共用字段绑定、页内校验和键盘导航，命令行可查询、预演并批量修改两页的设置。
 
 2.1.2 Windows 自动构建使用 MSYS2 编译器，校验并静态编译 libyaml 0.2.7，便携版不依赖额外的 YAML DLL。
 
@@ -385,6 +403,8 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\test\changed.ps1 -Plugin S
 | 头文件 | 平台 | 用途 |
 | --- | --- | --- |
 | `tg/Unique.h` | Windows、Linux | 移动独占资源；自定义关闭函数、空值及可选的有效性判断 |
+| `tg/Form.h` | Windows、Linux | 定义文本、非负整数、布尔字段，通过成员指针读取和校验草稿 |
+| `tg/win32/Form.h` | Windows | 在已有对话框内生成控件、加载草稿、按页校验，不拥有消息循环 |
 | `tg/Layout.h` | Windows、Linux | 按 DPI 换算逻辑像素，把窗口移回工作区，支持负坐标副屏 |
 | `tg/win32/NativeHandles.h` | Windows | 自动释放文件句柄、图标和 GDI 资源 |
 | `tg/win32/Controls.h` | Windows | 创建系统子控件、读取系统字体、设置列表列宽和窗口位置 |
@@ -407,6 +427,23 @@ g++ -std=c++20 -Wall -Wextra -Werror -Isrc/common test/toolkit.tests.cpp -o test
 ```
 
 ### 开发和替换 DLL
+
+表单示例：字段表不保存模型实例。每个窗口使用独立草稿，窗口所在的模块负责组织标题、操作按钮和保存行为。
+
+```cpp
+#include <tg/win32/Form.h>
+struct Options {
+    int minutes = 10;
+    bool notify = true;
+};
+constexpr tg::ui::Field<Options> fields[] = {
+    {L"minutes", L"检查间隔", &Options::minutes, {1, 60}, L"分钟"},
+    {L"notify", L"完成时通知", &Options::notify},
+};
+constexpr tg::win32::Form form{fields, {101, 102}};
+// 初始化：检查 form.Create(page, 12) 成功后调用 form.Load(page, draft)。
+// 应用：form.Read(page, draft, error) 返回 0 才能提交，否则返回出错的控件 ID。
+```
 
 Win32 宿主负责消息循环、菜单、共享设置窗口、YAML 提交和退出协调。分组入口在 `plugins/Groups/Groups.cpp`，接口在 `plugins/Groups/GroupApi.h`。分组实现只编译进 Groups.dll。关闭插件时先关闭相关窗口并恢复图标，再卸载 DLL。看护使用 EXE 内嵌的插件副本，避免锁住安装目录的 DLL。插件缺失时，`--list`、`--panel` 和紧急恢复可临时加载内嵌副本，不会重新安装插件。
 
@@ -491,7 +528,7 @@ plugins:
 
 运行 `build.ps1` 构建宿主及七个插件 DLL。截图源码在 `src/capture/`，截图测试在 `test/capture/`，所有新编译产物写入 `test/build/`。运行 `test/run-all.ps1` 执行全部测试。
 
-运行 `.\package.ps1 -Version v2.1.2` 生成 `.\TrayGroups-v2.1.2-windows-x64.zip`。便携包包含 `TrayGroups.exe`、`plugins/` 下的七个 DLL、干净的默认模板 `defaults/groups.yml`、README 和两张 `resources/` 壁纸。YAML 模板位于 `defaults/`，不包含个人分组或恢复记录。升级时保留自己已有的配置和恢复文件。打包脚本检查文件是否齐全，并校验版本标签与 EXE 版本一致。
+运行 `.\package.ps1 -Version v2.2.0` 生成 `.\TrayGroups-v2.2.0-windows-x64.zip`。便携包包含 `TrayGroups.exe`、`plugins/` 下的七个 DLL、干净的默认模板 `defaults/groups.yml`、README 和两张 `resources/` 壁纸。YAML 模板位于 `defaults/`，不包含个人分组或恢复记录。升级时保留自己已有的配置和恢复文件。打包脚本检查文件是否齐全，并校验版本标签与 EXE 版本一致。
 
 提交到 `main` 的 PR、推送到 `main` 和推送 `v*` 标签都会通过 GitHub Actions 先构建和测试，通过后才打包。在对应运行页面的 Artifacts 中可下载 Windows 便携包。推送 `v*` 标签时会额外自动创建 Release，上传便携包、同一次构建的 `TrayGroups.exe` 和 `TrayGroups-update.txt`。更新清单只有一行，格式为 `v主版本.次版本.修订号 SHA256小写十六进制`。Release 需要仓库允许 Actions 的 `GITHUB_TOKEN` 写入内容。
 
@@ -501,7 +538,7 @@ plugins:
 
 本机发布版构建并验证通过后，更新 `C:\Small Soft\Tiny\TrayGroups\`。先用旧版 `TrayGroups.exe --stop` 正常退出，等待托盘图标恢复及主进程、恢复看护进程退出，再用 `test\build\TrayGroups.exe` 替换安装目录里的 EXE，同步 `test/build/plugins/` 下的七个项目 DLL，最后运行安装目录里的 `TrayGroups.exe --background` 并确认新版本已启动。沿用安装目录中的 `groups.yml`、恢复记录、截图及壁纸资源。更新前后核对配置文件哈希。
 
-以本次版本为例，提交后执行 `git tag -a v2.1.2 -m "TrayGroups v2.1.2"`，再执行 `git push origin main v2.1.2`，最后确认 Actions 成功且 Release 的便携包可下载。
+以本次版本为例，提交后执行 `git tag -a v2.2.0 -m "TrayGroups v2.2.0"`，再执行 `git push origin main v2.2.0`，最后确认 Actions 成功且 Release 的便携包可下载。
 
 ## 本地调试日志
 

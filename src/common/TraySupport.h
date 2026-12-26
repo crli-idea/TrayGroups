@@ -69,6 +69,15 @@ inline bool WriteAll(HANDLE file, const void* data, DWORD size) {
     DWORD written = 0;
     return WriteFile(file, data, size, &written, nullptr) && written == size;
 }
+inline int Output(const std::string& text, DWORD stream = STD_OUTPUT_HANDLE) {
+    HANDLE output = GetStdHandle(stream);
+    if (!output || output == INVALID_HANDLE_VALUE) {
+        if (!AttachConsole(ATTACH_PARENT_PROCESS))
+            return 1;
+        output = GetStdHandle(stream);
+    }
+    return TraySupport::WriteAll(output, text.data(), (DWORD)text.size()) ? 0 : 1;
+}
 inline bool ReplaceFileAtomically(const std::wstring& from, const std::wstring& to) {
     return MoveFileExW(from.c_str(), to.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH);
 }
