@@ -6,6 +6,7 @@ $modules = @(
     'config\TrayConfig.cpp'
     'config\Profile.cpp'
     'app\Plugins.cpp'
+    'app\PluginProcess.cpp'
     'app\ExtensionPages.cpp'
     'app\TrayMenu.cpp'
     'app\TrayGroups.cpp'
@@ -23,6 +24,7 @@ foreach ($name in @($features.Keys)) {
     if ($name -ne 'Groups') { $features[$name] += "app\plugins\$name.cpp" }
 }
 if ($Plugin) {
+    if ($Plugin -eq 'TrayIcon') { return [IO.Path]::GetFullPath("$PSScriptRoot\..\plugins\TrayIcon.cpp") }
     if (!$features.Contains($Plugin)) { throw "Unknown project plugin $Plugin" }
     $modules = @('app\FeatureEntry.cpp') + $features[$Plugin]
 } elseif (!$Production) {

@@ -19,28 +19,36 @@ void WINAPI Log(LPCWSTR message) {
 }
 } // namespace
 
-#ifdef NATIVE_TEST_BUILD
-extern const Plugin        GroupsPlugin, ResourcesPlugin, CapturePlugin, WallpaperPlugin, SshfsPlugin, UpdatePlugin;
-static const Plugin* const testPlugins[]{&GroupsPlugin, &ResourcesPlugin, &CapturePlugin, &WallpaperPlugin, &SshfsPlugin, &UpdatePlugin};
+#ifndef NATIVE_TEST_BUILD
+Plugins::Plugins() = default;
 #endif
-Plugins::Plugins() {
-    extensions.emplace(L"trayicon", Module{L"TrayIcon", L"T 托盘图标", TrayIconToggle});
-#ifdef NATIVE_TEST_BUILD
-    for (auto& item : builtins)
-        if (item.Id() != PluginId::Sshfs)
-            enabled.items[item.Index()] = item.feature = testPlugins[item.Index()];
-#endif
+
+Plugins::Module* Plugins::Lookup(const std::wstring& id) {
+    for (auto& m : modules)
+        if (m.spec.id == id)
+            return &m;
+    return nullptr;
+}
+UINT Plugins::CommandId(std::wstring_view id) const {
+    for (auto& m : modules)
+        if (m.spec.id == id)
+            return m.command;
+    return 0;
+}
+int Plugins::Status(const std::wstring& id) const {
+    for (auto& m : modules)
+        if (m.spec.id == id)
+            return m.process && !m.Alive() ? 3 : m.state == State::Running ? 2 : m.state == State::Failed ? 3 : 1;
+    return 0;
 }
 
-// 所有模块都只加载 V3 入口。配置校验失败时，调用方负责撤销新加载的 DLL。
-std::wstring Plugins::Module::Open(Application& app, const std::wstring& file) {
+std::wstring Plugins::Module::Open(const std::wstring& path) {
 #ifdef NATIVE_TEST_BUILD
-    if (!External()) {
-        feature = testPlugins[Index()];
+    if (linked) {
+        feature = linked;
         return {};
     }
 #endif
-    auto                                        path = file.empty() ? Directory(app.tray.root) + L"\\" + key + L".dll" : file;
     NativeHandles::Unique<HMODULE, FreeLibrary> dll(
         LoadLibraryExW(path.c_str(), nullptr, LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_SYSTEM32));
     if (!dll)
@@ -48,22 +56,20 @@ std::wstring Plugins::Module::Open(Application& app, const std::wstring& file) {
     auto query      = reinterpret_cast<TG_QueryPlugin>(GetProcAddress(dll, "TrayGroupsPluginV3"));
     auto descriptor = query ? query() : nullptr;
     if (!descriptor || descriptor->size < sizeof(TG_PluginV3) || descriptor->abi != TG_ABI_V3 || !descriptor->id || !descriptor->version ||
-        (manifest && (manifest->id != descriptor->id || manifest->version != descriptor->version)) ||
-        (!manifest && _wcsicmp(key.c_str(), descriptor->id)))
+        spec.id != descriptor->id || spec.version != descriptor->version)
         return L"插件身份或接口不兼容 " + path;
-    if (External()) {
-        if (descriptor->native || !descriptor->start || !descriptor->stop ||
-            (manifest && ((!manifest->commands.empty() && !descriptor->invoke) || (!manifest->fields.empty() && !descriptor->reload))))
-            return L"插件缺少回调 " + path;
-        extension = descriptor;
-    } else {
+    if (spec.desktop) {
         auto api = descriptor->native
                        ? static_cast<const Plugin*>(descriptor->native(__GNUC__ * 100 + __GNUC_MINOR__, sizeof(FeatureHost), sizeof(Plugin), Log))
                        : nullptr;
-        if (!api || api->id != Id() || (Id() == PluginId::Capture && !api->capture) || (Id() == PluginId::Wallpaper && !api->wallpaper) ||
-            (Id() == PluginId::Groups && !api->groups))
-            return L"插件接口不兼容 " + path;
+        if (!api || !api->id || spec.id != api->id)
+            return L"桌面接口不兼容 " + path;
         feature = api;
+    } else {
+        if (descriptor->native || !descriptor->start || !descriptor->stop || (!spec.commands.empty() && !descriptor->invoke) ||
+            (!spec.fields.empty() && !descriptor->reload))
+            return L"插件缺少回调 " + path;
+        extension = descriptor;
     }
     library = std::move(dll);
     DebugLog::Write(L"PLUGIN loaded " + path);
@@ -71,27 +77,37 @@ std::wstring Plugins::Module::Open(Application& app, const std::wstring& file) {
 }
 
 std::wstring Plugins::Module::Load(Application& app, const Config::Node& options) {
-    auto error = Loaded() ? std::wstring{} : Open(app, manifest ? manifest->path : L"");
-    if (!error.empty())
-        return error;
-    if (manifest) {
-        Config::Node next;
-        if (!manifest->Values(options, next))
-            return L"插件配置无效 " + key;
+    Config::Node next;
+    if (!spec.Values(options, next))
+        return L"插件配置无效 " + spec.id;
+    if (spec.isolated) {
         values = std::move(next);
+        if (!Loaded()) {
+            if (!spec.available || !StartWorker(app))
+                return L"插件进程启动失败 " + spec.id;
+            Activate(app, {});
+        }
+        return {};
     }
+    if (!Loaded()) {
+        if (!spec.available)
+            return L"插件文件缺失 " + spec.id;
+        if (auto error = Open(spec.path); !error.empty())
+            return error;
+    }
+    values = std::move(next);
     if (feature && feature->validate)
         if (auto reason = feature->validate(options))
             return reason;
     // 外部 start 可拒绝启用；开关提交失败时由 Unload 配对清理。
     if (extension && state != State::Running) {
         const TG_HostV3 host{sizeof(TG_HostV3), TG_ABI_V3, app.window, app.icon, TRAYGROUPS_VERSION_W, TrayCallback, TrayActionMessage, Log};
-        auto            fields = manifest ? manifest->Options(values) : std::vector<TG_Option>{};
+        auto            fields = spec.Options(values);
         if (!extension->start(&host, fields.data(), (UINT)fields.size()))
-            return L"插件启动失败 " + key;
+            return L"插件启动失败 " + spec.id;
         Activate(app, {});
     }
-    return error;
+    return {};
 }
 
 // 打开 DLL 和运行插件是两件事。只读命令、看护和校验失败的模块都不走启停回调。
@@ -102,15 +118,20 @@ void Plugins::Module::Activate(Application& app, const Config::Node& options) {
             hook(app, options);
         if (feature->groups && (running || app.tray.recovery.Complete()))
             feature->groups->refresh(app.tray, running && !app.tray.rules.config.foldIcons);
+    } else if (running && process) {
+        if (!Send(parent, {})) {
+            Unload(true);
+            return;
+        }
     } else if (running) {
-        if (extension->reload && manifest) {
-            auto fields = manifest->Options(values);
+        if (extension->reload) {
+            auto fields = spec.Options(values);
             extension->reload(fields.data(), (UINT)fields.size());
         } else if (extension->notify)
             extension->notify(TG_EVENT_RELOAD, 0, 0);
     }
     state = State::Running;
-    DebugLog::Write((running ? L"PLUGIN reload " : L"PLUGIN start ") + key);
+    DebugLog::Write((running ? L"PLUGIN reload " : L"PLUGIN start ") + spec.id);
 }
 
 void Plugins::Module::PrepareStop() {
@@ -122,12 +143,13 @@ void Plugins::Module::PrepareStop() {
 }
 void Plugins::Module::Unload(bool failed) {
     PrepareStop();
+    StopWorker();
     if (state == State::Stopping) {
         if (extension)
             extension->stop();
-        else if (feature->stop)
+        else if (feature && feature->stop)
             feature->stop();
-        DebugLog::Write(L"PLUGIN stop " + key);
+        DebugLog::Write(L"PLUGIN stop " + spec.id);
     }
     state     = failed ? State::Failed : State::Off;
     extension = nullptr;
@@ -136,14 +158,22 @@ void Plugins::Module::Unload(bool failed) {
 }
 
 std::optional<int> Plugins::Helper(Application& app, const std::wstring& args) {
-    if (!args.starts_with(L"--sshfs-"))
+    if (!args.starts_with(L"--"))
         return {};
-    auto         item = std::ranges::find(builtins, ToggleId(PluginId::Sshfs), &Module::command);
+    auto separator = args.find(L'-', 2);
+    if (separator == args.npos)
+        return {};
+    auto key = args.substr(2, separator - 2);
+    if (!Bundle::Identifier(key))
+        return {};
+    Scan(app.tray.root);
+    auto item = Lookup(key);
+    if (!item || !item->spec.helper || !item->spec.desktop)
+        return {};
     Config::Node profile;
-    if (item == std::end(builtins) || !Config::Read(app.tray.profilePath, profile) || !profile.Plugin(L"sshfs").Flag(L"enabled") ||
-        !item->Load(app, profile.Plugin(L"sshfs")).empty())
+    if (!Config::Read(app.tray.profilePath, profile) || !item->Requested(profile.Plugin(key)) || !item->Load(app, profile.Plugin(key)).empty())
         return ERROR_INVALID_PARAMETER;
-    return item->feature->helper ? item->feature->helper(args, profile.Plugin(L"sshfs")) : ERROR_PROC_NOT_FOUND;
+    return item->feature->helper ? item->feature->helper(args, profile.Plugin(key)) : ERROR_PROC_NOT_FOUND;
 }
 
 // 禁用或移除插件后仍可恢复。看护用私有副本，等待期间不会锁住可热替换的 Groups.dll。
@@ -158,14 +188,23 @@ int Plugins::RunGroups(Application& app, const std::wstring& command, HWND exist
         return 0;
     }
     PendingFile file;
-    Module      helper{L"Groups", L"", ToggleId(PluginId::Groups)};
-    auto        api = enabled.Groups();
+    Module      helper;
+    helper.spec.id      = L"groups";
+    helper.spec.desktop = true;
+    helper.spec.version = TRAYGROUPS_VERSION_W;
+#ifdef NATIVE_TEST_BUILD
+    if (auto item = Lookup(helper.spec.id))
+        helper.linked = item->linked;
+#endif
+    auto api = enabled.Groups();
     if (!api) {
-        if (command.starts_with(L"--recovery-watch ") || !helper.Open(app).empty()) {
+        if (command.starts_with(L"--recovery-watch ") || !helper.Open(Directory(tray.root) + L"\\groups\\groups.dll").empty()) {
             wchar_t temp[MAX_PATH + 1]{};
-            auto    n = GetTempPathW(std::size(temp), temp);
-            if (!n || n >= std::size(temp) || !Bundle::Extract(nullptr, 303, std::wstring(temp) + L"TrayGroups.Groups", file) ||
-                !helper.Open(app, file.Path()).empty()) {
+            auto    n        = GetTempPathW(std::size(temp), temp);
+            auto    catalog  = Bundle::Catalog(nullptr);
+            auto    recovery = std::ranges::find(catalog, helper.spec.id, &Bundle::Package::id);
+            if (!n || n >= std::size(temp) || recovery == catalog.end() ||
+                !Bundle::Extract(nullptr, recovery->resource, std::wstring(temp) + L"TrayGroups.Groups", file) || !helper.Open(file.Path()).empty()) {
                 tray.recovery.healthy = false;
                 app.LogError(L"无法加载分组插件或内嵌恢复副本");
                 return 2;
@@ -173,55 +212,71 @@ int Plugins::RunGroups(Application& app, const std::wstring& command, HWND exist
         }
         api = helper.feature->groups;
     }
+    if (!api) {
+        tray.recovery.healthy = false;
+        return 2;
+    }
     if (restore)
         return api->restore(tray, !command.empty()) ? 0 : 1;
     return api->command(tray, command, existing);
 }
 
 bool Plugins::TrayActive() const {
-    auto tray = extensions.find(L"trayicon");
-    return tray != extensions.end() && tray->second.state == State::Running;
+    return Status(L"trayicon") == 2;
 }
 
+// Keep a loaded module's descriptor until stop. Never recycle an old menu ID.
 void Plugins::Scan(const std::wstring& root) {
     if (InCallback() || editing)
         return;
-    std::set<std::wstring>                   present;
+    std::set<std::wstring> present;
+    auto                   scan = [&](const std::wstring& id, bool project) {
+        if (!Extensions::Identifier(id) || id == L"panel" || !present.insert(id).second)
+            return;
+        auto existing = Lookup(id);
+        if (existing && existing->process && !existing->Alive())
+            existing->Unload(true);
+        if (existing && existing->Loaded())
+            return;
+        auto                 folder = Directory(root) + L"\\" + id;
+        auto                 attr   = GetFileAttributesW(folder.c_str());
+        Extensions::Manifest spec;
+        if (attr == INVALID_FILE_ATTRIBUTES || (attr & FILE_ATTRIBUTE_REPARSE_POINT) || !spec.Read(folder, id, project)) {
+            if (!project) {
+                present.erase(id);
+                return;
+            }
+            spec    = {};
+            spec.id = spec.title = id;
+        }
+        if (existing && existing->spec.source == spec.source) {
+            existing->spec.available = spec.available;
+            return;
+        }
+        if (nextCommand + spec.commands.size() + 2 > 0xffff)
+            return;
+        Module m;
+        m.command = nextCommand++;
+        if (!spec.fields.empty())
+            spec.edit = nextCommand++;
+        for (auto& action : spec.commands)
+            action.menu = nextCommand++;
+        m.spec = std::move(spec);
+        if (existing)
+            *existing = std::move(m);
+        else
+            modules.push_back(std::move(m));
+    };
+    for (auto& entry : Bundle::Catalog(nullptr))
+        scan(entry.id, true);
     WIN32_FIND_DATAW                         file{};
     NativeHandles::Unique<HANDLE, FindClose> search(FindFirstFileW((Directory(root) + L"\\*").c_str(), &file));
-    if (search) {
+    if (search)
         do {
-            if (!(file.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) || file.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT)
-                continue;
-            std::wstring name(file.cFileName);
-            auto         key = Lower(name);
-            if (!Extensions::Identifier(key) || key == L"panel" || key == L"trayicon" ||
-                std::ranges::any_of(builtins, [&](auto& item) { return Lower(item.key) == key; }))
-                continue;
-            auto existing = extensions.find(key);
-            if (existing != extensions.end() && existing->second.Loaded()) {
-                present.insert(key);
-                continue;
-            }
-            auto spec = std::make_unique<Extensions::Manifest>();
-            if (!spec->Read(Directory(root) + L"\\" + name, key))
-                continue;
-            present.insert(key);
-            if (existing != extensions.end() && existing->second.manifest && existing->second.manifest->source == spec->source)
-                continue;
-            if (nextCommand + spec->commands.size() + 2 > 0xffff)
-                continue;
-            Module module{key, spec->title, nextCommand++};
-            if (!spec->fields.empty())
-                spec->edit = nextCommand++;
-            for (auto& action : spec->commands)
-                action.menu = nextCommand++;
-            module.manifest = std::move(spec);
-            extensions.insert_or_assign(key, std::move(module));
+            if (file.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)
+                scan(Lower(file.cFileName), false);
         } while (FindNextFileW(search, &file));
-    }
-    // 旧弹出菜单可能仍持有命令号，重新发现的扩展使用新编号。
-    std::erase_if(extensions, [&](const auto& entry) { return entry.second.manifest && !entry.second.Loaded() && !present.contains(entry.first); });
+    std::erase_if(modules, [&](const auto& item) { return !item.Loaded() && !present.contains(item.spec.id); });
 }
 
 void Plugins::Configure(Application& app, const Config::Node& profile, bool reload) {
@@ -231,7 +286,7 @@ void Plugins::Configure(Application& app, const Config::Node& profile, bool relo
     Call      guard(*this);
     PluginSet next;
     auto      load = [&](Module& item) {
-        const auto& options   = profile.Plugin(Lower(item.key));
+        const auto& options   = profile.Plugin(item.spec.id);
         const bool  running   = item.state == State::Running;
         bool        requested = item.Requested(options);
         auto        error     = requested ? item.Load(app, options) : std::wstring{};
@@ -239,16 +294,14 @@ void Plugins::Configure(Application& app, const Config::Node& profile, bool relo
             app.LogError(error);
         if (!requested || !error.empty()) {
             // 正在运行的内置插件要等借用接口的窗口关闭后再停。
-            if (item.External() || !running)
+            if (!item.spec.desktop || !running)
                 item.Unload(!error.empty());
         } else if (item.feature)
-            next.items[item.Index()] = item.feature;
+            next.items.push_back(item.feature);
         else if (running && reload)
             item.Activate(app, options);
     };
-    for (auto& [key, item] : extensions)
-        load(item);
-    for (auto& item : builtins)
+    for (auto& item : modules)
         load(item);
     Publish(app, next, profile, reload);
 }
@@ -264,9 +317,11 @@ void Plugins::Publish(Application& app, PluginSet next, const Config::Node& prof
     if (initialized && enabled.Groups() && !next.Groups() && app.Running())
         app.DisableGroups();
     enabled = next;
-    for (auto& item : builtins) {
-        const auto& options = profile.Plugin(Lower(item.key));
-        if (enabled.Has(item.Id())) {
+    for (auto& item : modules) {
+        const auto& options = profile.Plugin(item.spec.id);
+        if (!item.feature)
+            continue;
+        if (enabled.Has(item.spec.id)) {
             if (reload || item.state != State::Running)
                 item.Activate(app, options);
         } else if (item.Loaded())
@@ -278,19 +333,17 @@ void Plugins::Publish(Application& app, PluginSet next, const Config::Node& prof
 }
 
 void Plugins::AppendToMenu(HMENU menu) const {
-    for (auto& item : builtins) {
-        if (!enabled.Has(item.Id()))
-            continue;
-        if (item.feature->menu)
-            item.feature->menu(menu);
+    for (auto feature : enabled.items) {
+        if (feature->menu)
+            feature->menu(menu);
         else
-            for (auto& action : item.feature->actions)
+            for (auto& action : feature->actions)
                 AppendMenuW(menu, MF_STRING, action.id, action.title);
     }
-    for (auto& [key, item] : extensions) {
-        if (!item.manifest)
+    for (auto& item : modules) {
+        auto& spec = item.spec;
+        if (!spec.edit && spec.commands.empty())
             continue;
-        auto&                                     spec = *item.manifest;
         NativeHandles::Unique<HMENU, DestroyMenu> sub(CreatePopupMenu());
         if (!sub)
             continue;
@@ -299,7 +352,7 @@ void Plugins::AppendToMenu(HMENU menu) const {
         if (item.state == State::Running)
             for (auto& action : spec.commands)
                 AppendMenuW(sub, MF_STRING, action.menu, action.title.c_str());
-        if (GetMenuItemCount(sub) > 0 && AppendMenuW(menu, MF_POPUP, (UINT_PTR)(HMENU)sub, item.title.c_str()))
+        if (GetMenuItemCount(sub) > 0 && AppendMenuW(menu, MF_POPUP, (UINT_PTR)(HMENU)sub, item.spec.title.c_str()))
             sub.Release();
     }
     if (!TrayActive() && enabled.Groups())
@@ -309,12 +362,10 @@ void Plugins::AppendToMenu(HMENU menu) const {
     if (!switches)
         return;
     auto append = [&](const Module& item) {
-        auto label = item.title + (item.state == State::Failed ? L"（加载失败）" : L"");
+        auto label = item.spec.title + (item.state == State::Failed ? L"（加载失败）" : L"");
         AppendMenuW(switches, MF_STRING | (item.state == State::Running ? MF_CHECKED : 0), item.command, label.c_str());
     };
-    for (auto& [key, item] : extensions)
-        append(item);
-    for (auto& item : builtins)
+    for (auto& item : modules)
         append(item);
     if (AppendMenuW(menu, MF_POPUP, reinterpret_cast<UINT_PTR>(static_cast<HMENU>(switches)), L"插件"))
         switches.Release();
@@ -326,20 +377,17 @@ void Plugins::PopulatePanel(PanelWindow& panel) const {
     panel.status = capture ? capture->status : nullptr;
     if (!panel.status)
         return;
-    for (auto& item : builtins) {
-        if (!enabled.Has(item.Id()))
-            continue;
-        for (auto& action : item.feature->actions)
+    for (auto feature : enabled.items)
+        for (auto& action : feature->actions)
             if (action.button)
                 panel.buttons.emplace_back(action.id, action.button);
-    }
 }
 
 bool Plugins::Toggle(Application& app, Module& item, std::optional<bool> requested) {
     if (InCallback() || editing || !app.Running())
         return false;
     HWND owner = app.sheet.window ? app.sheet.window : app.window;
-    if (!item.External() && !CanReconfigure(app)) {
+    if (item.spec.desktop && !CanReconfigure(app)) {
         if (!requested)
             MessageBoxW(owner, L"请先完成截图或更新任务，并应用或取消正在编辑的设置。", L"插件", MB_ICONINFORMATION);
         return false;
@@ -350,15 +398,15 @@ bool Plugins::Toggle(Application& app, Module& item, std::optional<bool> request
     if (!change.Valid())
         return false;
     bool same = on == item.Loaded();
-    if (same && on == item.Requested(change.root.Plugin(Lower(item.key))))
+    if (same && on == item.Requested(change.root.Plugin(item.spec.id)))
         return true;
-    change.root[L"plugins"][Lower(item.key)].FlagTo(L"enabled", on);
-    auto error = on && !same ? item.Load(app, change.root.Plugin(Lower(item.key))) : std::wstring{};
+    change.root[L"plugins"][item.spec.id].FlagTo(L"enabled", on);
+    auto error = on && !same ? item.Load(app, change.root.Plugin(item.spec.id)) : std::wstring{};
     if (!error.empty() || !change.Save(error)) {
         if (on && !same)
             item.Unload(true);
         if (!requested)
-            MessageBoxW(owner, error.c_str(), item.title.c_str(), MB_ICONERROR);
+            MessageBoxW(owner, error.c_str(), item.spec.title.c_str(), MB_ICONERROR);
         return false;
     }
     if (same) {
@@ -367,48 +415,43 @@ bool Plugins::Toggle(Application& app, Module& item, std::optional<bool> request
         return true;
     }
     // 单个开关不重载其他插件，也不把磁盘上尚未重载的改动带入本次操作。
-    if (item.External()) {
+    if (!item.spec.desktop) {
         if (!on)
             item.Unload();
         return true;
     }
-    auto next                = enabled;
-    next.items[item.Index()] = on ? item.feature : nullptr;
+    PluginSet next;
+    for (auto& current : modules)
+        if (current.feature && (&current != &item || on))
+            next.items.push_back(current.feature);
     Publish(app, next, change.root, false);
     return true;
 }
 
 void Plugins::Command(Application& app, UINT command) {
-    if (command >= TrayIconToggle) {
-        for (auto& [key, item] : extensions) {
+    if (command >= PluginToggleBase) {
+        for (auto& item : modules) {
+            auto& spec = item.spec;
             if (item.command == command) {
                 Toggle(app, item);
                 return;
             }
-            if (!item.manifest)
-                continue;
-            if (item.manifest->edit == command)
-                return Editor(app, *item.manifest);
-            for (auto& action : item.manifest->commands)
+            if (spec.edit == command)
+                return Editor(app, spec);
+            for (auto& action : spec.commands)
                 if (action.menu == command) {
-                    if (!Invoke(key, action.key))
-                        app.LogError(L"插件命令执行失败：" + key + L"." + action.key);
+                    if (!Invoke(spec.id, action.key))
+                        app.LogError(L"插件命令执行失败：" + spec.id + L"." + action.key);
                     return;
                 }
         }
-    } else if (command >= PluginToggleBase) {
-        for (auto& item : builtins)
-            if (item.command == command)
-                (void)Toggle(app, item);
-    } else {
-        Call guard(*this);
-        for (auto item : enabled.items) {
-            if (!item)
-                continue;
-            auto action = std::ranges::find(item->actions, command, &MenuAction::id);
-            if (action != item->actions.end())
-                return action->run(app);
-        }
+        return;
+    }
+    Call guard(*this);
+    for (auto item : enabled.items) {
+        auto action = std::ranges::find(item->actions, command, &MenuAction::id);
+        if (action != item->actions.end())
+            return action->run(app);
     }
 }
 
@@ -416,9 +459,17 @@ void Plugins::Notify(UINT event, WPARAM w, LPARAM l) {
     if (InCallback())
         return;
     Call guard(*this);
-    for (auto& [key, item] : extensions)
-        if (item.state == State::Running && item.extension->notify)
+    for (auto& item : modules) {
+        if (item.state != State::Running)
+            continue;
+        if (item.process) {
+            if (item.Alive())
+                PostMessageW(item.channel, Module::EventBase + event, w, l);
+            else
+                item.Unload(true);
+        } else if (item.extension && item.extension->notify)
             item.extension->notify(event, w, l);
+    }
 }
 std::optional<LRESULT> Plugins::Message(Application& app, UINT msg, WPARAM w, LPARAM l) {
     Call guard(*this);
@@ -438,18 +489,13 @@ bool Plugins::CanReconfigure(const Application& app) const {
 }
 void Plugins::PrepareStop() {
     Call guard(*this);
-    for (auto& item : std::views::reverse(builtins))
-        item.PrepareStop();
-    for (auto& [key, item] : std::views::reverse(extensions))
+    for (auto& item : std::views::reverse(modules))
         item.PrepareStop();
 }
 void Plugins::Shutdown() {
     Call guard(*this);
-    for (auto& item : std::views::reverse(builtins)) {
-        enabled.items[item.Index()] = nullptr;
-        item.Unload();
-    }
-    for (auto& [key, item] : std::views::reverse(extensions))
+    enabled.items.clear();
+    for (auto& item : std::views::reverse(modules))
         item.Unload();
     initialized = false;
 }

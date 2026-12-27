@@ -10,12 +10,23 @@ $allowed = @{
     update = @('common','config')
     app = @('common','config','Groups','ui','capture','wallpaper','update')
 }
+$packages = @(& "$source\Packages.ps1")
+if (!$packages.Count -or ($packages | Group-Object Id | Where-Object Count -ne 1)) {throw 'Missing or duplicate package IDs'}
+foreach ($unit in 'app\Plugins.h','app\Plugins.cpp','app\FeatureApi.h','update\Bundle.h') {
+    if (Select-String -LiteralPath "$source\$unit" -Quiet -Pattern '\bPluginId\b|\bbuiltins\b|\bPluginCount\b|--sshfs-|\bNames\[\]') {
+        throw "$unit cannot hard-code a plugin registry or helper route; see AGENTS.md"
+    }
+}
+if (Select-String -LiteralPath "$source\..\resources\TrayGroups.rc" -Quiet -Pattern '\.dll"') {throw 'Use the release catalog for DLL resources'}
+if (Select-String -LiteralPath "$source\app\SettingsWindow.cpp" -Quiet -Pattern '\.Has\(L"') {
+    throw 'The settings window must check capabilities instead of naming plugins'
+}
 $units = @(& "$source\Sources.ps1" -All) + (Join-Path $source 'update\Updater.cpp')
 $hostSources = @(& "$source\Sources.ps1" -Production)
 if ($hostSources -match '\\plugins\\Groups\\|\\(SshfsTarget|SshfsWatch|TrayForwarding|ResourceWindow|ScreenCaptureTimer|WallpaperPage|DesktopWallpaper)\.cpp$') {
     throw 'A plugin implementation leaked into the production host.'
 }
-foreach ($plugin in 'Groups','Capture','Wallpaper','Sshfs','Resources','Update') {
+foreach ($plugin in $packages.Name) {
     $pluginUnits = @(& "$source\Sources.ps1" -Plugin $plugin)
     if ($plugin -ne 'Groups' -and $pluginUnits -match '\\plugins\\Groups\\') { throw "Groups leaked into $plugin" }
     if ($plugin -eq 'Groups' -and $pluginUnits -notmatch '\\plugins\\Groups\\|\\FeatureEntry.cpp$') { throw 'Groups linked a host implementation' }

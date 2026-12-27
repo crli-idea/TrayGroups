@@ -12,7 +12,7 @@ constexpr MenuAction commands[]{
 };
 } // namespace
 extern const Plugin SshfsPlugin{
-    .id       = PluginId::Sshfs,
+    .id       = L"sshfs",
     .validate = [](const Config::Node& options) -> const wchar_t* {
         return SshfsSelection::Parse(options) ? nullptr : L"Drive 和 Remote 均留空可自动发现，或同时填写盘符与 SSHFS 密钥映射。";
     },

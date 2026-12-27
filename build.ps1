@@ -1,7 +1,8 @@
 param([switch]$HostOnly, [switch]$UpdaterOnly)
 $ErrorActionPreference = 'Stop'
+$catalog = @(& "$PSScriptRoot\src\Packages.ps1")
 if (!$HostOnly -and !$UpdaterOnly) {
-    foreach ($plugin in @('TrayIcon','Groups','Capture','Resources','Wallpaper','Sshfs','Update')) {
+    foreach ($plugin in $catalog.Name) {
         & "$PSScriptRoot\build-plugin.ps1" -Name $plugin
     }
 }
@@ -19,6 +20,16 @@ function Build-Resource([string]$name) {
 }
 $flags = $compileFlags + @('-s','-municode','-mwindows','-Wl,--nxcompat,--dynamicbase')
 if (!$UpdaterOnly) {
+    $index = 1000
+    $rc = @('310 RCDATA "../test/build/catalog.txt"')
+    foreach ($id in $catalog.Id) {
+        foreach ($file in "$id.dll",'plugin.yml') {
+            $rc += "$index RCDATA ""../test/build/plugins/$id/$file"""
+            ++$index
+        }
+    }
+    $rc | Set-Content -Encoding ASCII -LiteralPath "$buildOutput\catalog.rc"
+    $catalog.Id | Set-Content -Encoding ASCII -LiteralPath "$buildOutput\catalog.txt"
     $resourceObject = Build-Resource 'TrayGroups'
     $sources = @(& "$PSScriptRoot\src\Sources.ps1" -Production)
     & $compiler @flags -o "$buildOutput\TrayGroups.exe" @sources $resourceObject @hostLibraries

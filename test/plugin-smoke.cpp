@@ -142,7 +142,6 @@ int wmain(int argc, wchar_t** argv) {
     Host host;
     host.root           = argv[2];
     std::wstring   name = argv[3];
-    const wchar_t* names[]{L"Groups", L"Resources", L"Capture", L"Wallpaper", L"Sshfs", L"Update"};
     for (int repeat = 0; repeat < 2; ++repeat) {
         HMODULE dll = LoadLibraryW(argv[1]);
         assert(dll);
@@ -150,9 +149,9 @@ int wmain(int argc, wchar_t** argv) {
             TrayCheck(host, dll);
         else {
             auto query=(TG_QueryPlugin)GetProcAddress(dll,"TrayGroupsPluginV3");
-            assert(query && query()->abi==TG_ABI_V3 && query()->native && name==query()->id);
+            assert(query && query()->abi==TG_ABI_V3 && query()->native && !_wcsicmp(name.c_str(), query()->id));
             auto plugin=static_cast<const Plugin*>(query()->native(__GNUC__*100+__GNUC_MINOR__,sizeof(FeatureHost),sizeof(Plugin),[](LPCWSTR){}));
-            assert(plugin && plugin->id < PluginId::Count && name == names[(int)plugin->id] && !plugin->actions.empty());
+            assert(plugin && !_wcsicmp(name.c_str(),plugin->id) && !plugin->actions.empty());
             if (name == L"Groups")
                 GroupsCheck(host, *plugin->groups);
             if (name == L"Wallpaper")

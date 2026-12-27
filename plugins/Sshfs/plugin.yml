@@ -1,0 +1,9 @@
+id: sshfs
+name: SSHFS 自动恢复
+api: 3
+version: '@version@'
+entry: sshfs.dll
+order: 4
+default_enabled: false
+desktop: true
+helper: true

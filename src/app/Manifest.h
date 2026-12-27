@@ -1,4 +1,5 @@
 #pragma once
+#include "../common/Bundle.h"
 #include "../common/PluginApi.h"
 #include "../common/tg/Form.h"
 #include "../config/Profile.h"
@@ -6,10 +7,8 @@
 
 // Metadata is read without loading code. All strings and command IDs belong to the host.
 namespace Extensions {
+using Bundle::Identifier;
 using std::wstring;
-inline bool Identifier(const wstring& s) {
-    return !s.empty() && s.size() <= 48 && s[0] >= L'a' && s[0] <= L'z' && s.find_first_not_of(L"abcdefghijklmnopqrstuvwxyz0123456789_-") == s.npos;
-}
 struct Field {
     wstring              key, label, type, fallback;
     tg::ui::Range        range{};
@@ -53,6 +52,7 @@ struct Manifest {
     std::vector<Field>      fields;
     std::vector<Action>     commands;
     UINT                    edit{};
+    bool                    desktop{}, defaultEnabled{}, helper{}, available{}, isolated{};
     static constexpr size_t MaxFields = 7;
     bool                    Values(const Config::Node& source, Config::Node& values) const {
         for (auto& f : fields)
@@ -67,7 +67,7 @@ struct Manifest {
                 result.push_back({name.c_str(), node.value->c_str()});
         return result;
     }
-    bool Read(const wstring& folder, const wstring& key) {
+    bool Read(const wstring& folder, const wstring& key, bool packaged = false) {
         auto plain = [](const wstring& path) {
             DWORD attr = GetFileAttributesW(path.c_str());
             return attr != INVALID_FILE_ATTRIBUTES && !(attr & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT));
@@ -77,14 +77,21 @@ struct Manifest {
         if (!Identifier(key) || !plain(file) || !TraySupport::ReadText(file, source) || !Config::Parse(source, doc) || doc.Get(L"id") != key ||
             doc.Get(L"api") != L"3")
             return false;
+        isolated = !packaged;
+        if (packaged) {
+            desktop        = doc.Flag(L"desktop");
+            defaultEnabled = doc.Flag(L"default_enabled");
+            helper         = doc.Flag(L"helper");
+        }
         id         = key;
         title      = doc.Get(L"name");
         version    = doc.Get(L"version");
         auto entry = doc.Get(L"entry", key + L".dll");
         path       = folder + L"\\" + entry;
         if (title.empty() || title.size() > 64 || version.empty() || version.size() > 32 || entry.size() < 5 || !entry.ends_with(L".dll") ||
-            !Identifier(TraySupport::Lower(entry.substr(0, entry.size() - 4))) || !plain(path))
+            !Identifier(TraySupport::Lower(entry.substr(0, entry.size() - 4))) || (packaged && entry != key + L".dll"))
             return false;
+        available      = plain(path);
         auto& actions  = doc.At(L"commands");
         auto& settings = doc.At(L"settings");
         if (actions.value || actions.sequence || settings.value || settings.sequence || actions.fields.size() > 32 ||

@@ -1,5 +1,4 @@
 param(
-    [ValidateSet('TrayIcon','Groups','Capture','Resources','Wallpaper','Sshfs','Update')]
     [string]$Name = 'TrayIcon',
     [string]$Source,
     [string]$OutputDirectory = (Join-Path $PSScriptRoot 'test\build\plugins')
@@ -11,13 +10,13 @@ $extraFlags = @()
 if ($Source) {
     $pluginName = [IO.Path]::GetFileNameWithoutExtension($Source)
     $sources = @($Source)
-} elseif ($Name -eq 'TrayIcon') {
-    $pluginName = 'TrayIcon'
-    $sources = @(Join-Path $PSScriptRoot 'plugins\TrayIcon.cpp')
 } else {
-    $pluginName = @('Groups','Capture','Resources','Wallpaper','Sshfs','Update') | Where-Object { $_ -eq $Name }
+    $package = & "$PSScriptRoot\src\Packages.ps1" | Where-Object Id -eq $Name
+    if (!$package) { throw "Unknown plugin: $Name" }
+    $pluginName = $package.Name
+    $OutputDirectory = Join-Path $OutputDirectory $package.Id
     $sources = @(& "$PSScriptRoot\src\Sources.ps1" -Plugin $pluginName)
-    $extraFlags = @("-DTG_FEATURE=$($pluginName)Plugin","-DTG_NAME_ID=$pluginName")
+    $extraFlags = @("-DTG_FEATURE=$($pluginName)Plugin")
 }
 if ($pluginName -notmatch '^[a-zA-Z0-9_-]+$') { throw 'Use letters, digits, underscore or hyphen for plugin names.' }
 New-Item -ItemType Directory -Path $OutputDirectory -Force | Out-Null
@@ -31,6 +30,7 @@ try {
     } else {
         [IO.File]::Move($staging, $dll)
     }
+    if (!$Source) { [IO.File]::WriteAllText((Join-Path $OutputDirectory 'plugin.yml'), $package.Text) }
     Write-Output $dll
 } finally {
     if (Test-Path -LiteralPath $staging) { Remove-Item -LiteralPath $staging }

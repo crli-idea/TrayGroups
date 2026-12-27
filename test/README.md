@@ -10,6 +10,8 @@
 
 测试源码、测试程序、临时配置、测试图片、报告及编译产物仅存放在此目录。测试配置与正式配置隔离。
 
+插件架构变更先运行 `architecture.ps1` 和 `v3.ps1`。在常驻程序正常退出后运行 `plugins.ps1`，会启动隔离的临时宿主，检查第三方 DLL 不进入主进程、异常退出后的状态、独立重启和配置恢复。`update.ps1` 还验证换新更新器对象后，能否用待恢复日志撤回中断的安装。
+
 运行 `run.ps1` 编译并执行托盘和设置页测试。`BuildHost.ps1` 为界面、截图集成和恢复测试编译相同的宿主模块及对话框资源。正式版和测试版共用 `src/Toolchain.ps1` 中的 C++20 编译选项。根目录 `build.ps1` 将正式程序输出到 `test/build/TrayGroups.exe`。
 
 在仓库根目录运行 `.\test\run.ps1 -LayoutOnly` 可单独验证排版。`SettingsLayout.tests.h` 用 24 个样例图标检查 T 面板的 14 个成员、六页控件边界及重叠、标签行数和列表可见行数。测试使用当前 DPI 和 96 DPI，预览保存在 `test/build/settings-*-page-*.bmp`。这组测试无需 Explorer 提供真实托盘图标，在本地完整回归和 GitHub Actions 中都会执行。

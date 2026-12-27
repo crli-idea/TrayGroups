@@ -21,7 +21,7 @@ static constexpr MenuAction commands[]{
     {ReapplyWallpaperCommand, L"重新应用壁纸", ReapplyWallpaper},
 };
 extern const Plugin WallpaperPlugin{
-    .id        = PluginId::Wallpaper,
+    .id        = L"wallpaper",
     .actions   = commands,
     .wallpaper = &settings,
 };

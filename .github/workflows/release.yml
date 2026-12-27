@@ -137,7 +137,7 @@ jobs:
         shell: pwsh
         run: |
           $digest = (Get-FileHash -LiteralPath .\test\build\TrayGroups.exe -Algorithm SHA256).Hash.ToLowerInvariant()
-          "$env:RELEASE_TAG $digest" | Set-Content -Encoding ascii .\test\build\TrayGroups-v3-update.txt
+          "$env:RELEASE_TAG $digest" | Set-Content -Encoding ascii .\test\build\TrayGroups-packages.txt
 
       - name: Publish release
         if: github.ref_type == 'tag'
@@ -148,11 +148,11 @@ jobs:
           body: |
             Windows x64: TrayGroups and seven optional plugins. The portable C++ helper headers are included in the source archive.
 
-            首次使用请解压完整 ZIP。升级只需下载 update.exe，退出旧版后将它放到原 TrayGroups.exe 旁双击，确认后从 GitHub 下载并校验新版，更新程序及七个项目 DLL，保留 groups.yml、数据和第三方文件。第三方插件需适配 V3。
+            首次使用请解压完整 ZIP。从 3.0 或更早升级，请先下载本次发布的 update.exe，退出旧版后将它放到原 TrayGroups.exe 旁双击，确认后从 GitHub 下载并校验新版，按清单更新程序及插件目录，保留 groups.yml、数据和第三方文件。第三方插件需适配 V3。
           files: |
             TrayGroups-${{ env.RELEASE_TAG }}-windows-x64.zip
             test/build/TrayGroups.exe
             test/build/update.exe
-            test/build/TrayGroups-v3-update.txt
+            test/build/TrayGroups-packages.txt
           fail_on_unmatched_files: true
           make_latest: true

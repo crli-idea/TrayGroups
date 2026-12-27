@@ -54,11 +54,10 @@ struct MenuAction {
     void (*run)(FeatureHost&);
     const wchar_t* button{};
 };
-enum class PluginId { Groups, Resources, Capture, Wallpaper, Sshfs, Update, Count };
 // Each adapter owns its menu, command IDs and lifecycle. Only enabled adapters
 // receive events. The host keeps the recovery journal alive through shutdown.
 struct Plugin {
-    PluginId id;
+    const wchar_t* id;
     const wchar_t* (*validate)(const Config::Node&) = nullptr;
     std::span<const MenuAction> actions{};
     void (*menu)(HMENU) = nullptr;

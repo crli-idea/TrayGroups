@@ -10,8 +10,21 @@ inline bool MatchesVersion(const std::wstring& file, const Version& expected) {
            version.dwFileVersionLS == DWORD(MAKELONG(0, expected[2]));
 }
 inline bool Launch(const std::wstring& file) {
-    auto process = TraySupport::LaunchProcess(file, L"--background", file.substr(0, file.find_last_of(L'\\')));
-    return process && WaitForSingleObject(process, 2500) == WAIT_TIMEOUT;
+    auto process  = TraySupport::LaunchProcess(file, L"--background", file.substr(0, file.find_last_of(L'\\')));
+    auto deadline = GetTickCount64() + 20000;
+    while (process && WaitForSingleObject(process, 100) == WAIT_TIMEOUT) {
+        auto window = FindWindowW(HostClass, nullptr);
+        if (window && TraySupport::WindowPid(window) == GetProcessId(process) && GetPropW(window, Ready))
+            return WaitForSingleObject(process, 1000) == WAIT_TIMEOUT;
+        // Never overwrite the live files of a slow process. The caller keeps
+        // the journal until the next standalone run can settle the upgrade.
+        if (GetTickCount64() >= deadline) {
+            SetLastError(ERROR_TIMEOUT);
+            return false;
+        }
+    }
+    SetLastError(ERROR_PROCESS_ABORTED);
+    return false;
 }
 template <class Start = decltype(&Launch)>
 inline bool Apply(HWND window, HANDLE parent, const std::wstring& target, const std::wstring& data, const Bytes& bytes, const Release& release,
@@ -20,6 +33,9 @@ inline bool Apply(HWND window, HANDLE parent, const std::wstring& target, const 
     if (bytes.empty() || Sha256(bytes) != release.hash || !staged.Write(data + L"\\TrayGroups", bytes.data(), (DWORD)bytes.size()) ||
         !MatchesVersion(staged.Path(), release.version))
         return TraySupport::Fail(error, L"新版程序校验失败或无法写入更新文件，原版本保持运行。");
+    Bundle::Transaction bundle(target.substr(0, target.find_last_of(L'\\')));
+    if (bundle.Pending())
+        return TraySupport::Fail(error, L"上次升级未完成，请退出程序后运行 update.exe 恢复。");
     auto folder = data + L"\\backup";
     auto backup = folder + L"\\TrayGroups-previous.exe";
     auto temp   = backup + L"." + std::to_wstring(GetCurrentProcessId()) + L".tmp";
@@ -53,23 +69,24 @@ inline bool Apply(HWND window, HANDLE parent, const std::wstring& target, const 
         return restart(L"图标恢复或安装文件复核失败，已取消更新。");
     if (!TraySupport::ReplaceFileAtomically(temp, backup))
         return restart(L"无法保存备份，已取消更新。");
-    Bundle::Transaction bundle;
     {
         NativeHandles::Unique<HMODULE, FreeLibrary> image(
             LoadLibraryExW(staged.Path().c_str(), nullptr, LOAD_LIBRARY_AS_DATAFILE | LOAD_LIBRARY_AS_IMAGE_RESOURCE));
-        if (!image || !bundle.Prepare(image, target.substr(0, target.find_last_of(L'\\')), folder))
+        if (!image || !bundle.Prepare(image))
             return restart(L"无法暂存或备份项目插件，已取消更新。");
     }
     if (!bundle.Commit() || !staged.Commit(target)) {
-        if (!bundle.Restore())
+        if (!bundle.Restore(false))
             return TraySupport::Fail(error, L"插件回滚失败，请检查备份：" + folder);
         return restart(L"程序或插件被占用，已撤回更新。");
     }
     verify.Reset();
+    SetLastError(ERROR_SUCCESS);
     if (start(target))
-        return true;
-    bool restored = bundle.Restore();
-    if (!TraySupport::ReplaceFileAtomically(backup, target) || !restored)
+        return bundle.Finish() || TraySupport::Fail(error, L"新版已启动，但未能清除更新记录。");
+    if (GetLastError() == ERROR_TIMEOUT)
+        return TraySupport::Fail(error, L"启动尚未确认。请退出程序后重新运行 update.exe，恢复上次安装。");
+    if (!bundle.Restore(true))
         return TraySupport::Fail(error, L"新版未能启动，请从以下备份目录恢复程序：" + folder);
     return restart(L"新版未能启动，已恢复原版本。");
 }

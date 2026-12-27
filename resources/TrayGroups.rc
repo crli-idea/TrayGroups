@@ -2,13 +2,7 @@
 #include "../src/common/AppVersion.h"
 309 RCDATA "../defaults/groups.yml"
 #ifdef EMBED_PLUGINS
-302 RCDATA "../test/build/plugins/TrayIcon.dll"
-303 RCDATA "../test/build/plugins/Groups.dll"
-304 RCDATA "../test/build/plugins/Capture.dll"
-305 RCDATA "../test/build/plugins/Resources.dll"
-306 RCDATA "../test/build/plugins/Wallpaper.dll"
-307 RCDATA "../test/build/plugins/Sshfs.dll"
-308 RCDATA "../test/build/plugins/Update.dll"
+#include "../test/build/catalog.rc"
 #endif
 1 ICON "TrayGroups.ico"
 1 RT_MANIFEST "TrayGroups.manifest"

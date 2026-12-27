@@ -120,7 +120,7 @@ static const GroupApi actions{[](TraySession& tray, bool restore) { tray.Refresh
 static constexpr MenuAction commands[]{
     {IDC_RESTORE_ALL, L"恢复本程序隐藏的全部图标", [](FeatureHost& app) { SendMessageW(app.Window(), RestoreAllApp, 0, 0); }, L"恢复全部"},
 };
-extern const Plugin GroupsPlugin{.id      = PluginId::Groups,
+extern const Plugin GroupsPlugin{.id      = L"groups",
                                  .actions = commands,
                                  .stop    = [] { UnregisterClassW(PopupClass, GetModuleHandleW(nullptr)); },
                                  .groups  = &actions};

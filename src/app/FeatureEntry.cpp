@@ -12,18 +12,8 @@ static const void* WINAPI Native(DWORD compiler, SIZE_T hostSize, SIZE_T descrip
     DebugLog::hostWrite = log;
     return &TG_FEATURE;
 }
-#define TG_NAME_(value) #value
-#define TG_NAME(value) TG_NAME_(value)
 extern "C" __declspec(dllexport) const TG_PluginV3* WINAPI TrayGroupsPluginV3() {
-    static const TG_PluginV3 descriptor{sizeof(TG_PluginV3),
-                                        TG_ABI_V3,
-                                        TRAYGROUPS_WIDEN(TG_NAME(TG_NAME_ID)),
-                                        TRAYGROUPS_VERSION_W,
-                                        nullptr,
-                                        nullptr,
-                                        nullptr,
-                                        nullptr,
-                                        nullptr,
-                                        Native};
+    static const TG_PluginV3 descriptor{
+        sizeof(TG_PluginV3), TG_ABI_V3, TG_FEATURE.id, TRAYGROUPS_VERSION_W, nullptr, nullptr, nullptr, nullptr, nullptr, Native};
     return &descriptor;
 }

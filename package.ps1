@@ -19,8 +19,11 @@ $entries = [ordered]@{
     'resources/wallpaper_4717x2984.jpg'=(Join-Path $PSScriptRoot 'resources\wallpaper_4717x2984.jpg')
     'resources/wallpaper_2832x4256.jpg'=(Join-Path $PSScriptRoot 'resources\wallpaper_2832x4256.jpg')
 }
-foreach ($plugin in @('TrayIcon','Groups','Capture','Resources','Wallpaper','Sshfs','Update')) {
-    $entries["plugins/$plugin.dll"] = Join-Path $PSScriptRoot "test\build\plugins\$plugin.dll"
+$catalog = @(& "$PSScriptRoot\src\Packages.ps1")
+foreach ($id in $catalog.Id) {
+    foreach ($file in "$id.dll",'plugin.yml') {
+        $entries["plugins/$id/$file"] = Join-Path $PSScriptRoot "test\build\plugins\$id\$file"
+    }
 }
 Add-Type -AssemblyName System.Drawing
 foreach($name in @('wallpaper_4717x2984.jpg','wallpaper_2832x4256.jpg')) {
@@ -47,4 +50,4 @@ try {
     if (@($zip.Entries | Where-Object { $_.Length -eq 0 }).Count) { throw 'Portable package contains an empty file.' }
 } finally { $zip.Dispose() }
 Move-Item -LiteralPath $temporary -Destination $archive -Force
-Write-Output "Verified portable package: .\$archiveName (EXE, update.exe, seven plugin DLLs, default groups.yml, README, two wallpaper images)"
+Write-Output "Verified portable package: .\$archiveName (EXE, update.exe, plugin directories, default groups.yml, README, two wallpaper images)"

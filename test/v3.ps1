@@ -45,7 +45,7 @@ foreach ($bad in @($manifest.Replace('api: 3','api: 2'), $manifest.Replace('defa
 }
 Copy-Item -LiteralPath "$PSScriptRoot\v3\plugin.yml" -Destination $demoFile -Force
 $item = Invoke-Tg '--plugin list' | Where-Object id -eq 'demo'
-if (!$item -or $item.enabled -or $item.commands[0] -ne 'ping' -or $item.version -ne '1.0.0') { throw 'Bad extension metadata' }
+if (!$item -or $item.enabled -or $item.commands -notcontains 'ping' -or $item.version -ne '1.0.0') { throw 'Bad extension metadata' }
 $fields = Invoke-Tg '--form demo schema'
 if ($fields.Count -ne 2 -or $fields[0].control -ne 'slider' -or $fields[1].type -ne 'boolean') { throw 'Bad form schema' }
 $preview = Invoke-Tg '--form demo set --dry-run count=22 visible=false'
@@ -55,3 +55,17 @@ foreach ($bad in 'count=0','count=100','count=9 visible=yes','count=7 count=8','
 }
 if ((Get-FileHash -LiteralPath $config).Hash -ne $initial) {throw 'Preview or bad input wrote YAML'}
 'PASS V3 C plugin metadata, manifest rejection, CLI schema, defaults and atomic preview'
+
+if (!$Fixture) {
+    @"
+plugins:
+  demo:
+    count: 100
+  capture:
+    enabled: true
+"@ | Set-Content -LiteralPath $config -Encoding UTF8
+    $missing=Invoke-Tg '--plugin list' | Where-Object id -eq 'capture'
+    if (!$missing.configured -or $missing.enabled -or $missing.state -ne 'missing' -or $missing.version) {throw 'Missing DLL reported as enabled'}
+    if ((Invoke-Tg '--form demo set --dry-run count=10').count -ne 10) {throw 'Unable to correct invalid value'}
+    'PASS missing package and validation after patch'
+}

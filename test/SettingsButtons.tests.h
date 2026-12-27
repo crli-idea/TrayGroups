@@ -246,9 +246,8 @@ static bool TrayMenuRegression(std::wstring &report, const TrayItem &fixture, bo
     MSG exit = {};
     check(choose(ExitCommand) && PeekMessageW(&exit, app.window, StopApp, StopApp, PM_REMOVE),
           L"tray Exit requests the normal restore-and-shutdown path");
-    for (UINT id = PluginToggleBase; id < PluginToggleBase + PluginCount; ++id)
-        check(commands.erase(id) == 1, L"plugin toggle present in the menu");
-    check(commands.erase(TrayIconToggle) == 1, L"tray icon DLL toggle present");
+    for (auto id : {L"groups",L"trayicon",L"capture",L"resources",L"update",L"sshfs",L"wallpaper"})
+        check(commands.erase(app.plugins.CommandId(id)) == 1, L"plugin toggle present in the menu");
     check(commands == selected, L"all enabled tray feature commands were exercised");
     report +=
         L"TrayMenuCoverage=" + std::to_wstring(selected.size()) + L"/" + std::to_wstring(commands.size()) + L"\n";

@@ -35,7 +35,7 @@ struct SettingsDraft {
         bool                reschedule = timer && capture != timer->preferences();
         if (reschedule && !timer->stage(capture, update.root[L"plugins"][L"capture"], error))
             return Result::InvalidCapture;
-        auto changes = plugins.Has(PluginId::Groups) ? Prepare(live, logging) : Changes{};
+        auto changes = plugins.Groups() ? Prepare(live, logging) : Changes{};
         if (changes.saveConfig)
             draft.config.Stage(update.root[L"plugins"][L"groups"]);
         auto prepare        = [&] { return update.Prepare(error, &baseline); };

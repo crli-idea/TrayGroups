@@ -369,7 +369,7 @@ static void PortableTests(HINSTANCE instance, const std::wstring& binary) {
     std::wstring config = L"host:\n  debug_logging: true\nplugins:\n  groups:\n    fold_original_icons: true\n    icons:\n      '" +
         IconKey(a, L"path-guid") + L"': Test\n      '" + IconKey(b, L"path-guid") + L"': Test\n";
     WriteText(Config::Path(folder), config);
-    auto groupsDll = folder + L"\\plugins\\Groups.dll";
+    auto groupsDll = folder + L"\\plugins\\groups\\Groups.dll";
     auto detached = groupsDll + L".detached";
     for (bool crash : {true, false}) {
         PROCESS_INFORMATION p         = StartPortable(folder, L"--background");
@@ -394,7 +394,7 @@ static void PortableTests(HINSTANCE instance, const std::wstring& binary) {
                 DWORD pid  = 0;
                 GetWindowThreadProcessId(host, &pid);
                 if (pid == p.dwProcessId) {
-                    PostMessageW(host, WM_COMMAND, ToggleId(PluginId::Groups), 0);
+                    PostMessageW(host, WM_COMMAND, app.plugins.CommandId(L"groups"), 0);
                     Check(Until([&] { return VisibleAtRuntime(a.runtime) && PresentHidden(8102); }),
                           L"disabling Groups restores the owned icon and leaves the originally hidden one alone");
                     Check(Until([&] { return MoveFileExW(groupsDll.c_str(), detached.c_str(), MOVEFILE_REPLACE_EXISTING) != FALSE; }),
@@ -404,7 +404,7 @@ static void PortableTests(HINSTANCE instance, const std::wstring& binary) {
                     Check(Config::Read(Config::Path(folder), saved) && !saved.Plugin(L"groups").Flag(L"enabled", true) &&
                               saved.Plugin(L"groups").Flag(L"fold_original_icons"),
                           L"the persistent plugin switch preserves the folding preference");
-                    PostMessageW(host, WM_COMMAND, ToggleId(PluginId::Groups), 0);
+                    PostMessageW(host, WM_COMMAND, app.plugins.CommandId(L"groups"), 0);
                     Check(Until([] { return PresentHidden(8101); }), L"re-enabling Groups folds the original assignment again");
                     PostMessageW(host, StopApp, 0, 0);
                 }

@@ -319,29 +319,29 @@ template <class Check> static void CheckSettingsCommit(Check check) {
 }
 
 template <class Check> static void CheckPlugins(Check check) {
-    auto toggle = [](PluginId id) { app.HandleTrayCommand(ToggleId(id)); };
+    auto toggle = [](const wchar_t* id) { app.HandleTrayCommand(app.plugins.CommandId(id)); };
     auto legacy = app.plugins.Enabled();
-    check(legacy.Has(PluginId::Groups) && legacy.Has(PluginId::Capture) && !legacy.Has(PluginId::Sshfs),
+    check(legacy.Has(L"groups") && legacy.Has(L"capture") && !legacy.Has(L"sshfs"),
           L"legacy profiles keep original features and leave unconfigured SSHFS off");
     auto config = ReadText(app.tray.profilePath);
     auto sample = config + L"\n# custom entry\nfuture: keep\n";
     WriteText(app.tray.profilePath, sample);
     auto original = CaptureTimer::api.preferences();
-    toggle(PluginId::Capture);
+    toggle(L"capture");
     app.HandleTrayCommand(IDC_CAPTURE_NOW);
     app.OpenTrayPanel();
     check(!CaptureTimer::mainWindow && !CaptureTimer::IsBusy() && app.panel.window && !GetDlgItem(app.panel.window, IDC_CAPTURE_NOW) &&
-              !app.plugins.Enabled().Has(PluginId::Capture), L"disabled capture stops its timer, commands and panel controls");
+              !app.plugins.Enabled().Has(L"capture"), L"disabled capture stops its timer, commands and panel controls");
     app.panel.Close();
     app.ShowSettings();
     check(app.sheet.pages[GroupsPage] && !app.sheet.pages[CapturePage] && app.sheet.pages[MonitorsPage] &&
               !GetDlgItem(app.sheet.pages[AppearancePage], IDC_PANEL_CAPTURE),
           L"settings omit disabled capture");
     const auto fold = app.tray.rules.config.foldIcons;
-    toggle(PluginId::Groups);
-    toggle(PluginId::Resources);
-    toggle(PluginId::Wallpaper);
-    toggle(PluginId::Update);
+    toggle(L"groups");
+    toggle(L"resources");
+    toggle(L"wallpaper");
+    toggle(L"update");
     app.ShowGroups();
     auto menu = CreateRootMenu(app);
     check(app.sheet.window && !app.panel.window && TabCtrl_GetItemCount(PropSheet_GetTabControl(app.sheet.window)) == 1 &&
@@ -350,7 +350,7 @@ template <class Check> static void CheckPlugins(Check check) {
               GetMenuState(menu, ExitCommand, MF_BYCOMMAND) != (UINT)-1 && app.tray.icons.empty(),
           L"all plugins off leaves a functional host and About page");
     DestroyMenu(menu);
-    toggle(PluginId::Capture);
+    toggle(L"capture");
     app.HandleTrayCommand(IDC_CAPTURE_SETTINGS);
     auto capture = app.sheet.pages[CapturePage];
     check(capture && !app.sheet.pages[GroupsPage] && PropSheet_GetCurrentPageHwnd(app.sheet.window) == capture &&

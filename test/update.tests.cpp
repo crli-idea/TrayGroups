@@ -41,11 +41,15 @@ int wmain(int argc, wchar_t **argv) {
     WriteText(capture, L"capture");
     WriteText(wallpaper, L"wallpaper");
     WriteText(target, L"original");
-    auto dir=root+L"\\plugins", module=dir+L"\\Capture.dll", custom=dir+L"\\Custom.dll";
+    auto dir=root+L"\\plugins", module=dir+L"\\capture\\capture.dll", custom=dir+L"\\Custom.dll";
     CreateDirectoryW(dir.c_str(),nullptr);
+    CreateDirectoryW((dir+L"\\capture").c_str(),nullptr);
+    CreateDirectoryW((dir+L"\\trayicon").c_str(),nullptr);
+    auto manifest=dir+L"\\capture\\plugin.yml";
+    WriteText(manifest,L"old manifest");
     WriteText(module,L"old plugin");
     WriteText(custom,L"third party");
-    WriteText(dir+L"\\TrayIcon.dll",L"old tray");
+    WriteText(dir+L"\\trayicon\\trayicon.dll",L"old tray");
     Version first{}, second{};
     Check(ParseVersion("1.10.0", first) && ParseVersion("1.9.99", second) && first > second &&
               !(first > first),
@@ -92,7 +96,7 @@ int wmain(int argc, wchar_t **argv) {
     allowExit = true;
     {
         Handle locked(CreateFileW(module.c_str(),GENERIC_READ,FILE_SHARE_READ,nullptr,OPEN_EXISTING,0,nullptr));
-        Check(locked && !apply() && ReadText(target)==L"original" && ReadText(dir+L"\\TrayIcon.dll")==L"old tray",
+        Check(locked && !apply() && ReadText(target)==L"original" && ReadText(dir+L"\\trayicon\\trayicon.dll")==L"old tray",
               "locked plugin rolls back preceding DLL replacements");
         starts=0;
     }
@@ -101,10 +105,20 @@ int wmain(int argc, wchar_t **argv) {
           "failed launch rolls back and restarts the original");
     Check(ReadText(module)==L"old plugin" && ReadText(custom)==L"third party","failed launch restores bundled DLLs only");
     failStart = false;
+    {
+        NativeHandles::Unique<HMODULE,FreeLibrary> image(LoadLibraryExW(argv[2],nullptr,LOAD_LIBRARY_AS_DATAFILE|LOAD_LIBRARY_AS_IMAGE_RESOURCE));
+        Bundle::Transaction interrupted(root);
+        Check(image && interrupted.Prepare(image) && interrupted.Commit() && interrupted.Pending() && ReadText(manifest)!=L"old manifest",
+              "interrupted update leaves a durable recovery record");
+        WriteText(target,L"unconfirmed version");
+    }
+    Bundle::Transaction retry(root);
+    Check(retry.Pending() && retry.Recover() && !retry.Pending() && ReadText(target)==L"original" && ReadText(module)==L"old plugin" &&
+          ReadText(manifest)==L"old manifest" && ReadText(custom)==L"third party", "fresh updater restores EXE, manifests and DLLs after interruption");
     Check(apply() && starts == 3 && MatchesVersion(target, r.version) &&
               ReadText(data + L"\\backup\\TrayGroups-previous.exe") == L"original",
           "successful install keeps backup and launches new EXE");
-    Check(GetFileAttributesW((dir+L"\\Update.dll").c_str())!=INVALID_FILE_ATTRIBUTES && ReadText(module)!=L"old plugin" && ReadText(custom)==L"third party",
+    Check(GetFileAttributesW((dir+L"\\update\\update.dll").c_str())!=INVALID_FILE_ATTRIBUTES && ReadText(module)!=L"old plugin" && ReadText(custom)==L"third party",
           "update installs embedded modules and keeps third-party files");
     Check(ReadText(ini) == L"plugins:\n  groups:\n    icons:\n      keep: 工具" && ReadText(capture) == L"capture" &&
               ReadText(wallpaper) == L"wallpaper",

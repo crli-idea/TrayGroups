@@ -140,6 +140,7 @@ void Application::Shutdown(bool destroying) {
     if (sheet.window)
         DestroyWindow(sheet.window);
     plugins.RunGroups(*this);
+    RemovePropW(window, Update::Ready);
     plugins.Shutdown();
     tray.icons.clear();
     PostQuitMessage(0);
@@ -245,6 +246,8 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, LPWSTR cmd, int) {
     tray.recovery.path = AppPaths::Data(tray.root) + L"\\restore-icons.ini";
     SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
     auto args = Trim(cmd ? cmd : L"");
+    if (args.starts_with(L"--extension "))
+        return Plugins::Worker(app, args.substr(12));
     if (auto result = app.plugins.Helper(app, args))
         return *result;
     if (args.starts_with(L"--recovery-watch ")) {
@@ -307,6 +310,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, LPWSTR cmd, int) {
     }
     SetTimer(app.window, RefreshTimer, RefreshInterval, nullptr);
     app.plugins.Configure(app, *profile, false);
+    SetPropW(app.window, Update::Ready, (HANDLE)1);
     if (args == L"--menu")
         PostMessageW(app.window, WM_COMMAND, IDC_FEATURE_MENU, 0);
     else if (args != L"--background")

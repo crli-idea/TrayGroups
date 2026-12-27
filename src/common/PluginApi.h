@@ -1,7 +1,7 @@
 #pragma once
 #include <windows.h>
 
-// Public C ABI. All calls run on the host UI thread. Copy the host struct at
+// Public C ABI. Calls run on the plugin's window thread. Copy the host struct at
 // start. Handles and strings are borrowed through stop. Never throw across ABI.
 #define TG_ABI_V3 3u
 #define TG_EVENT_TRAY 1u

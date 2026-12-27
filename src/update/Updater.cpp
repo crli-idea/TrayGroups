@@ -67,16 +67,25 @@ static int Report(const std::wstring& error) {
     return 1;
 }
 static int Run(const std::wstring& args) {
-    const bool       check      = args == L"--check" || args == L"--verify";
-    const bool       install    = args == L"--install";
-    const bool       cli        = check || install;
-    const bool       standalone = args.empty() || install;
-    auto             self       = TraySupport::ExePath();
-    auto             root       = self.substr(0, self.find_last_of(L'\\'));
-    auto             target     = root + L"\\TrayGroups.exe";
-    auto             data       = AppPaths::Data(root);
-    HWND             host       = FindWindowW(HostClass, nullptr);
-    Handle           parent;
+    const bool            check      = args == L"--check" || args == L"--verify";
+    const bool            install    = args == L"--install";
+    const bool            cli        = check || install;
+    const bool            standalone = args.empty() || install;
+    auto                  self       = TraySupport::ExePath();
+    auto                  root       = self.substr(0, self.find_last_of(L'\\'));
+    auto                  target     = root + L"\\TrayGroups.exe";
+    auto                  data       = AppPaths::Data(root);
+    HWND                  host       = FindWindowW(HostClass, nullptr);
+    Handle                parent;
+    NativeHandles::Handle lock;
+    if (!check) {
+        lock = CreateMutexW(nullptr, FALSE, L"Local\\TrayGroups.Update.Install");
+        if (!lock || GetLastError() == ERROR_ALREADY_EXISTS)
+            return cli ? 1 : Report(L"另一个更新器正在运行。");
+        Bundle::Transaction previous(root);
+        if (previous.Pending() && (!standalone || host || !previous.Recover()))
+            return cli ? 1 : Report(L"发现未完成的升级，请先退出程序并重新运行 update.exe；备份位于 data\\backup。");
+    }
     Version          current{};
     VS_FIXEDFILEINFO info{};
     if (Bundle::VersionInfo(target, info))
@@ -102,11 +111,15 @@ static int Run(const std::wstring& args) {
     Release release;
     if (!get(Latest, 1024, L"正在检查更新…"))
         return cli ? 3 : Report(error);
-    if (!ParseManifest(bytes, release) || release.version[0] < 3)
+    if (!ParseManifest(bytes, release) || release.version < Version{3, 1, 0})
         return cli ? 4 : Report(L"版本清单无效，请稍后重试。");
     if (check) {
-        if (args == L"--verify" && (!get(Asset(release), 16 * 1024 * 1024, L"") || Sha256(bytes) != release.hash))
-            return 5;
+        if (args == L"--verify") {
+            if (!get(Asset(release), 16 * 1024 * 1024, L""))
+                return 5;
+            if (Sha256(bytes) != release.hash)
+                return 6;
+        }
         auto result = std::string("{\"current\":\"v" + currentText + "\",\"latest\":\"") + release.tag +
                       "\",\"available\":" + (release.version > current ? "true" : "false") + "}\r\n";
         TraySupport::WriteAll(GetStdHandle(STD_OUTPUT_HANDLE), result.data(), (DWORD)result.size());
@@ -121,7 +134,7 @@ static int Run(const std::wstring& args) {
     }
     auto version = TraySupport::Wide(release.tag);
     auto prompt  = L"当前版本 v" + TraySupport::Wide(currentText) + L"\n新版本 " + version +
-                   L"\n\n更新主程序和七个项目插件，保留个人配置、数据和其他扩展。\n安装完成后会自动重启 "
+                   L"\n\n更新主程序和发行清单中的项目插件，保留个人配置、数据和其他扩展。\n安装完成后会自动重启 "
                    L"TrayGroups。\n\n现在下载并安装吗？";
     if (!install && MessageBoxW(nullptr, prompt.c_str(), Title, MB_YESNO | MB_DEFBUTTON2 | MB_ICONINFORMATION | MB_SETFOREGROUND) != IDYES)
         return 0;
@@ -136,6 +149,8 @@ static int Run(const std::wstring& args) {
              Apply(nullptr, nullptr, target, data, bytes, release, error, [&](const auto& path) { return tx.Commit(error) && Launch(path); });
     } else
         ok = Apply(host, parent, target, data, bytes, release, error);
+    if (ok && current < Version{3, 1, 0})
+        Migration::ArchiveFlatModules(root);
     if (!ok)
         return cli ? 1 : Report(error.empty() ? L"更新未能完成，请确认程序已退出。" : error);
     if (cli)

@@ -367,9 +367,9 @@ bool SettingsWindow::Create(TraySession& tray, HWND owner, HICON icon, int page)
     HINSTANCE      instance                 = GetModuleHandleW(nullptr);
     PROPSHEETPAGEW specs[SettingsPageCount] = {};
     // Page IDs remain stable when a disabled plugin removes earlier tabs.
-    const bool groupsEnabled = edit.plugins.Has(PluginId::Groups);
-    const bool visible[] = {groupsEnabled, groupsEnabled, edit.plugins.Has(PluginId::Capture), groupsEnabled, edit.plugins.Has(PluginId::Wallpaper),
-                            true};
+    const bool groupsEnabled = edit.plugins.Groups() != nullptr;
+    const bool visible[]     = {groupsEnabled, groupsEnabled, edit.plugins.Capture() != nullptr, groupsEnabled, edit.plugins.Wallpaper() != nullptr,
+                                true};
     static_assert(std::size(visible) == SettingsPageCount);
     int count = 0;
     for (int n = 0; n < SettingsPageCount; ++n) {
@@ -437,10 +437,10 @@ bool SettingsWindow::Create(TraySession& tray, HWND owner, HICON icon, int page)
         ComboBox_SetCurSel(scope, 0);
         for (auto text : {L"路径 + 窗口类别 + 图标编号", L"路径 + 图标编号", L"路径 + 窗口类别 + 提示文字", L"自动 · 优先使用完整路径，冲突时细分"})
             ComboBox_AddString(match, text);
-        if (!edit.plugins.Has(PluginId::Resources))
+        if (!edit.plugins.Offers(IDC_RESOURCES))
             ShowWindow(GetDlgItem(advanced, IDC_RESOURCES), SW_HIDE);
     }
-    if (!edit.plugins.Has(PluginId::Update))
+    if (!edit.plugins.Offers(IDC_CHECK_UPDATE))
         ShowWindow(GetDlgItem(pages[AboutPage], IDC_CHECK_UPDATE), SW_HIDE);
     for (int size : {ICON_BIG, ICON_SMALL})
         SendMessageW(window, WM_SETICON, size, (LPARAM)(HICON)icon);

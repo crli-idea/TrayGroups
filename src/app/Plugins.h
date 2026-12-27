@@ -5,81 +5,85 @@
 #include "../common/tg/win32/NativeHandles.h"
 #include "FeatureApi.h"
 #include "Manifest.h"
-#include <array>
-#include <map>
-#include <memory>
+#include <string_view>
 
 struct Application;
 struct PanelWindow;
-inline constexpr UINT   PluginToggleBase = 3100, TrayIconToggle = 3200;
-inline constexpr size_t PluginCount = static_cast<size_t>(PluginId::Count);
-constexpr UINT          ToggleId(PluginId id) {
-    return PluginToggleBase + static_cast<UINT>(id);
-}
+inline constexpr UINT PluginToggleBase = 3100;
 
-// 只在 DLL 存活期间借用。卸载前先关闭持有快照的窗口。
+// Borrowed desktop capabilities expire when their owner is unloaded.
 struct PluginSet {
-    std::array<const Plugin*, PluginCount> items{};
-    const Plugin*                          Get(PluginId id) const { return items[static_cast<size_t>(id)]; }
-    bool                                   Has(PluginId id) const { return Get(id) != nullptr; }
-    bool                                   operator==(const PluginSet&) const = default;
-    const CaptureApi*                      Capture() const {
-        auto p = Get(PluginId::Capture);
-        return p ? p->capture : nullptr;
+    std::vector<const Plugin*> items;
+    const Plugin*              Get(std::wstring_view id) const {
+        for (auto p : items)
+            if (id == p->id)
+                return p;
+        return nullptr;
     }
-    const WallpaperApi* Wallpaper() const {
-        auto p = Get(PluginId::Wallpaper);
-        return p ? p->wallpaper : nullptr;
+    bool                        Has(std::wstring_view id) const { return Get(id) != nullptr; }
+    bool                        operator==(const PluginSet&) const = default;
+    template <class T> const T* Capability(const T* Plugin::* field) const {
+        for (auto p : items)
+            if (p->*field)
+                return p->*field;
+        return nullptr;
     }
-    const GroupApi* Groups() const {
-        auto p = Get(PluginId::Groups);
-        return p ? p->groups : nullptr;
+    bool Offers(UINT command) const {
+        return std::ranges::any_of(items, [&](auto plugin) {
+            return std::ranges::find(plugin->actions, command, &MenuAction::id) != plugin->actions.end();
+        });
     }
+    const CaptureApi*   Capture() const { return Capability(&Plugin::capture); }
+    const WallpaperApi* Wallpaper() const { return Capability(&Plugin::wallpaper); }
+    const GroupApi*     Groups() const { return Capability(&Plugin::groups); }
 };
 
 class Plugins {
     enum class State { Off, Running, Stopping, Failed };
     struct Module {
-        std::wstring                                key, title;
-        UINT                                        command;
+        Extensions::Manifest                        spec;
+        UINT                                        command{};
         NativeHandles::Unique<HMODULE, FreeLibrary> library{};
         const Plugin*                               feature{};
         const TG_PluginV3*                          extension{};
         State                                       state{};
-        std::unique_ptr<Extensions::Manifest>       manifest;
         Config::Node                                values;
-        size_t                                      Index() const { return command - PluginToggleBase; }
-        PluginId                                    Id() const { return static_cast<PluginId>(Index()); }
-        bool                                        External() const { return command >= TrayIconToggle; }
-        bool                                        Loaded() const { return feature || extension; }
-        bool                                        Requested(const Config::Node& options) const {
-            return options.Flag(L"enabled", External() ? command == TrayIconToggle : Id() != PluginId::Sshfs);
-        }
-        std::wstring Open(Application& app, const std::wstring& file = {});
+        NativeHandles::Handle                       process{};
+        HWND                                        channel{}, parent{};
+        bool                                        Alive() const { return process && WaitForSingleObject(process, 0) == WAIT_TIMEOUT; }
+        bool                                        StartWorker(Application& app);
+        bool                                        Send(HWND owner, const std::wstring& action);
+        void                                        StopWorker();
+        static constexpr UINT                       EventBase = WM_APP + 200;
+#ifdef NATIVE_TEST_BUILD
+        const Plugin* linked{};
+#endif
+        bool         Loaded() const { return feature || extension || process; }
+        bool         Requested(const Config::Node& options) const { return options.Flag(L"enabled", spec.defaultEnabled); }
+        std::wstring Open(const std::wstring& path);
         std::wstring Load(Application& app, const Config::Node& options);
         void         Activate(Application& app, const Config::Node& options);
         void         PrepareStop();
         void         Unload(bool failed = false);
     };
-    // 顺序同时决定菜单和启动顺序；关闭时反向遍历。
-    Module builtins[PluginCount]{
-        {L"Resources", L"资源占用", ToggleId(PluginId::Resources)},   {L"Capture", L"定时截图", ToggleId(PluginId::Capture)},
-        {L"Wallpaper", L"显示器壁纸", ToggleId(PluginId::Wallpaper)}, {L"SSHFS", L"SSHFS 自动恢复", ToggleId(PluginId::Sshfs)},
-        {L"Update", L"检查更新", ToggleId(PluginId::Update)},         {L"Groups", L"图标分组与隐藏", ToggleId(PluginId::Groups)},
-    };
-    std::map<std::wstring, Module> extensions;
-    UINT                           nextCommand = TrayIconToggle + 1;
-    PluginSet                      enabled;
-    unsigned                       calls{};
-    bool                           initialized{}, editing{};
-    void                           Editor(Application& app, const Extensions::Manifest& spec);
-    void                           Publish(Application& app, PluginSet next, const Config::Node& profile, bool reload);
-    bool                           Toggle(Application& app, Module& item, std::optional<bool> requested = {});
+    std::vector<Module> modules;
+    UINT                nextCommand = PluginToggleBase;
+    Module*             Lookup(const std::wstring& id);
+    PluginSet           enabled;
+    unsigned            calls{};
+    bool                initialized{}, editing{};
+    void                Editor(Application& app, const Extensions::Manifest& spec);
+    void                Publish(Application& app, PluginSet next, const Config::Node& profile, bool reload);
+    bool                Toggle(Application& app, Module& item, std::optional<bool> requested = {});
 
   public:
+    inline static constexpr ULONG_PTR StatusRequest = 0x54475331;
     Plugins();
-    int  RunGroups(Application& app, const std::wstring& command = {}, HWND existing = nullptr);
-    bool InCallback() const { return calls != 0; }
+    static int Worker(Application& app, const std::wstring& id);
+    UINT       CommandId(std::wstring_view id) const;
+    int        Status(const std::wstring& id) const;
+    int        RunGroups(Application& app, const std::wstring& command = {}, HWND existing = nullptr);
+    bool       InCallback() const { return calls != 0; }
     struct Call {
         Plugins& owner;
         explicit Call(Plugins& plugins) : owner(plugins) { ++owner.calls; }
@@ -88,7 +92,7 @@ class Plugins {
     const PluginSet&            Enabled() const { return enabled; }
     std::optional<int>          Helper(Application& app, const std::wstring& args);
     const Extensions::Manifest* Find(const std::wstring& id) const;
-    std::wstring                List(const Config::Node& profile) const;
+    std::wstring                List(const Config::Node& profile, HWND resident) const;
     bool                        Invoke(const std::wstring& id, const std::wstring& action);
     bool                        Switch(Application& app, const std::wstring& id, bool on);
     void                        Changed(const std::wstring& id, const Config::Node& node);

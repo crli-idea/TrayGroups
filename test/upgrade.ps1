@@ -37,8 +37,10 @@ try {
     Install 0
     Assert-Same $exe "$ReleaseDirectory\TrayGroups.exe"
     Assert-Same "$root\data\backup\TrayGroups-previous.exe" $Previous
-    foreach ($name in 'TrayIcon','Groups','Resources','Capture','Wallpaper','Sshfs','Update') {
-        Assert-Same "$root\plugins\$name.dll" "$ReleaseDirectory\plugins\$name.dll"
+    foreach ($package in Get-ChildItem -LiteralPath "$ReleaseDirectory\plugins" -Directory) {
+        $id=$package.Name
+        Assert-Same "$root\plugins\$id\$id.dll" "$ReleaseDirectory\plugins\$id\$id.dll"
+        Assert-Same "$root\plugins\$id\plugin.yml" "$ReleaseDirectory\plugins\$id\plugin.yml"
     }
     $profile = Get-Content -LiteralPath $yaml -Raw -Encoding UTF8
     if ($profile -notmatch 'fixture\.exe.+Test' -or $profile -notmatch 'interval_minutes: 1439' -or

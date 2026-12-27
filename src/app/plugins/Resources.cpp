@@ -69,7 +69,7 @@ constexpr MenuAction commands[]{
 };
 } // namespace
 extern const Plugin ResourcesPlugin{
-    .id      = PluginId::Resources,
+    .id      = L"resources",
     .actions = commands,
     .stop =
         [] {

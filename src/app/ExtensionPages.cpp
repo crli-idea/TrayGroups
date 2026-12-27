@@ -6,60 +6,67 @@
 using namespace TraySupport;
 using namespace Extensions;
 const Manifest* Plugins::Find(const wstring& id) const {
-    auto it = extensions.find(id);
-    return it == extensions.end() ? nullptr : it->second.manifest.get();
+    for (auto& item : modules)
+        if (item.spec.id == id && item.spec.available)
+            return &item.spec;
+    return nullptr;
 }
-wstring Plugins::List(const Config::Node& profile) const {
-    wstring out    = L"[";
-    auto    append = [&](const Module& m) {
+wstring Plugins::List(const Config::Node& profile, HWND resident) const {
+    wstring out = L"[";
+    for (auto& m : modules) {
+        auto& spec = m.spec;
         if (out.size() > 1)
             out += L",";
-        auto key     = Lower(m.key);
-        auto version = m.manifest ? m.manifest->version : TRAYGROUPS_VERSION_W;
-        out += L"{\"id\":" + Json(key, true) + L",\"name\":" + Json(m.title, true) + L",\"version\":" + Json(version, true) + L",\"enabled\":" +
-               (m.Requested(profile.Plugin(key)) ? L"true" : L"false") + L",\"commands\":[";
-        if (m.manifest)
-            for (auto& action : m.manifest->commands)
-                out += Json(action.key, true) + L",";
+        bool      configured = m.Requested(profile.Plugin(spec.id));
+        DWORD_PTR live{};
+        if (resident) {
+            COPYDATASTRUCT request{StatusRequest, DWORD((spec.id.size() + 1) * sizeof(wchar_t)), (void*)spec.id.c_str()};
+            if (!SendMessageTimeoutW(resident, WM_COPYDATA, 0, (LPARAM)&request, SMTO_ABORTIFHUNG | SMTO_BLOCK, 200, &live))
+                resident = nullptr;
+        }
+        auto state = !spec.available ? L"missing" : live == 2 ? L"running" : live == 3 ? L"failed" : live == 1 ? L"disabled" : L"offline";
+        out += L"{\"id\":" + Json(spec.id, true) + L",\"name\":" + Json(spec.title, true) + L",\"version\":" +
+               (spec.available ? Json(spec.version, true) : L"null") + L",\"configured\":" + (configured ? L"true" : L"false") + L",\"enabled\":" +
+               (spec.available && (live ? live == 2 : configured) ? L"true" : L"false") + L",\"state\":" + Json(state, true) + L",\"commands\":[";
+        for (auto& action : spec.commands)
+            out += Json(action.key, true) + L",";
         if (out.back() == L',')
             out.pop_back();
         out += L"]}";
-    };
-    for (auto& m : builtins)
-        append(m);
-    for (auto& [id, m] : extensions)
-        append(m);
+    }
     return out + L"]";
 }
 bool Plugins::Switch(Application& app, const wstring& id, bool on) {
-    auto set = [&](Module& m) { return Toggle(app, m, on); };
-    for (auto& item : builtins)
-        if (Lower(item.key) == id)
-            return set(item);
-    auto it = extensions.find(id);
-    return it != extensions.end() && set(it->second);
+    auto m = Lookup(id);
+    return m && Toggle(app, *m, on);
 }
 bool Plugins::Invoke(const wstring& id, const wstring& action) {
-    auto it = extensions.find(id);
-    if (it == extensions.end() || editing || InCallback())
+    auto item = Lookup(id);
+    if (!item || editing || InCallback())
         return false;
-    auto& m = it->second;
-    if (!m.manifest || m.state != State::Running || !m.extension->invoke ||
-        std::ranges::find(m.manifest->commands, action, &Action::key) == m.manifest->commands.end())
+    auto& m = *item;
+    if (m.state != State::Running || std::ranges::find(m.spec.commands, action, &Action::key) == m.spec.commands.end())
         return false;
     Call guard(*this);
-    return m.extension->invoke(action.c_str());
+    return m.process ? m.Send(m.parent, action) : m.extension && m.extension->invoke && m.extension->invoke(action.c_str());
 }
 void Plugins::Changed(const wstring& id, const Config::Node& values) {
-    auto it = extensions.find(id);
-    if (it == extensions.end() || it->second.state != State::Running)
+    auto item = Lookup(id);
+    if (!item || item->state != State::Running)
         return;
-    auto& m = it->second;
-    if (m.values == values || !m.extension->reload)
+    auto& m = *item;
+    if (m.values == values)
         return;
     Call guard(*this);
-    m.values    = values;
-    auto fields = m.manifest->Options(values);
+    m.values = values;
+    if (m.process) {
+        if (!m.Send(m.parent, {}))
+            m.Unload(true);
+        return;
+    }
+    if (!m.extension || !m.extension->reload)
+        return;
+    auto fields = m.spec.Options(values);
     m.extension->reload(fields.data(), (UINT)fields.size());
 }
 
@@ -141,10 +148,13 @@ void Plugins::Editor(Application& app, const Manifest& spec) {
     if (editing || InCallback())
         return;
     Page page{*this, spec, app.tray.profilePath};
-    if (!Config::Read(page.path, page.baseline) || !spec.Values(page.baseline.Plugin(spec.id), page.values)) {
+    if (!Config::Read(page.path, page.baseline)) {
         MessageBoxW(app.window, L"无法读取插件配置，请检查 groups.yml。", spec.title.c_str(), MB_ICONERROR);
         return;
     }
+    auto& source = page.baseline.Plugin(spec.id);
+    for (auto& field : spec.fields)
+        page.values.Set(field.key, field.Get(source));
     editing     = true;
     auto result = DialogBoxParamW(GetModuleHandleW(nullptr), MAKEINTRESOURCEW(IDD_PLUGIN_FORM), app.sheet.window ? app.sheet.window : app.window,
                                   Page::Proc, (LPARAM)&page);

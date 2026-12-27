@@ -56,7 +56,7 @@ std::optional<LRESULT> Message(FeatureHost& app, UINT msg, WPARAM w, LPARAM) {
 }
 } // namespace
 extern const Plugin CapturePlugin{
-    .id          = PluginId::Capture,
+    .id          = L"capture",
     .actions     = commands,
     .menu        = Menu,
     .start       = [](FeatureHost& app, const Config::Node& options) { CaptureTimer::Initialize(app.Window(), app.Root(), options); },

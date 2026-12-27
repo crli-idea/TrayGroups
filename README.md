@@ -6,9 +6,13 @@
 
 SSH 地址：`git@github.com:crli-idea/TrayGroups.git`
 
+## 项目规范
+
+[AGENTS.md](AGENTS.md) 定义宿主、插件、配置和升级的职责。[架构测试](test/architecture.ps1) 检查依赖方向、旧接口、插件名单和资源声明。普通插件不需要改动宿主、更新器或打包脚本。项目插件的编译单元由 `src/Sources.ps1` 选择；`src/Packages.ps1` 从 `plugins/*/plugin.yml` 生成发行清单，构建、安装与 ZIP 共用它。
+
 ## 插件管理
 
-TrayGroups 将七项功能分别编译到 `plugins/` 下的 DLL 中。右键 **T → 插件**，勾选时加载，取消时停止并卸载。开关保存在程序目录内的 `groups.yml`。有未应用的设置时先应用或取消，正在截图时等本次任务完成。手动改文件后使用“重新加载配置并刷新”。
+TrayGroups 将各项功能分别编译到 `plugins/<id>/`，每个目录包含 `plugin.yml` 和对应 DLL。右键 **T → 插件**，勾选时加载，取消时停止并卸载。开关保存在程序目录内的 `groups.yml`。有未应用的设置时先应用或取消，正在截图时等本次任务完成。手动改文件后使用“重新加载配置并刷新”。
 
 | 插件 | 配置键 | 启用后的入口 |
 | --- | --- | --- |
@@ -46,11 +50,13 @@ plugins:
 
 ## 安装和更新
 
-**已有旧版本：只下载 `update.exe`。** 从托盘菜单正常退出旧版，等待图标恢复。把新版 `update.exe` 放在原 `TrayGroups.exe` 旁，双击并确认后从 GitHub Releases 下载最新版，程序会自动在后台启动。脚本可使用 `update.exe --install`，成功返回 0，同版或降级会被拒绝。升级前不必解压 ZIP，也不要先覆盖原 EXE。
+**从 3.0.0 或更早版本升级：先下载本次发布的 `update.exe`。** 从托盘菜单正常退出旧版，等待图标恢复。把新版 `update.exe` 放在原 `TrayGroups.exe` 旁，双击并确认后从 GitHub Releases 下载最新版，程序会自动在后台启动。脚本可使用 `update.exe --install`，成功返回 0，同版或降级会被拒绝。升级前不必解压 ZIP，也不要先覆盖原 EXE。
 
-- 更新器本身不带安装包。它读取 GitHub 最新正式版的清单，下载并校验新版宿主，从中提取七个项目插件，替换前将旧文件备份到 `data/backup/`。已有 `groups.yml` 原样沿用；仅有旧 `groups.ini` 时，更新器转换配置并保留原文件。第三方文件、截图、壁纸和恢复记录不参与替换。旧插件需要按 V3 接口重新编译。
+- 更新器本身不带安装包。它读取 GitHub 最新正式版的清单，下载并校验新版宿主，按其中的发行清单提取项目插件和对应的 plugin.yml，替换前将旧文件备份到 `data/backup/`。已有 `groups.yml` 原样沿用；仅有旧 `groups.ini` 时，更新器转换配置并保留原文件。第三方文件、截图、壁纸和恢复记录不参与替换。旧插件需要按 V3 接口重新编译。
 - 首次使用请解压完整 ZIP，运行 `TrayGroups.exe`。程序目录内的 `update.exe` 还供 **T → 检查更新** 和 **设置 → 关于 → 检查更新** 调用。仅手动检查时联网；核对版本与 SHA-256 后等待宿主及恢复看护退出，再替换整套文件。文件被占用或启动失败时尝试回滚。
-- 更新器以安装目录内的程序版本为准。旧版只替换 EXE 的更新器不读取 3.x 的新清单。单独下载 `TrayGroups.exe` 不能完成升级。
+- 更新器以安装目录内的程序版本为准。3.0.0 的更新器只支持旧目录格式，因此首次切换到分目录版本须替换更新器。后续同格式升级可以直接用菜单检查更新。单独下载 `TrayGroups.exe` 不能完成升级。
+
+遇到升级中断：先正常退出并重新运行 `update.exe`，它会读取 `data/backup/update.pending`，恢复旧 EXE、项目 DLL 和清单后再检查更新。旧版平铺 DLL 仅当与备份 EXE 内嵌副本完全一致时才归档。`--check` 只检查版本，`--verify` 还验证下载；错误码 3 表示清单下载失败、4 表示清单无效、5 表示程序下载失败、6 表示摘要不符。
 
 ## 自定义插件
 
@@ -67,7 +73,7 @@ plugins:
 .\TrayGroups.exe --plugin disable demo
 ```
 
-`list` 的 `enabled` 表示保存的开关，实际加载状态见 T 菜单。启停与执行命令需要同目录常驻实例；`run` 仅接受清单声明的命令。`schema`、`show` 与预演不执行插件代码。参考 [纯 C 样例](test/v3/demo.c) 和 [清单](test/v3/plugin.yml)，运行 `.\test\v3.ps1` 可独立编译样例并检查命令行。
+`list` 的 `configured` 表示配置的开关，`state` 区分运行中、关闭、加载失败、文件缺失和未连接宿主（running / disabled / failed / missing / offline）。`enabled` 在连接时反映运行状态，离线时按文件和配置推断。文件缺失时版本为空。启停与执行命令需要同目录常驻实例；`run` 仅接受清单声明的命令。`schema`、`show` 与预演不执行插件代码。参考 [纯 C 样例](test/v3/demo.c) 和 [清单](test/v3/plugin.yml)，运行 `.\test\v3.ps1` 可独立编译样例并检查命令行。
 
 清单采用 UTF-8 YAML 块映射。`api: 3`，目录名与 `id` 一致（小写字母开头，允许数字、下划线和短横线）。`entry` 默认是 `<id>.dll`，仅允许同目录文件。`name` 和 `version` 必填。`settings` 最多 7 项，支持 `boolean`、非负 `integer`、`string`、`folder`，每项有 `default`，可指定 `label`；整数支持 `min`、`max` 和 `control: slider`。`enabled` 为宿主保留。`commands` 最多 32 项，键为命令名，值为菜单文字。
 
@@ -93,6 +99,8 @@ plugins:
 
 ## 版本记录
 
+3.1.0 所有项目插件使用独立目录和统一注册表。第三方插件各自运行在子进程。CLI 可以修正无效字段，更新器支持中断恢复。
+
 3.0.0 引入 V3 插件清单、自动设置窗口、CLI 和独立 GitHub 更新器。主程序只读写 YAML。截图页实时预览文件名，目录与命令行使用同一套校验。
 
 2.3.0 表单支持可编辑的格式下拉框、本地目录选择、数值滑块、按插件状态显示字段和分组布局。CLI schema 同步提供字段分组、控件提示、格式建议和可见条件。
@@ -109,7 +117,7 @@ plugins:
 
 1.19.1 精简 SSHFS、截图、壁纸和更新。SSHFS 使用一个计时器管理各盘子进程，壁纸识别窗口随插件释放。新增按改动选择插件的独立回归。
 
-1.19.0 配置改为分插件的 YAML，宿主统一保存并保留手写注释。首次启动导入旧 INI，原文件保留。内部插件接口升级到 V3，升级时须同时使用本版本 EXE 和七个 DLL。截图改用 libpng 逐行写入。
+1.19.0 配置改为分插件的 YAML，宿主统一保存并保留手写注释。首次启动导入旧 INI，原文件保留。内部插件接口升级到 V3，升级时须同时使用本版本 EXE 和发行清单中的各插件目录。截图改用 libpng 逐行写入。
 
 1.18.1 合并两套插件管理逻辑。设置页和分组面板根据同一份已加载插件列表显示功能，截图与 SSHFS 共用 Windows 会话检查。
 
@@ -384,7 +392,7 @@ flowchart TD
 
 | 要修改的行为 | 从这里开始 |
 | --- | --- |
-| 插件注册、启停与事件分发 | `src/app/Plugins.cpp` 管理项目 DLL、T 和独立扩展。共享加载、开关写入与回滚流程，按各自 ABI 校验入口。 |
+| 插件注册、启停与事件分发 | `src/app/Plugins.cpp` 管理项目 DLL、T 和独立扩展。共享加载、开关写入与回滚流程，按统一 V3 入口校验 ID 与版本。 |
 | 程序启动、消息循环、退出 | `src/app/TrayGroups.cpp`、`Application.h`、`AppEvents.h` |
 | 图标扫描后的冲突细分、批量折叠和恢复 | `plugins/Groups/TraySession.cpp`、`TrayRecovery.cpp`。同一 `TraySession` 持有规则、图标、恢复记录和看护句柄 |
 | 图标分组、唯一性、面板顺序、回调协议、失效规则 | `plugins/Groups/`。`TrayIdentity` 按快照建立候选键索引，`TrayPanel` 和 `TrayDiagnostics` 处理分组显示和规则诊断 |
@@ -477,8 +485,8 @@ constexpr tg::win32::Form form{fields, {101, 102}, {103, 0}};
 
 Win32 宿主负责消息循环、菜单、共享设置窗口、YAML 提交和退出协调。分组入口在 `plugins/Groups/Groups.cpp`，接口在 `plugins/Groups/GroupApi.h`。分组实现只编译进 Groups.dll。关闭插件时先关闭相关窗口并恢复图标，再卸载 DLL。看护使用 EXE 内嵌的插件副本，避免锁住安装目录的 DLL。插件缺失时，`--list`、`--panel` 和紧急恢复可临时加载内嵌副本，不会重新安装插件。
 
-- 统一入口 `TrayGroupsPluginV3` 的声明在 `src/common/PluginApi.h`。独立扩展走 C ABI，提供 `start`、`stop`，声明设置时需 `reload`，声明命令时需 `invoke`，`notify` 可选，`native` 留空。宿主在 UI 线程调用，参数数组仅在回调期间有效。启动失败自行清理；停止时释放窗口、定时器和线程。插件同进程运行，不能隔离崩溃。
-- 七个项目 DLL 也导出 V3。分组、资源、截图、壁纸、SSHFS 和更新通过私有 `native` 适配器使用 `FeatureApi.h`，要求相同编译器和数据布局。这些 C++ 接口不是第三方 SDK。
+- 统一入口 `TrayGroupsPluginV3` 的声明在 `src/common/PluginApi.h`。独立扩展走 C ABI，提供 `start`、`stop`，声明设置时需 `reload`，声明命令时需 `invoke`，`notify` 可选，`native` 留空。在插件进程的窗口线程调用，参数数组仅在回调期间有效。启动失败自行清理；停止时释放窗口、定时器和线程。每个第三方扩展独占一个子进程；退出或超时不自动反复重启，修复后重新启用。进程隔离不限制同一用户的文件权限。
+- 项目 DLL 也导出 V3，仍在宿主进程运行。分组、资源、截图、壁纸、SSHFS 和更新通过私有 `native` 适配器使用 `FeatureApi.h`，要求相同编译器和数据布局。这些 C++ 接口不是第三方 SDK。
 - 既有 DLL 可单独构建。项目源码只改一个功能时，用 `-Name` 指定对应插件。自定义扩展用 `-Source` 指定源文件，文件名可使用英文字母、数字、下划线和短横线。默认输出目录为 `test/build/plugins/`。
 
 ```powershell
@@ -556,19 +564,19 @@ plugins:
 
 截图设置中的“截图间隔”支持 1–1440 分钟，在 `plugins.capture` 中保存为数字字段 `interval_minutes`，旧配置缺省为 10。按当地当天零点对齐：15 分钟为 00、15、30、45 分；90 分钟为 00:00、01:30、03:00……。间隔不整除一天（例如 7 分钟）时，末段在次日零点结束并重新对齐。保存后立即重新计算下次时间；锁屏和休眠错过的时点不补拍。
 
-运行 `build.ps1` 构建宿主及七个插件 DLL。截图源码在 `src/capture/`，截图测试在 `test/capture/`，所有新编译产物写入 `test/build/`。运行 `test/run-all.ps1` 执行全部测试。
+运行 `build.ps1` 构建宿主及发行清单中的各插件目录。截图源码在 `src/capture/`，截图测试在 `test/capture/`，所有新编译产物写入 `test/build/`。运行 `test/run-all.ps1` 执行全部测试。
 
-运行 `.\package.ps1 -Version v3.0.0` 生成 `.\TrayGroups-v3.0.0-windows-x64.zip`。便携包包含 `TrayGroups.exe`、`update.exe`、`plugins/` 下的七个 DLL、干净的默认模板 `defaults/groups.yml`、README 和两张 `resources/` 壁纸。YAML 模板位于 `defaults/`，不包含个人分组或恢复记录。升级时保留自己已有的配置和恢复文件。打包脚本检查文件是否齐全，并校验版本标签与 EXE 版本一致。
+运行 `.\package.ps1 -Version v3.1.0` 生成 `.\TrayGroups-v3.1.0-windows-x64.zip`。便携包包含 `TrayGroups.exe`、`update.exe`、`plugins/` 下的发行清单中的各插件目录、干净的默认模板 `defaults/groups.yml`、README 和两张 `resources/` 壁纸。YAML 模板位于 `defaults/`，不包含个人分组或恢复记录。升级时保留自己已有的配置和恢复文件。打包脚本检查文件是否齐全，并校验版本标签与 EXE 版本一致。
 
-提交到 `main` 的 PR、推送到 `main` 和推送 `v*` 标签都会通过 GitHub Actions 先构建和测试，通过后才打包。在对应运行页面的 Artifacts 中可下载 Windows 便携包。推送 `v*` 标签时会额外自动创建 Release，上传便携包、同一次构建的 `TrayGroups.exe`、`update.exe` 和 `TrayGroups-v3-update.txt`。更新清单只有一行，格式为 `v主版本.次版本.修订号 SHA256小写十六进制`。Release 需要仓库允许 Actions 的 `GITHUB_TOKEN` 写入内容。
+提交到 `main` 的 PR、推送到 `main` 和推送 `v*` 标签都会通过 GitHub Actions 先构建和测试，通过后才打包。在对应运行页面的 Artifacts 中可下载 Windows 便携包。推送 `v*` 标签时会额外自动创建 Release，上传便携包、同一次构建的 `TrayGroups.exe`、`update.exe` 和 `TrayGroups-packages.txt`。更新清单只有一行，格式为 `v主版本.次版本.修订号 SHA256小写十六进制`。Release 需要仓库允许 Actions 的 `GITHUB_TOKEN` 写入内容。
 
 发布约定：每次完成 bug 修复或新增功能，都必须递增版本号、验证后提交，并为该提交创建及推送 `v版本号` 标签，触发自动构建和 Release。bug 修复递增补丁版本（例如 `v1.1.2`），新增功能递增次版本（例如 `v1.7.2`）；修改 `src/common/AppVersion.h` 中的数字与文本版本即可同步 EXE 资源、启动日志和托盘提示。标签发布后不覆盖或复用，后续修复使用新版本。仅推送 `main` 不算完成上述发布流程。
 
-每次版本发布前，必须在本地 Windows 上以发布模式运行 `.\build.ps1`，再运行 `.\package.ps1 -Version v版本号`，生成 `.\TrayGroups-v版本号-windows-x64.zip`，方便本地自测，直接在项目根目录查找。ZIP 必须包含对应版本的 `TrayGroups.exe`、独立更新器、七个插件 DLL、默认模板 `defaults/groups.yml`、README 和两张带原图分辨率的壁纸；生成后校验包内容与 EXE 版本，并在发布说明中给出本地 ZIP 路径。更新版本号或包内文件后，重新生成本地 ZIP。
+每次版本发布前，必须在本地 Windows 上以发布模式运行 `.\build.ps1`，再运行 `.\package.ps1 -Version v版本号`，生成 `.\TrayGroups-v版本号-windows-x64.zip`，方便本地自测，直接在项目根目录查找。ZIP 必须包含对应版本的 `TrayGroups.exe`、独立更新器、发行清单中的各插件目录、默认模板 `defaults/groups.yml`、README 和两张带原图分辨率的壁纸；生成后校验包内容与 EXE 版本，并在发布说明中给出本地 ZIP 路径。更新版本号或包内文件后，重新生成本地 ZIP。
 
 GitHub Release 发布并验证通过后，更新 `C:\Small Soft\Tiny\TrayGroups\`。先用旧版 `TrayGroups.exe --stop` 正常退出，等待托盘图标恢复及主进程、恢复看护进程退出，将本次编译的 `test/build/update.exe` 放在安装目录，执行 `update.exe --install` 并确认新版本已启动。沿用安装目录中的 `groups.yml`、恢复记录、截图及壁纸资源。更新前后核对配置文件哈希。
 
-以本次版本为例，提交后执行 `git tag -a v3.0.0 -m "TrayGroups v3.0.0"`，再执行 `git push origin main v3.0.0`，最后确认 Actions 成功且 Release 的便携包可下载。
+以本次版本为例，提交后执行 `git tag -a v3.1.0 -m "TrayGroups v3.1.0"`，再执行 `git push origin main v3.1.0`，最后确认 Actions 成功且 Release 的便携包可下载。
 
 ## 本地调试日志
 

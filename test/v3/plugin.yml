@@ -17,3 +17,4 @@ settings:
     default: true
 commands:
   ping: 测试计数
+  crash: 测试异常退出

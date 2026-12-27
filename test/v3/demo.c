@@ -20,6 +20,8 @@ static BOOL WINAPI start(const TG_HostV3* host, const TG_Option* options, UINT s
     return TRUE;
 }
 static BOOL WINAPI invoke(LPCWSTR command) {
+    if (!wcscmp(command, L"crash"))
+        ExitProcess(42);
     if (wcscmp(command, L"ping"))
         return FALSE;
     return SetPropW(window, L"TrayGroups.Demo", (HANDLE)(INT_PTR)(visible ? count : 0));

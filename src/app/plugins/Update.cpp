@@ -15,7 +15,7 @@ static constexpr MenuAction commands[]{
     {IDC_CHECK_UPDATE, L"检查更新…", CheckForUpdates},
 };
 extern const Plugin UpdatePlugin{
-    .id      = PluginId::Update,
+    .id      = L"update",
     .actions = commands,
     .message = [](FeatureHost& app, UINT msg, WPARAM w, LPARAM) -> std::optional<LRESULT> {
         if (msg != Update::RequestExit)

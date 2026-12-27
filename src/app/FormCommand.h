@@ -1,5 +1,6 @@
 #pragma once
 #include "../capture/Format.h"
+#include "../update/UpdateProtocol.h"
 #include "Application.h"
 
 // 无界面入口只处理已声明的表单，不接受任意 YAML 路径。
@@ -66,8 +67,7 @@ Result Run(Application& app, const Fields& fields, T model, int count, wchar_t**
         config.Parse(tx.root);
         model = std::move(config.panel);
     } else if constexpr (std::is_same_v<T, Config::Node>) {
-        if (!spec->Values(plugin, model))
-            return Invalid;
+        model = plugin;
     } else {
         for (auto& f : fields)
             if (auto& value = node.At(f.key).value)
@@ -84,6 +84,16 @@ Result Run(Application& app, const Fields& fields, T model, int count, wchar_t**
             return Invalid;
         }
         node.Set(f->key, f->Get(model));
+    }
+    if constexpr (std::is_same_v<T, Config::Node>) {
+        Config::Node validated;
+        for (auto& field : fields) {
+            if ((model.fields.contains(field.key) && !model.At(field.key).value) || !field.Set(validated, field.Get(model))) {
+                output = L"{\"error\":" + Quote(field.key) + L"}";
+                return Invalid;
+            }
+        }
+        model = std::move(validated);
     }
     if constexpr (std::is_same_v<T, CaptureTimer::Preferences>) {
         if (auto bad = CaptureTimer::InvalidOutput(model.directory, model.format); bad && verb == L"set") {
@@ -104,7 +114,7 @@ Result Run(Application& app, const Fields& fields, T model, int count, wchar_t**
                 model.groupOrder            = std::move(app.tray.rules.config.panel.groupOrder);
                 app.tray.rules.config.panel = std::move(model);
                 app.panel.Close();
-            } else if (auto p = app.plugins.Enabled().Get(PluginId::Capture); p && p->reload)
+            } else if (auto p = app.plugins.Enabled().Get(L"capture"); p && p->reload)
                 p->reload(app, plugin);
             app.sheet.ReloadForm(panel ? AppearancePage : CapturePage, plugin);
             app.RefreshStatus();
@@ -140,7 +150,10 @@ inline Result Execute(Application& app, const Arguments& command, bool commit, w
             Config::Node profile;
             if (!Config::Read(app.tray.profilePath, profile))
                 return Failed;
-            output = app.plugins.List(profile);
+            HWND resident = FindWindowW(Update::HostClass, nullptr);
+            if (resident && _wcsicmp(ProcessPath(QueryProcess(WindowPid(resident))).c_str(), ExePath().c_str()))
+                resident = nullptr;
+            output = app.plugins.List(profile, resident);
             return Ok;
         }
         bool run = verb == L"run" && count == 4;
@@ -166,12 +179,15 @@ inline Result Execute(Application& app, const Arguments& command, bool commit, w
 }
 // 响应只返回固定状态码；接收端总是重新解析和校验请求。
 inline LRESULT Receive(Application& app, const COPYDATASTRUCT* packet) {
-    if (!packet || packet->dwData != Request || packet->cbData < 2 || packet->cbData > 65536 || packet->cbData % 2 || !packet->lpData)
+    if (!packet || (packet->dwData != Request && packet->dwData != Plugins::StatusRequest) || packet->cbData < 2 || packet->cbData > 65536 ||
+        packet->cbData % 2 || !packet->lpData)
         return Invalid;
     auto line = static_cast<const wchar_t*>(packet->lpData);
     auto n    = packet->cbData / sizeof(wchar_t);
     if (line[n - 1] || wcslen(line) != n - 1)
         return Invalid;
+    if (packet->dwData == Plugins::StatusRequest)
+        return app.plugins.Status(line);
     if (!app.Running() || !app.plugins.CanReconfigure(app))
         return Busy;
     wstring ignored;

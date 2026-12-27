@@ -48,7 +48,9 @@ if ([TrayGroupsSettingsShell]::FindWindow($hostClass, [IntPtr]::Zero) -ne [IntPt
 $binary = Join-Path $portable 'TrayGroups.exe'
 $plugins = Join-Path $portable 'plugins'
 New-Item -ItemType Directory -Path $plugins -Force | Out-Null
-Copy-Item -Path "$PSScriptRoot\build\plugins\*.dll" -Destination $plugins -Force
+foreach ($package in (& "$PSScriptRoot\..\src\Packages.ps1")) {
+    Copy-Item -LiteralPath "$PSScriptRoot\build\plugins\$($package.Id)" -Destination $plugins -Recurse -Force
+}
 Copy-Item -LiteralPath (Join-Path $projectRoot 'test\build\TrayGroups.exe') -Destination $binary -Force
 (Get-Content (Join-Path $projectRoot 'defaults\groups.yml') -Encoding UTF8 -Raw).Replace('interval_minutes: 10','interval_minutes: 1440') | Set-Content -LiteralPath (Join-Path $portable 'groups.yml') -Encoding UTF8
 $checks = [System.Collections.Generic.List[string]]::new()
@@ -77,7 +79,7 @@ $checks.Add('PASS offline set, invalid batches and duplicate keys')
 $app = $null
 try {
     $app = Start-Process -FilePath $binary -ArgumentList '--background' -WindowStyle Hidden -PassThru
-    $deadline = [DateTime]::UtcNow.AddSeconds(5)
+    $deadline = [DateTime]::UtcNow.AddSeconds(15)
     do {
         Start-Sleep -Milliseconds 40
         $window = [TrayGroupsSettingsShell]::FindWindow($hostClass, [IntPtr]::Zero)

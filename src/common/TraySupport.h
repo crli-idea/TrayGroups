@@ -4,6 +4,7 @@
 #include "tg/win32/NativeHandles.h"
 #include <cstdint>
 #include <string>
+#include <string_view>
 // 公共 UTF-8、路径及小型文本文件操作。这里只提供工具函数，不保存应用状态。
 namespace TraySupport {
 inline bool Fail(std::wstring& error, const std::wstring& message) {
@@ -28,6 +29,18 @@ inline std::wstring Lower(std::wstring s) {
     if (!s.empty())
         CharLowerBuffW(&s[0], (DWORD)s.size());
     return s;
+}
+// Internal line records always terminate with LF. Reject truncated input.
+template <class Visitor> bool ReadPairs(std::wstring_view text, wchar_t separator, Visitor visit) {
+    while (!text.empty()) {
+        auto end   = text.find(L'\n');
+        auto line  = text.substr(0, end);
+        auto split = line.find(separator);
+        if (end == text.npos || !split || split == line.npos || !visit(std::wstring(line.substr(0, split)), std::wstring(line.substr(split + 1))))
+            return false;
+        text.remove_prefix(end + 1);
+    }
+    return true;
 }
 inline std::wstring Trim(const std::wstring& s) {
     size_t a = s.find_first_not_of(L" \t\r\n");
@@ -102,9 +115,9 @@ class PendingFile {
         if (!temp.empty())
             return false;
         // 一笔回滚中的事务可能仍持有旧临时文件，不能只用时钟区分同一进程内的提交。
-        static volatile LONG sequence = 0;
-        auto name = target + L"." + std::to_wstring(GetCurrentProcessId()) + L"." + std::to_wstring(GetTickCount64()) + L"." +
-                    std::to_wstring(InterlockedIncrement(&sequence)) + L".tmp";
+        static volatile LONG  sequence = 0;
+        auto                  name     = target + L"." + std::to_wstring(GetCurrentProcessId()) + L"." + std::to_wstring(GetTickCount64()) + L"." +
+                                         std::to_wstring(InterlockedIncrement(&sequence)) + L".tmp";
         NativeHandles::Handle file(CreateFileW(name.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, nullptr));
         if (!file)
             return false;

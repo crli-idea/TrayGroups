@@ -1,4 +1,5 @@
 #pragma once
+#include "../common/Bundle.h"
 #include "../config/PortableIni.h"
 #include "../config/Profile.h"
 #include "../config/TrayConfig.h"
@@ -78,5 +79,36 @@ inline bool Prepare(const wstring& root, Config::Transaction& tx, wstring& error
         return true;
     tx.root = Import(ini);
     return tx.Prepare(error);
+}
+// Retire only a flat DLL whose contents exactly match the previous EXE.
+inline void ArchiveFlatModules(const wstring& root) {
+    auto                                        backup = root + L"\\data\\backup\\";
+    NativeHandles::Unique<HMODULE, FreeLibrary> old(
+        LoadLibraryExW((backup + L"TrayGroups-previous.exe").c_str(), nullptr, LOAD_LIBRARY_AS_DATAFILE | LOAD_LIBRARY_AS_IMAGE_RESOURCE));
+    if (!old)
+        return;
+    NativeHandles::Unique<HMODULE, FreeLibrary> current(
+        LoadLibraryExW((root + L"\\TrayGroups.exe").c_str(), nullptr, LOAD_LIBRARY_AS_DATAFILE | LOAD_LIBRARY_AS_IMAGE_RESOURCE));
+    if (!current)
+        return;
+    auto packages = Bundle::Catalog(current);
+    for (UINT id = 302; id <= 308; ++id) {
+        auto data = Bundle::Bytes(old, id);
+        if (data.empty())
+            continue;
+        for (auto& package : packages) {
+            auto                  path = root + L"\\plugins\\" + package.id + L".dll";
+            NativeHandles::Handle file(CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING,
+                                                   FILE_FLAG_OPEN_REPARSE_POINT, nullptr));
+            if (!file || GetFileSize(file, nullptr) != data.size())
+                continue;
+            std::string disk(data.size(), 0);
+            DWORD       read{};
+            if (ReadFile(file, disk.data(), DWORD(disk.size()), &read, nullptr) && read == disk.size() && data == disk) {
+                MoveFileW(path.c_str(), (backup + package.id + L"-flat.dll").c_str());
+                break;
+            }
+        }
+    }
 }
 } // namespace Migration

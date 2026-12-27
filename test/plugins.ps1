@@ -4,7 +4,8 @@ $root = Join-Path $build ('plugins-test\' + [guid]::NewGuid().ToString('N'))
 $exe = Join-Path $root 'TrayGroups.exe'
 $ini = Join-Path $root 'groups.yml'
 $dir = Join-Path $root 'plugins'
-$commands = [ordered]@{TrayIcon=3200; Groups=3100; Resources=3101; Capture=3102; Wallpaper=3103; Sshfs=3104; Update=3105}
+$commands = [ordered]@{}
+foreach ($package in (& "$PSScriptRoot\..\src\Packages.ps1")) { $commands[$package.Name]=3100+$commands.Count }
 if (!('TrayGroupsDllTest' -as [type])) {
     Add-Type @"
 using System;
@@ -43,7 +44,13 @@ function Send-HostCommand([int]$command, [int]$message=273) {
 function Check-Module([string]$name,[bool]$expected) {
     $app.Refresh()
     if ($app.HasExited) { throw "Host exited with code $($app.ExitCode) during $name" }
-    $loaded = @($app.Modules | Where-Object FileName -eq (Join-Path $dir "$name.dll")).Count
+    $path=if ($commands.Contains($name)) { "$dir\$name\$name.dll" } else { "$dir\$name.dll" }
+    $loaded = @($app.Modules | Where-Object FileName -eq $path).Count
+    if (!$commands.Contains($name)) {
+        if ($loaded) {throw "Extension leaked into the resident process: $name"}
+        $loaded = @(Get-Process -Name TrayGroups -ErrorAction SilentlyContinue | Where-Object {$_.Id -ne $app.Id -and $_.Path -eq $exe} |
+            ForEach-Object {$_.Modules} | Where-Object FileName -eq $path).Count
+    }
     if ($loaded -ne [int]$expected) { throw "$name loaded=$loaded expected=$expected" }
 }
 function Start-Fixture {
@@ -55,7 +62,11 @@ function Start-Fixture {
         $script:window = Find-HostWindow
     } while ($window -eq [IntPtr]::Zero -and !$app.HasExited -and [DateTime]::UtcNow -lt $until)
     if ($window -eq [IntPtr]::Zero) {throw 'Production fixture failed to start'}
-    if (!$app.WaitForInputIdle(8000)) { throw 'Host still starting' }
+    $until = [DateTime]::UtcNow.AddSeconds(18)
+    while (![TrayGroupsDllTest]::GetProp($window,'TrayGroups.Ready').ToInt64()) {
+        if ($app.HasExited -or [DateTime]::UtcNow -gt $until) {throw 'Host did not finish plugin startup'}
+        Start-Sleep -Milliseconds 50
+    }
     Send-HostCommand 0 0
 }
 function Stop-Fixture {
@@ -67,7 +78,7 @@ function Stop-Fixture {
 New-Item -ItemType Directory -Path $root -Force | Out-Null
 Copy-Item (Join-Path $build 'TrayGroups.exe') $exe
 New-Item -ItemType Directory -Path $dir -Force | Out-Null
-foreach ($name in $commands.Keys) { Copy-Item -LiteralPath "$build\plugins\$name.dll" -Destination $dir }
+foreach ($name in $commands.Keys) { Copy-Item -LiteralPath "$build\plugins\$name" -Destination $dir -Recurse }
 $fixture = & "$PSScriptRoot\..\build-plugin.ps1" -Source "$PSScriptRoot\PluginFixture.cpp" -OutputDirectory $root
 @"
 host:
@@ -116,8 +127,8 @@ try {
     foreach ($name in $commands.Keys) {
         Send-HostCommand $commands[$name]
         Check-Module $name $false
-        $dll = Join-Path $dir "$name.dll"
-        Copy-Item -LiteralPath (Join-Path $build "plugins\$name.dll") -Destination $dll -Force
+        $dll = Join-Path $dir "$name\$name.dll"
+        Copy-Item -LiteralPath (Join-Path $build "plugins\$name\$name.dll") -Destination $dll -Force
         "PASS unload and replace $name.dll"
     }
     Stop-Fixture
@@ -126,14 +137,14 @@ try {
     if (!(Get-Content -LiteralPath $ini -Encoding UTF8 -Raw).Contains('interval_minutes: 1440 # preserve')) {throw 'Plugin switch lost comment'}
     'PASS all seven disabled settings persist across restart'
     # A wrong DLL under a trusted filename must not run its start hook.
-    $update = Join-Path $dir 'Update.dll'
+    $update = Join-Path $dir 'update\Update.dll'
     Copy-Item -LiteralPath $fixture -Destination $update -Force
     (Get-Content -LiteralPath $ini -Encoding UTF8 -Raw) -replace '(update:\s+enabled: )false','$1true'  | Set-Content -LiteralPath $ini -Encoding UTF8
     Send-HostCommand 0 0x8004
     Check-Module Update $false
     if ([TrayGroupsDllTest]::GetProp($window,'TrayGroups.PluginFixture') -ne [IntPtr]::Zero) { throw 'Unexpected external start' }
     (Get-Content -LiteralPath $ini -Encoding UTF8 -Raw) -replace '(update:\s+enabled: )true','$1false'  | Set-Content -LiteralPath $ini -Encoding UTF8
-    Copy-Item -LiteralPath (Join-Path $build 'plugins\Update.dll') -Destination $update -Force
+    Copy-Item -LiteralPath (Join-Path $build 'plugins\update\Update.dll') -Destination $update -Force
     'PASS incompatible DLL rejected without disabling the host'
     Send-HostCommand 1
     foreach ($name in $commands.Keys) {
@@ -156,7 +167,7 @@ api: 3
 "@ | Set-Content -Encoding UTF8 -LiteralPath "$pluginFolder\plugin.yml"
     Send-HostCommand 0 0x8004
     Check-Module 'pluginfixture\PluginFixture' $false
-    Send-HostCommand 3201
+    Send-HostCommand 3107
     Check-Module 'pluginfixture\PluginFixture' $true
     if ([TrayGroupsDllTest]::GetProp($window,'TrayGroups.PluginFixture') -ne $window) { throw 'Start hook missing' }
     function Check-Hooks([int]$start, [int]$reload, [int]$stop) {
@@ -171,7 +182,7 @@ api: 3
     Check-Hooks 1 0 0
     Send-HostCommand 0 0x8004
     Check-Hooks 1 1 0
-    Send-HostCommand 3201
+    Send-HostCommand 3107
     Check-Module 'pluginfixture\PluginFixture' $false
     Check-Hooks 1 1 1
     if (![TrayGroupsDllTest]::SetProp($window, 'Fixture.Reject', [IntPtr]1)) { throw 'Cannot arm start failure' }
@@ -186,7 +197,7 @@ api: 3
     Send-HostCommand 0 0x8004
     Check-Module 'pluginfixture\PluginFixture' $true
     Check-Hooks 3 1 1
-    Send-HostCommand 3201
+    Send-HostCommand 3107
     Check-Hooks 3 1 2
     'PASS only started extensions receive reload and stop; failed start can be retried without duplicate callbacks'
     if ([TrayGroupsDllTest]::GetProp($window,'TrayGroups.PluginFixture') -ne [IntPtr]::Zero) { throw 'Stop hook missing' }
@@ -196,11 +207,11 @@ api: 3
     Send-HostCommand 0 0x8004
     Rename-Item -LiteralPath "$pluginFolder\disabled.yml" -NewName 'plugin.yml'
     Send-HostCommand 0 0x8004
-    Send-HostCommand 3201
+    Send-HostCommand 3107
     Check-Module 'pluginfixture\PluginFixture' $false
-    Send-HostCommand 3202
+    Send-HostCommand 3108
     Check-Module 'pluginfixture\PluginFixture' $true
-    Send-HostCommand 3202
+    Send-HostCommand 3108
     Check-Module 'pluginfixture\PluginFixture' $false
     'PASS removed extension command does not address a replacement DLL'
     . "$PSScriptRoot\v3.ps1" -Fixture $root
@@ -221,7 +232,7 @@ api: 3
     $dialog = [IntPtr]::Zero
     try {
         foreach ($button in 2,1) {
-            if (![TrayGroupsDllTest]::PostMessage($window,273,[IntPtr]3204,[IntPtr]::Zero)) { throw 'Missing settings command' }
+            if (![TrayGroupsDllTest]::PostMessage($window,273,[IntPtr]3110,[IntPtr]::Zero)) { throw 'Missing settings command' }
             $until = [DateTime]::UtcNow.AddSeconds(3)
             do {
                 Start-Sleep -Milliseconds 40
@@ -251,6 +262,13 @@ api: 3
     Stop-Fixture
     Start-Fixture
     Check-Demo 23 10
+    $null = Invoke-Tg '--plugin run demo crash' 2
+    $state=Invoke-Tg '--plugin list' | Where-Object id -eq 'demo'
+    if ($state.state -ne 'failed' -or $state.enabled -or !$state.configured) {throw 'Crashed worker status incorrect'}
+    Check-Module Capture $true
+    $null = Invoke-Tg '--plugin enable demo'
+    Check-Demo 23
+    'PASS extension crash leaves Capture and host running; explicit retry restarts only that extension'
     Stop-Fixture
     $manifest.Replace('version: 1.0.0','version: 1.0.1') | Set-Content -LiteralPath $demoFile -Encoding UTF8
     Start-Fixture
