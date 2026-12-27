@@ -1,5 +1,6 @@
 #include "../common/Win32.h"
 
+#include "../capture/Format.h"
 #include "../common/AppVersion.h"
 #include "../common/DebugLog.h"
 #include "../common/tg/win32/Controls.h"
@@ -80,6 +81,14 @@ namespace {
 constexpr tg::win32::Form panelForm{TrayConfig::PanelFields,
                                     {IDC_PANEL_WIDTH, IDC_PANEL_ICON_SIZE, IDC_PANEL_COLUMNS, IDC_PANEL_NAMES, IDC_PANEL_CAPTURE},
                                     {IDC_WIDTH_SLIDER, IDC_SIZE_SLIDER}};
+void                      PreviewName(HWND page, const std::wstring& format) {
+    SYSTEMTIME now;
+    GetLocalTime(&now);
+    auto name = format.empty() ? std::wstring{} : CaptureTimer::FormatName(format, now);
+    auto text = name.empty() ? L"文件名格式无效，请使用 HH-mm 等格式。"
+                             : L"合成截图示例：" + CaptureTimer::FormatName(L"yyyy-MM-dd", now) + L"\\" + name + L".png";
+    SetDlgItemTextW(page, IDC_FORM_NOTE, text.c_str());
+}
 constexpr tg::win32::Form captureForm{CaptureTimer::Fields,
                                       {IDC_CAPTURE_INTERVAL, IDC_CAPTURE_DIRECTORY, IDC_CAPTURE_FORMAT},
                                       {0, IDC_CAPTURE_BROWSE}};
@@ -240,6 +249,12 @@ INT_PTR SettingsWindow::Command(HWND page, WPARAM w) {
             bool changed = page == pages[AppearancePage] ? panelForm.Changed(page, w) : captureForm.Changed(page, w);
             if (!changed)
                 return FALSE;
+            if (LOWORD(w) == IDC_CAPTURE_FORMAT) {
+                auto box = GetDlgItem(page, IDC_CAPTURE_FORMAT);
+                if (HIWORD(w) == CBN_SELCHANGE)
+                    ComboBox_SetCurSel(box, ComboBox_GetCurSel(box));
+                PreviewName(page, captureForm.Text(box));
+            }
             SetDlgItemTextW(page, IDC_FORM_ERROR, L"");
         } else if (HIWORD(w) != EN_CHANGE)
             return FALSE;
@@ -304,6 +319,7 @@ void SettingsWindow::ReloadForm(int tab, const Config::Node& plugin) {
         edit.baseline[L"plugins"][L"capture"] = plugin;
         edit.capture                          = edit.plugins.Capture()->preferences();
         captureForm.Load(page, edit.capture);
+        PreviewName(page, edit.capture.format);
     } else {
         edit.baseline[L"plugins"][L"groups"][L"panel"] = plugin.At(L"panel");
         edit.draft.config.panel                        = session->rules.config.panel;
@@ -326,8 +342,10 @@ void SettingsWindow::Reload(bool restoreOnly) {
             edit.capture = edit.plugins.Capture()->preferences();
         if (auto page = pages[AppearancePage])
             panelForm.Load(page, edit.draft.config.panel);
-        if (auto page = pages[CapturePage])
+        if (auto page = pages[CapturePage]) {
             captureForm.Load(page, edit.capture);
+            PreviewName(page, edit.capture.format);
+        }
     }
     if (pages[GroupsPage])
         Fill();

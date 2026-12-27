@@ -9,8 +9,8 @@ void WINAPI Notify(UINT event, WPARAM, LPARAM) {
     if (event == TG_EVENT_RELOAD)
         Count(L"Fixture.Reload");
 }
-BOOL WINAPI Start(const TG_HostV1* host) {
-    if (host->size < sizeof(TG_HostV1) || host->abi != TG_ABI_V1)
+BOOL WINAPI Start(const TG_HostV3* host,const TG_Option*,UINT) {
+    if (host->size < sizeof(TG_HostV3) || host->abi != TG_ABI_V3)
         return FALSE;
     window = host->window;
     Count(L"Fixture.Start");
@@ -24,7 +24,7 @@ void WINAPI Stop() {
 }
 } // namespace
 
-extern "C" __declspec(dllexport) const TG_PluginV1* WINAPI TrayGroupsPluginV1() {
-    static const TG_PluginV1 plugin{sizeof(TG_PluginV1), TG_ABI_V1, Start, Stop, Notify};
+extern "C" __declspec(dllexport) const TG_PluginV3* WINAPI TrayGroupsPluginV3() {
+    static const TG_PluginV3 plugin{sizeof(TG_PluginV3), TG_ABI_V3,L"pluginfixture",L"1.0.0", Start, Stop, Notify};
     return &plugin;
 }

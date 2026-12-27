@@ -72,13 +72,16 @@ static ULONGLONG Next(ULONGLONG ticks) {
     auto                elapsed = ticks % day;
     return ticks - elapsed + std::min(day, (elapsed / step + 1) * step);
 }
+static void ResolveDirectory(Preferences& next) {
+    if (!next.directory.starts_with(L"\\\\") && !(next.directory.size() > 1 && next.directory[1] == L':'))
+        next.directory = root + L"\\" + next.directory;
+}
 static Preferences ReadPreferences(const Config::Node& options) {
     Preferences next;
     for (auto& field : Fields)
         if (auto& value = options.At(field.key).value)
             field.Set(next, *value);
-    if (!next.directory.starts_with(L"\\\\") && !(next.directory.size() > 1 && next.directory[1] == L':'))
-        next.directory = root + L"\\" + next.directory;
+    ResolveDirectory(next);
     return next;
 }
 static bool DesktopAvailable() {
@@ -305,16 +308,10 @@ bool IsBusy() {
 }
 static bool StagePreferences(const Preferences& value, Config::Node& options, std::wstring& error) {
     error.clear();
-    SYSTEMTIME now;
-    GetLocalTime(&now);
     if (!ValidInterval(value.intervalMinutes))
         return TraySupport::Fail(error, L"截图间隔请输入 1 到 1440 分钟。");
-    if (!ValidDirectory(value.directory) || value.directory.size() < 3 ||
-        (value.directory[1] != L':' && value.directory.compare(0, 2, L"\\\\") != 0) || FormatName(value.format, now).empty())
-        return TraySupport::Fail(error, L"请输入完整保存路径，以及 HH-mm、HH-mm-ss 等文件名格式。");
-    if (value.directory.find_first_of(L"\r\n") != std::wstring::npos || value.format.find_first_of(L"\r\n") != std::wstring::npos ||
-        !MakeDirectories(value.directory))
-        return TraySupport::Fail(error, L"截图目录或设置无效。");
+    if (InvalidOutput(value.directory, value.format))
+        return TraySupport::Fail(error, L"请输入有效的保存路径和文件名格式，例如 Captures 和 HH-mm。");
     auto saved      = value;
     saved.directory = TraySupport::RelativeTo(root, value.directory);
     for (auto& field : Fields)
@@ -392,6 +389,7 @@ void Shutdown() {
 const CaptureApi api{[] { return settings; }, StagePreferences,
                      [](const Preferences& next) {
                          settings = next;
+                         ResolveDirectory(settings);
                          Reschedule();
                      },
                      StatusText, [] { return capturePeak.load(); }};

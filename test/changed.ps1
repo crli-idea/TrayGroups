@@ -50,7 +50,7 @@ foreach ($name in $selected) {
     if ($LASTEXITCODE) { throw "$name DLL check failed: $LASTEXITCODE" }
     if ($name -eq 'Update') {
         & "$project\build.ps1" -UpdaterOnly
-        & "$PSScriptRoot\update.ps1" -Executable $smoke
+        & "$PSScriptRoot\update.ps1"
     }
     elseif ($tests[$name]) { & "$PSScriptRoot\$($tests[$name]).ps1" }
     if ($name -eq 'Groups') { & "$PSScriptRoot\core-modules.ps1" }

@@ -1,11 +1,13 @@
 #pragma once
 #include "../common/Win32.h"
 
-#include "../common/tg/win32/NativeHandles.h"
 #include "../common/PluginApi.h"
+#include "../common/tg/win32/NativeHandles.h"
 #include "FeatureApi.h"
+#include "Manifest.h"
 #include <array>
 #include <map>
+#include <memory>
 
 struct Application;
 struct PanelWindow;
@@ -42,8 +44,10 @@ class Plugins {
         UINT                                        command;
         NativeHandles::Unique<HMODULE, FreeLibrary> library{};
         const Plugin*                               feature{};
-        const TG_PluginV1*                          extension{};
+        const TG_PluginV3*                          extension{};
         State                                       state{};
+        std::unique_ptr<Extensions::Manifest>       manifest;
+        Config::Node                                values;
         size_t                                      Index() const { return command - PluginToggleBase; }
         PluginId                                    Id() const { return static_cast<PluginId>(Index()); }
         bool                                        External() const { return command >= TrayIconToggle; }
@@ -67,9 +71,10 @@ class Plugins {
     UINT                           nextCommand = TrayIconToggle + 1;
     PluginSet                      enabled;
     unsigned                       calls{};
-    bool                           initialized{};
+    bool                           initialized{}, editing{};
+    void                           Editor(Application& app, const Extensions::Manifest& spec);
     void                           Publish(Application& app, PluginSet next, const Config::Node& profile, bool reload);
-    void                           Toggle(Application& app, Module& item);
+    bool                           Toggle(Application& app, Module& item, std::optional<bool> requested = {});
 
   public:
     Plugins();
@@ -80,18 +85,24 @@ class Plugins {
         explicit Call(Plugins& plugins) : owner(plugins) { ++owner.calls; }
         ~Call() { --owner.calls; }
     };
-    const PluginSet&       Enabled() const { return enabled; }
-    std::optional<int>     Helper(Application& app, const std::wstring& args);
-    void                   Scan(const std::wstring& root);
-    void                   Configure(Application& app, const Config::Node& profile, bool reload);
-    void                   AppendToMenu(HMENU menu) const;
-    void                   PopulatePanel(PanelWindow& panel) const;
-    void                   Command(Application& app, UINT command);
-    std::optional<LRESULT> Message(Application& app, UINT msg, WPARAM w, LPARAM l);
-    void                   Notify(UINT event, WPARAM w = 0, LPARAM l = 0);
-    bool                   TrayActive() const;
-    bool                   Busy() const;
-    bool                   CanReconfigure(const Application& app) const;
-    void                   PrepareStop();
-    void                   Shutdown();
+    const PluginSet&            Enabled() const { return enabled; }
+    std::optional<int>          Helper(Application& app, const std::wstring& args);
+    const Extensions::Manifest* Find(const std::wstring& id) const;
+    std::wstring                List(const Config::Node& profile) const;
+    bool                        Invoke(const std::wstring& id, const std::wstring& action);
+    bool                        Switch(Application& app, const std::wstring& id, bool on);
+    void                        Changed(const std::wstring& id, const Config::Node& node);
+    bool                        Editing() const { return editing; }
+    void                        Scan(const std::wstring& root);
+    void                        Configure(Application& app, const Config::Node& profile, bool reload);
+    void                        AppendToMenu(HMENU menu) const;
+    void                        PopulatePanel(PanelWindow& panel) const;
+    void                        Command(Application& app, UINT command);
+    std::optional<LRESULT>      Message(Application& app, UINT msg, WPARAM w, LPARAM l);
+    void                        Notify(UINT event, WPARAM w = 0, LPARAM l = 0);
+    bool                        TrayActive() const;
+    bool                        Busy() const;
+    bool                        CanReconfigure(const Application& app) const;
+    void                        PrepareStop();
+    void                        Shutdown();
 };

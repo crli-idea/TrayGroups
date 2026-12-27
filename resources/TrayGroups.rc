@@ -1,8 +1,7 @@
 #include <windows.h>
 #include "../src/common/AppVersion.h"
 309 RCDATA "../defaults/groups.yml"
-#ifdef EMBED_UPDATER
-301 RCDATA "../test/build/TrayGroups.Update.exe"
+#ifdef EMBED_PLUGINS
 302 RCDATA "../test/build/plugins/TrayIcon.dll"
 303 RCDATA "../test/build/plugins/Groups.dll"
 304 RCDATA "../test/build/plugins/Capture.dll"
@@ -39,6 +38,16 @@ END
 #include <commctrl.h>
 #include "../src/ui/TraySettingsIds.h"
 
+
+IDD_PLUGIN_FORM DIALOGEX 0, 0, 344, 218
+STYLE DS_SHELLFONT | DS_MODALFRAME | DS_CENTER | WS_POPUP | WS_CAPTION | WS_SYSMENU
+CAPTION "插件设置"
+FONT 9, "Segoe UI", 400, 0, 1
+BEGIN
+    LTEXT "", IDC_FORM_ERROR, 14, 166, 316, 20, SS_NOPREFIX
+    DEFPUSHBUTTON "确定", IDOK, 222, 190, 51, 18
+    PUSHBUTTON "取消", IDCANCEL, 279, 190, 51, 18
+END
 
 IDD_FOLDER DIALOGEX 0, 0, 302, 211
 STYLE DS_SHELLFONT | DS_MODALFRAME | DS_CENTER | WS_POPUP | WS_CAPTION | WS_SYSMENU
@@ -128,7 +137,7 @@ CAPTION "截图"
 FONT 9, "Segoe UI", 400, 0, 1
 BEGIN
     LTEXT "定时截图", IDC_FORM_TITLE, 14, 8, 316, 16
-    LTEXT "将所有屏幕合成一张 PNG，按日期分文件夹保存。", IDC_FORM_NOTE, 14, 26, 316, 12
+    LTEXT "将所有屏幕合成一张 PNG，按日期分文件夹保存。", IDC_FORM_NOTE, 14, 26, 316, 12, SS_NOPREFIX | SS_PATHELLIPSIS
     LTEXT "", IDC_CAPTURE_STATUS, 14, 145, 316, 22, SS_NOPREFIX
     LTEXT "", IDC_FORM_ERROR, 14, 173, 316, 17, SS_NOPREFIX
     PUSHBUTTON "立即截图", IDC_CAPTURE_NOW, 14, 195, 62, 18
@@ -187,7 +196,7 @@ BEGIN
     LTEXT "托盘分组、定时截图和多屏壁纸", -1, 48, 32, 190, 12
     GROUPBOX "便携配置", -1, 5, 60, 334, 116
     LTEXT "所有设置", -1, 15, 78, 83, 12
-    LTEXT "groups.ini", -1, 102, 78, 225, 12
+    LTEXT "groups.yml", -1, 102, 78, 225, 12
     LTEXT "默认截图目录", -1, 15, 98, 83, 12
     LTEXT "Captures/", -1, 102, 98, 225, 12
     LTEXT "日志与备份", -1, 15, 118, 83, 12

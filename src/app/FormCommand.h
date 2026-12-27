@@ -2,7 +2,7 @@
 #include "../capture/Format.h"
 #include "Application.h"
 
-// 无界面入口只处理这两张已声明的表单，不接受任意 YAML 路径。
+// 无界面入口只处理已声明的表单，不接受任意 YAML 路径。
 namespace FormCommand {
 using namespace TraySupport;
 using std::wstring;
@@ -12,8 +12,9 @@ inline wstring Quote(const wstring& s) {
     return Json(s, true);
 }
 
-template <class T, size_t N>
-Result Run(Application& app, const tg::ui::Field<T> (&fields)[N], T model, int count, wchar_t** args, bool commit, wstring& output) {
+template <class T, class Fields>
+Result Run(Application& app, const Fields& fields, T model, int count, wchar_t** args, bool commit, wstring& output,
+           const Extensions::Manifest* spec = nullptr) {
     wstring verb    = args[2];
     bool    preview = count > 3 && !wcscmp(args[3], L"--dry-run");
     if (commit && (verb != L"set" || preview))
@@ -58,12 +59,15 @@ Result Run(Application& app, const tg::ui::Field<T> (&fields)[N], T model, int c
     Config::Transaction tx(app.tray.profilePath);
     if (!tx.Valid())
         return Failed;
-    auto& plugin = tx.root[L"plugins"][panel ? L"groups" : L"capture"];
+    auto& plugin = tx.root[L"plugins"][spec ? spec->id : (panel ? L"groups" : L"capture")];
     auto& node   = panel ? plugin[L"panel"] : plugin;
     if constexpr (panel) {
         TrayConfig::Settings config;
         config.Parse(tx.root);
         model = std::move(config.panel);
+    } else if constexpr (std::is_same_v<T, Config::Node>) {
+        if (!spec->Values(plugin, model))
+            return Invalid;
     } else {
         for (auto& f : fields)
             if (auto& value = node.At(f.key).value)
@@ -74,22 +78,16 @@ Result Run(Application& app, const tg::ui::Field<T> (&fields)[N], T model, int c
         wstring param = args[i];
         auto    pos   = param.find(L'=');
         auto    key   = param.substr(0, pos);
-        auto    f     = std::ranges::find(fields, key, &tg::ui::Field<T>::key);
+        auto    f     = std::ranges::find_if(fields, [&](const auto& f) { return key == f.key; });
         if (pos == param.npos || f == std::end(fields) || !keys.insert(key).second || !f->Set(model, Trim(param.substr(pos + 1)))) {
             output = L"{\"error\":" + Quote(key) + L"}";
             return Invalid;
         }
         node.Set(f->key, f->Get(model));
     }
-    if constexpr (!panel) {
-        SYSTEMTIME t;
-        GetLocalTime(&t);
-        if (verb == L"set" && !CaptureTimer::ValidDirectory(model.directory)) {
-            output = L"{\"error\":\"output_directory\"}";
-            return Invalid;
-        }
-        if (verb == L"set" && CaptureTimer::FormatName(model.format, t).empty()) {
-            output = L"{\"error\":\"file_name_format\"}";
+    if constexpr (std::is_same_v<T, CaptureTimer::Preferences>) {
+        if (auto bad = CaptureTimer::InvalidOutput(model.directory, model.format); bad && verb == L"set") {
+            output = L"{\"error\":" + Quote(bad) + L"}";
             return Invalid;
         }
     }
@@ -98,7 +96,11 @@ Result Run(Application& app, const tg::ui::Field<T> (&fields)[N], T model, int c
         if (GetFileAttributesW(app.tray.profilePath.c_str()) == INVALID_FILE_ATTRIBUTES || !tx.Save(error))
             return Failed;
         if (app.window) {
-            if constexpr (panel) {
+            Plugins::Call guard(app.plugins);
+            if constexpr (std::is_same_v<T, Config::Node>) {
+                app.plugins.Changed(spec->id, model);
+                return Ok;
+            } else if constexpr (panel) {
                 model.groupOrder            = std::move(app.tray.rules.config.panel.groupOrder);
                 app.tray.rules.config.panel = std::move(model);
                 app.panel.Close();
@@ -125,17 +127,41 @@ struct Arguments {
     explicit Arguments(const wchar_t* line) : args(CommandLineToArgvW(line, &count)) {}
     ~Arguments() { LocalFree(args); }
     Arguments(const Arguments&) = delete;
-    bool Writes() const { return count > 3 && !wcscmp(args[2], L"set") && wcscmp(args[3], L"--dry-run"); }
+    bool Plugin() const { return count >= 2 && !wcscmp(args[0], L"--plugin"); }
+    bool Writes() const { return Plugin() ? count > 2 : count > 3 && !wcscmp(args[2], L"set") && wcscmp(args[3], L"--dry-run"); }
 };
 inline Result Execute(Application& app, const Arguments& command, bool commit, wstring& output) {
     auto args  = command.args;
     auto count = command.count;
+    if (command.Plugin()) {
+        app.plugins.Scan(app.tray.root);
+        wstring verb = args[1];
+        if (count == 2 && verb == L"list" && !commit) {
+            Config::Node profile;
+            if (!Config::Read(app.tray.profilePath, profile))
+                return Failed;
+            output = app.plugins.List(profile);
+            return Ok;
+        }
+        bool run = verb == L"run" && count == 4;
+        if (!run && !(count == 3 && (verb == L"enable" || verb == L"disable")))
+            return Invalid;
+        if (!commit)
+            return Ok;
+        if (!app.window)
+            return Busy;
+        return (run ? app.plugins.Invoke(args[2], args[3]) : app.plugins.Switch(app, args[2], verb == L"enable")) ? Ok : Invalid;
+    }
     if (count < 3 || wcscmp(args[0], L"--form"))
         return Invalid;
     if (!wcscmp(args[1], L"capture"))
         return Run(app, CaptureTimer::Fields, CaptureTimer::Preferences{}, count, args, commit, output);
     if (!wcscmp(args[1], L"panel"))
         return Run(app, TrayConfig::PanelFields, TrayConfig::Panel{}, count, args, commit, output);
+    app.plugins.Scan(app.tray.root);
+    auto spec = app.plugins.Find(args[1]);
+    if (spec && !spec->fields.empty())
+        return Run(app, spec->fields, Config::Node{}, count, args, commit, output, spec);
     return Invalid;
 }
 // 响应只返回固定状态码；接收端总是重新解析和校验请求。
@@ -148,8 +174,7 @@ inline LRESULT Receive(Application& app, const COPYDATASTRUCT* packet) {
         return Invalid;
     if (!app.Running() || !app.plugins.CanReconfigure(app))
         return Busy;
-    Plugins::Call guard(app.plugins);
-    wstring       ignored;
+    wstring ignored;
     return Execute(app, Arguments(line), true, ignored);
 }
 inline int Dispatch(Application& app, const wstring& line, HWND existing) {
@@ -171,12 +196,14 @@ inline int Dispatch(Application& app, const wstring& line, HWND existing) {
                 else
                     result = (Result)reply;
             }
-        } else {
+        } else if (command.Plugin())
+            result = Busy;
+        else {
             InstanceLock lock(1000);
             result = lock.acquired ? Execute(app, command, true, output) : Busy;
         }
         if (result == Ok)
-            output = L"{\"saved\":true}";
+            output = command.Plugin() ? L"{\"ok\":true}" : L"{\"saved\":true}";
     }
     if (output.empty())
         output = result == Busy ? L"{\"error\":\"busy\"}" : result == Failed ? L"{\"error\":\"unconfirmed\"}" : L"{\"error\":\"invalid arguments\"}";

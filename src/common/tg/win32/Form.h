@@ -7,11 +7,13 @@
 
 namespace tg::win32 {
 // 所有控件由父窗口持有。辅助控件的 ID 由调用方分配，避免和现有资源冲突。
-template <class T, size_t N> struct Form {
+template <class T, size_t N, class Field = ui::Field<T>> struct Form {
     using Control = ui::Control;
-    const ui::Field<T> (&fields)[N];
-    std::array<int, N> ids, auxiliary{};
-    bool               Create(HWND page, int top, bool (*enabled)(HWND, std::wstring_view) = nullptr) const {
+    std::span<const Field> fields;
+    std::array<int, N>     ids, auxiliary{};
+    bool                   Create(HWND page, int top, bool (*enabled)(HWND, std::wstring_view) = nullptr) const {
+        if (fields.size() > N)
+            return false;
         RECT area{};
         GetClientRect(page, &area);
         auto add = [&](const wchar_t* kind, const wchar_t* title, DWORD style, int id, int x, int y, int width, int height) {
@@ -39,18 +41,19 @@ template <class T, size_t N> struct Form {
         };
         auto              height = [&](size_t i) { return fields[i].Flag() ? 17 : 22; };
         std::wstring_view group;
-        for (size_t i = 0; i < N; ++i) {
+        for (size_t i = 0; i < fields.size(); ++i) {
             if (!visible(i))
                 continue;
-            auto& field = fields[i];
-            auto& view  = field.view;
+            auto&             field = fields[i];
+            auto&             view  = field.view;
+            std::wstring_view label(field.label);
             if (group != view.group) {
                 if (!group.empty())
                     top += 5;
                 group = view.group;
                 if (!group.empty()) {
                     int size = 16;
-                    for (size_t j = i; j < N && group == fields[j].view.group; ++j)
+                    for (size_t j = i; j < fields.size() && group == fields[j].view.group; ++j)
                         if (visible(j))
                             size += height(j);
                     if (!add(L"BUTTON", view.group, BS_GROUPBOX, -1, 7, top, 330, size))
@@ -61,16 +64,16 @@ template <class T, size_t N> struct Form {
             int y = top;
             top += height(i);
             if (field.Flag()) {
-                if (!add(L"BUTTON", field.label, WS_TABSTOP | BS_AUTOCHECKBOX, ids[i], 17, y, 0, 13))
+                if (!add(L"BUTTON", label.data(), WS_TABSTOP | BS_AUTOCHECKBOX, ids[i], 17, y, 0, 13))
                     return false;
                 continue;
             }
-            if (!add(L"STATIC", field.label, SS_NOPREFIX, -1, 17, y + 3, 62, 12))
+            if (!add(L"STATIC", label.data(), SS_NOPREFIX, -1, 17, y + 3, 62, 12))
                 return false;
             bool  presets = view.control == Control::Presets;
             bool  folder  = view.control == Control::Folder;
             bool  slider  = view.control == Control::Slider;
-            int   width   = folder ? 194 : presets ? 156 : field.Text() ? (*field.hint ? 90 : 0) : 42;
+            int   width   = folder ? 194 : presets ? 156 : field.Text() ? (!field.Hint().empty() ? 90 : 0) : 42;
             DWORD style   = presets ? CBS_DROPDOWN | CBS_AUTOHSCROLL : ES_AUTOHSCROLL | (field.Text() ? 0 : ES_NUMBER);
             auto  input   = add(presets ? L"COMBOBOX" : L"EDIT", L"", WS_TABSTOP | style, ids[i], 82, y, width, 16);
             if (!input)
@@ -100,7 +103,7 @@ template <class T, size_t N> struct Form {
         return true;
     }
     void Load(HWND page, const T& model) const {
-        for (size_t i = 0; i < N; ++i) {
+        for (size_t i = 0; i < fields.size(); ++i) {
             auto value = fields[i].Get(model);
             if (fields[i].Flag())
                 CheckDlgButton(page, ids[i], value == L"true" ? BST_CHECKED : BST_UNCHECKED);
@@ -113,7 +116,7 @@ template <class T, size_t N> struct Form {
 
     // 输入框是最终值，滑块只提供快捷调整；手输越界时须保留原文供校验。
     bool Scroll(HWND page, HWND track) const {
-        for (size_t i = 0; i < N; ++i) {
+        for (size_t i = 0; i < fields.size(); ++i) {
             if (fields[i].view.control != Control::Slider || !track || GetDlgItem(page, auxiliary[i]) != track)
                 continue;
             auto pos   = (UINT)SendMessageW(track, TBM_GETPOS, 0, 0);
@@ -125,7 +128,7 @@ template <class T, size_t N> struct Form {
         return false;
     }
     bool Changed(HWND page, WPARAM w) const {
-        for (size_t i = 0; i < N; ++i) {
+        for (size_t i = 0; i < fields.size(); ++i) {
             if (ids[i] != LOWORD(w))
                 continue;
             auto code = HIWORD(w);
@@ -153,7 +156,7 @@ template <class T, size_t N> struct Form {
         return s;
     }
     bool Browse(HWND page, WPARAM w, HINSTANCE instance, int resource) const {
-        for (size_t i = 0; i < N; ++i) {
+        for (size_t i = 0; i < fields.size(); ++i) {
             if (fields[i].view.control != Control::Folder || w != (WPARAM)auxiliary[i])
                 continue;
             auto         edit = GetDlgItem(page, ids[i]);
@@ -171,7 +174,7 @@ template <class T, size_t N> struct Form {
     // 未创建的条件字段保留原值。整页通过后才修改草稿。
     int Read(HWND page, T& model, std::wstring& error) const {
         T draft = model;
-        for (size_t i = 0; i < N; ++i) {
+        for (size_t i = 0; i < fields.size(); ++i) {
             HWND  input = GetDlgItem(page, ids[i]);
             auto& field = fields[i];
             if (!input && *field.view.requiresFeature)
@@ -186,4 +189,5 @@ template <class T, size_t N> struct Form {
         return 0;
     }
 };
+template <class T, size_t N> Form(const ui::Field<T> (&)[N], std::array<int, N>, std::array<int, N> = {}) -> Form<T, N>;
 } // namespace tg::win32

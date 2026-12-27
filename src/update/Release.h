@@ -52,7 +52,7 @@ inline std::string Sha256(const Bytes& bytes) {
     return hash;
 }
 using Internet                    = NativeHandles::Unique<HINTERNET, WinHttpCloseHandle>;
-inline constexpr wchar_t Latest[] = L"/crli-idea/TrayGroups/releases/latest/download/TrayGroups-update.txt";
+inline constexpr wchar_t Latest[] = L"/crli-idea/TrayGroups/releases/latest/download/TrayGroups-v3-update.txt";
 inline std::wstring      Asset(const Release& release) {
     return L"/crli-idea/TrayGroups/releases/download/" + TraySupport::Wide(release.tag) + L"/TrayGroups.exe";
 }

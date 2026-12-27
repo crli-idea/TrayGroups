@@ -2,6 +2,7 @@
 
 #include "../src/app/SshfsWatch.h"
 #include "../src/common/DebugLog.h"
+#include "../src/update/Migration.h"
 #include "../src/config/Profile.h"
 #include <cassert>
 #include <cstdio>
@@ -16,7 +17,7 @@ int wmain(int argc, wchar_t** argv) {
     Config::Node profile;
     Config::Read(Config::Path(root), profile);
     auto& config = profile.Plugin(L"sshfs");
-    auto  parse  = [](const std::wstring& text) { return SshfsSelection::Parse(Config::Import(text).Plugin(L"sshfs")); };
+    auto  parse  = [](const std::wstring& text) { return SshfsSelection::Parse(Migration::Import(text).Plugin(L"sshfs")); };
     if (argc == 2 && std::wstring(argv[1]) == L"--discover") {
         auto selection = parse(L"[Plugins]\nSSHFS=1");
         for (std::wstring drive = L"A:"; drive.front() <= L'Z'; ++drive.front()) {
@@ -122,7 +123,7 @@ int wmain(int argc, wchar_t** argv) {
     SshfsWatch watch;
     watch.Configure(window, {});
     assert(!watch.Configured() && !watch.Active());
-    watch.Configure(window, Config::Import(configText + remote).Plugin(L"sshfs"));
+    watch.Configure(window, Migration::Import(configText + remote).Plugin(L"sshfs"));
     assert(watch.Configured() && watch.Active());
     watch.Configure(window, {});
     assert(!watch.Configured() && !watch.Active());

@@ -1,9 +1,10 @@
+#include "../src/common/AppVersion.h"
 #include "../src/common/PluginApi.h"
 #include "TrayIconEvents.h"
 #include <strsafe.h>
 
 namespace {
-TG_HostV1      host{};
+TG_HostV3      host{};
 bool           registered = false;
 constexpr UINT IconId     = AppEvents::TrayIconId;
 
@@ -24,8 +25,8 @@ void RegisterIcon() {
     }
 }
 
-BOOL WINAPI Start(const TG_HostV1* api) {
-    if (!api || api->abi != TG_ABI_V1 || api->size < sizeof(TG_HostV1) || !api->window)
+BOOL WINAPI Start(const TG_HostV3* api, const TG_Option*, UINT) {
+    if (!api || api->abi != TG_ABI_V3 || api->size < sizeof(TG_HostV3) || !api->window)
         return FALSE;
     host = *api;
     RegisterIcon();
@@ -56,7 +57,7 @@ void WINAPI Notify(UINT event, WPARAM, LPARAM l) {
 }
 } // namespace
 
-extern "C" __declspec(dllexport) const TG_PluginV1* WINAPI TrayGroupsPluginV1() {
-    static const TG_PluginV1 plugin{sizeof(TG_PluginV1), TG_ABI_V1, Start, Stop, Notify};
+extern "C" __declspec(dllexport) const TG_PluginV3* WINAPI TrayGroupsPluginV3() {
+    static const TG_PluginV3 plugin{sizeof(TG_PluginV3), TG_ABI_V3, L"trayicon", TRAYGROUPS_VERSION_W, Start, Stop, Notify};
     return &plugin;
 }

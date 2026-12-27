@@ -2,6 +2,7 @@
 
 #include "../common/AppPaths.h"
 #include "../common/AppVersion.h"
+#include "../common/Bundle.h"
 #include "../common/DebugLog.h"
 #include "../common/tg/win32/Controls.h"
 #include "../update/UpdateProtocol.h"
@@ -48,7 +49,7 @@ ResourceStats Application::Stats() const {
             tray.lastError};
 }
 LRESULT Application::RequestExit() {
-    if (!Running() || sheet.HasChanges() || !PostMessageW(window, StopApp, 0, 0))
+    if (!Running() || plugins.Editing() || sheet.HasChanges() || !PostMessageW(window, StopApp, 0, 0))
         return 0;
     auto guard = tray.recovery.guard ? GetProcessId(tray.recovery.guard) : 0;
     return guard ? guard : Update::NoGuard;
@@ -192,7 +193,7 @@ LRESULT Application::Handle(HWND h, UINT msg, WPARAM w, LPARAM l) {
         return 0;
     }
     case StopApp:
-        if (plugins.InCallback() || (sheet.window && !IsWindowEnabled(sheet.window))) {
+        if (plugins.Editing() || plugins.InCallback() || (sheet.window && !IsWindowEnabled(sheet.window))) {
             SetTimer(h, StopApp, 100, nullptr);
             return 0;
         }
@@ -251,14 +252,12 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, LPWSTR cmd, int) {
         return app.plugins.RunGroups(app, args);
     }
     HWND existing = FindWindowW(Update::HostClass, nullptr);
-    if (args.starts_with(L"--form"))
+    if (args.starts_with(L"--form") || args.starts_with(L"--plugin"))
         return FormCommand::Dispatch(app, args, existing);
     if (args == L"--list" || args == L"--panel") {
         // 独立只读快照：不调用 Refresh，避免注册 T、折叠、恢复或写入配置。
         Config::Node profile;
-        if (GetFileAttributesW(tray.profilePath.c_str()) == INVALID_FILE_ATTRIBUTES)
-            profile = Config::Import(ReadText(tray.root + L"\\groups.ini"));
-        else if (!Config::Read(tray.profilePath, profile))
+        if (!Config::Read(tray.profilePath, profile))
             return 2;
         tray.rules.config.Parse(profile);
         return app.plugins.RunGroups(app, args, existing);
@@ -275,9 +274,12 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, LPWSTR cmd, int) {
         return restore ? 1 : 0;
     AppPaths::EnsureData(tray.root);
     DebugLog::Initialize(AppPaths::Data(tray.root));
-    if (!Config::Migrate(tray.root) && !restore) {
-        tray.LogError(L"无法创建 groups.yml，原配置未改动");
-        return 1;
+    if (!restore && GetFileAttributesW(tray.profilePath.c_str()) == INVALID_FILE_ATTRIBUTES) {
+        PendingFile defaults;
+        if (!Bundle::Extract(nullptr, 309, tray.profilePath, defaults) || !defaults.Commit(tray.profilePath, false)) {
+            tray.LogError(L"无法创建 groups.yml，原配置未改动");
+            return 1;
+        }
     }
     auto profile = app.LoadSettings();
     if (restore) {

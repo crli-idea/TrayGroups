@@ -66,7 +66,7 @@ int main(int argc, char** argv) {
     INITCOMMONCONTROLSEX controls{sizeof controls, ICC_STANDARD_CLASSES | ICC_UPDOWN_CLASS};
     InitCommonControlsEx(&controls);
     HWND      host = CreateWindowW(L"STATIC", L"", WS_POPUP, 0, 0, 1, 1, nullptr, nullptr, nullptr, nullptr);
-    TG_HostV1 context{sizeof context, TG_ABI_V1, host, LoadIconW(nullptr, IDI_APPLICATION), L"bench", WM_APP + 1, WM_APP + 2, [](LPCWSTR) {}};
+    TG_HostV3 context{sizeof context, TG_ABI_V3, host, LoadIconW(nullptr, IDI_APPLICATION), L"bench", WM_APP + 1, WM_APP + 2, [](LPCWSTR) {}};
     photo = argc > 1 && !strcmp(argv[1], "photo");
     bool keep = argc > 1 && !strcmp(argv[1], "keep");
     Values values;
@@ -78,12 +78,12 @@ int main(int argc, char** argv) {
             printf("load error %lu\n", GetLastError());
             return 1;
         }
-        auto query = (TG_QueryPlugin)GetProcAddress(dll, "TrayGroupsPluginV1");
+        auto query = (TG_QueryPlugin)GetProcAddress(dll, "TrayGroupsPluginV3");
         auto show  = (Show)GetProcAddress(dll, "ShowSettings");
         if (!query || !show)
             return 2;
         auto api = query();
-        if (!api || api->abi != TG_ABI_V1 || !api->start(&context))
+        if (!api || api->abi != TG_ABI_V3 || !api->start(&context,nullptr,0))
             return 3;
         Sample("idle");
         for (int n = 1; n <= (keep ? 10 : 1); ++n) {

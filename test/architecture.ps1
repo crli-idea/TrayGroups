@@ -7,7 +7,7 @@ $allowed = @{
     capture = @('common','config')
     wallpaper = @('common','config')
     ui = @('common','wallpaper')
-    update = @('common')
+    update = @('common','config')
     app = @('common','config','Groups','ui','capture','wallpaper','update')
 }
 $units = @(& "$source\Sources.ps1" -All) + (Join-Path $source 'update\Updater.cpp')
@@ -40,13 +40,16 @@ function RelativePath($path) {
 }
 foreach ($file in $files) {
     $relative = RelativePath $file.FullName
+    if ($relative -notlike 'update\*' -and (Select-String -LiteralPath $file.FullName -Quiet -Pattern 'groups\.ini|TrayGroupsPluginV1|TrayGroupsFeatureV5|TG_ABI_V1|Migration\.h')) {
+        throw "Legacy migration or plugin ABI leaked into $relative"
+    }
     $module = $relative.Split('\')[0]
     if (!$allowed.ContainsKey($module)) { throw "Unknown source module in $relative" }
     if ($file.Extension -eq '.cpp' -and $file.FullName -notin $units) { throw "Missing build source $relative" }
     foreach ($match in Select-String -LiteralPath $file.FullName -Pattern '^\s*#\s*include\s*"([^"]+)"') {
         $include = $match.Matches[0].Groups[1].Value
         if ($relative -like 'app\plugins\*' -or $file.Name -eq 'FeatureEntry.cpp') {
-            $headers = @('FeatureApi.h','Win32.h','NativeHandles.h','DebugLog.h',$featureHeaders[$file.BaseName])
+            $headers = @('FeatureApi.h','Win32.h','NativeHandles.h','DebugLog.h','PluginApi.h','AppVersion.h',$featureHeaders[$file.BaseName])
             if ([IO.Path]::GetFileName($include) -notin $headers) { throw "$relative must not depend on $include" }
         }
         if ($include -like '*.cpp') { throw "$relative must link $include instead of including it" }

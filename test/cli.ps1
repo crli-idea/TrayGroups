@@ -55,6 +55,7 @@ if ($Executable) {
             throw "$mode did not exit."
         }
         if ($child.ExitCode -ne 0 -or -not $text.Result) { throw "$mode did not return JSON." }
+        $child.Dispose()
         $report = $text.Result | ConvertFrom-Json
         $expectedCount = if ($mode -eq '--list') { $report.total } else { $report.panelCount }
         if ($mode -eq '--form capture schema') {
@@ -76,6 +77,11 @@ if ($Executable) {
         }
         Write-Output "PASS production $mode emits JSON and leaves portable files alone"
     }
-    Remove-Item -LiteralPath $program, $ini
+    # Windows may briefly retain the image after process exit.
+    for ($attempt = 0; ; ++$attempt) {
+        try { Remove-Item -LiteralPath $program -ErrorAction Stop; break }
+        catch { if ($attempt -ge 10) {throw}; Start-Sleep -Milliseconds 100 }
+    }
+    Remove-Item -LiteralPath $ini
     Remove-Item -LiteralPath $sandbox
 }

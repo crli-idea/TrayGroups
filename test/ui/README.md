@@ -36,7 +36,7 @@ python -B test/ui/Report.py
 python -B test/ui/Run.py --preview Slint
 ```
 
-可选名称：Win32、Form、libui、wx、Slint。Build.py 可附加需要重建的名称。不要将样例 DLL 安装到正式 plugins。独立宿主走 V1 的 start/stop，另用实验专属的 ShowSettings 导出调用模态页面。样例分别使用 Windows 对话框、字段表生成 Win32 控件（借鉴属性表思路，未引入 OBS）、libui-ng 43ba1ef、wxWidgets 3.2.10 和 Slint 1.19.1 Fluent 软件渲染。Slint 用 MSVC /O1，其余用 MinGW -Os。没有测把事件循环嵌入常驻属性页，也没有测各框架完整截图功能。
+可选名称：Win32、Form、libui、wx、Slint。Build.py 可附加需要重建的名称。不要将样例 DLL 安装到正式 plugins。独立宿主走 V3 的 start/stop，另用实验专属的 ShowSettings 导出调用模态页面。样例分别使用 Windows 对话框、字段表生成 Win32 控件（借鉴属性表思路，未引入 OBS）、libui-ng 43ba1ef、wxWidgets 3.2.10 和 Slint 1.19.1 Fluent 软件渲染。Slint 用 MSVC /O1，其余用 MinGW -Os。没有测把事件循环嵌入常驻属性页，也没有测各框架完整截图功能。
 
 Run.py --preview 只在内存中编辑测试值，退出即丢弃，不使用 CaptureLab 的文件。
 

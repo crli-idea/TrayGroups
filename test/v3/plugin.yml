@@ -1,0 +1,19 @@
+id: demo
+name: Demo
+version: 1.0.0
+api: 3
+entry: demo.dll
+settings:
+  count:
+    label: 次数
+    type: integer
+    min: 1
+    max: 99
+    default: 5
+    control: slider
+  visible:
+    label: 显示计数
+    type: boolean
+    default: true
+commands:
+  ping: 测试计数

@@ -1,28 +1,21 @@
 #pragma once
+#include "Bundle.h"
 #include "Release.h"
 #include "UpdateProtocol.h"
 namespace Update {
 using NativeHandles::Handle;
 inline bool MatchesVersion(const std::wstring& file, const Version& expected) {
-    DWORD ignored = 0;
-    DWORD size    = GetFileVersionInfoSizeW(file.c_str(), &ignored);
-    if (!size || size > 1024 * 1024)
-        return false;
-    Bytes             info(size);
-    VS_FIXEDFILEINFO* version = nullptr;
-    UINT              count   = 0;
-    if (!GetFileVersionInfoW(file.c_str(), 0, size, info.data()) || !VerQueryValueW(info.data(), L"\\", (void**)&version, &count) ||
-        count < sizeof(*version))
-        return false;
-    return version->dwSignature == VS_FFI_SIGNATURE && version->dwFileType == VFT_APP &&
-           version->dwFileVersionMS == DWORD(MAKELONG(expected[1], expected[0])) && version->dwFileVersionLS == DWORD(MAKELONG(0, expected[2]));
+    VS_FIXEDFILEINFO version{};
+    return Bundle::VersionInfo(file, version) && version.dwFileVersionMS == DWORD(MAKELONG(expected[1], expected[0])) &&
+           version.dwFileVersionLS == DWORD(MAKELONG(0, expected[2]));
 }
 inline bool Launch(const std::wstring& file) {
     auto process = TraySupport::LaunchProcess(file, L"--background", file.substr(0, file.find_last_of(L'\\')));
     return process && WaitForSingleObject(process, 2500) == WAIT_TIMEOUT;
 }
+template <class Start = decltype(&Launch)>
 inline bool Apply(HWND window, HANDLE parent, const std::wstring& target, const std::wstring& data, const Bytes& bytes, const Release& release,
-                  std::wstring& error, bool (*start)(const std::wstring&) = Launch) {
+                  std::wstring& error, Start start = Launch) {
     TraySupport::PendingFile staged;
     if (bytes.empty() || Sha256(bytes) != release.hash || !staged.Write(data + L"\\TrayGroups", bytes.data(), (DWORD)bytes.size()) ||
         !MatchesVersion(staged.Path(), release.version))
@@ -36,12 +29,12 @@ inline bool Apply(HWND window, HANDLE parent, const std::wstring& target, const 
         const std::wstring& path;
         ~Cleanup() { DeleteFileW(path.c_str()); }
     } clearBackup{temp};
-    DWORD_PTR guardPid = 0;
-    if (WaitForSingleObject(parent, 0) != WAIT_TIMEOUT ||
-        !SendMessageTimeoutW(window, RequestExit, GetCurrentProcessId(), 0, SMTO_ABORTIFHUNG | SMTO_BLOCK, 5000, &guardPid) || !guardPid)
+    DWORD_PTR guardPid = NoGuard;
+    if (parent && (WaitForSingleObject(parent, 0) != WAIT_TIMEOUT ||
+                   !SendMessageTimeoutW(window, RequestExit, GetCurrentProcessId(), 0, SMTO_ABORTIFHUNG | SMTO_BLOCK, 5000, &guardPid) || !guardPid))
         return TraySupport::Fail(error, L"未能开始安装。请先应用或取消未保存的设置，确认 TrayGroups 正常运行后再试。");
     Handle guard(guardPid == NoGuard ? nullptr : OpenProcess(SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION, FALSE, (DWORD)guardPid));
-    if (WaitForSingleObject(parent, 60000) != WAIT_OBJECT_0 || (guard && WaitForSingleObject(guard, 15000) != WAIT_OBJECT_0))
+    if ((parent && WaitForSingleObject(parent, 60000) != WAIT_OBJECT_0) || (guard && WaitForSingleObject(guard, 15000) != WAIT_OBJECT_0))
         return TraySupport::Fail(error, L"等待截图或托盘图标恢复超时，未替换程序。请检查恢复记录后重试。");
     // 恢复看护异常退出时交还旧版继续恢复。等待期间重新核对暂存文件，防止内容改变。
     DWORD  guardStatus = 0;
@@ -51,7 +44,7 @@ inline bool Apply(HWND window, HANDLE parent, const std::wstring& target, const 
     DWORD  read = 0;
     // 退出后任一步失败，都从仍在原位置的旧程序恢复运行。
     auto restart = [&](std::wstring message) {
-        if (!start(target))
+        if (parent && !start(target))
             message += L"请手动启动原版本。";
         return TraySupport::Fail(error, message);
     };
@@ -60,13 +53,24 @@ inline bool Apply(HWND window, HANDLE parent, const std::wstring& target, const 
         return restart(L"图标恢复或安装文件复核失败，已取消更新。");
     if (!TraySupport::ReplaceFileAtomically(temp, backup))
         return restart(L"无法保存备份，已取消更新。");
-    if (!staged.Commit(target))
-        return restart(L"无法替换程序，请检查文件是否被占用。");
+    Bundle::Transaction bundle;
+    {
+        NativeHandles::Unique<HMODULE, FreeLibrary> image(
+            LoadLibraryExW(staged.Path().c_str(), nullptr, LOAD_LIBRARY_AS_DATAFILE | LOAD_LIBRARY_AS_IMAGE_RESOURCE));
+        if (!image || !bundle.Prepare(image, target.substr(0, target.find_last_of(L'\\')), folder))
+            return restart(L"无法暂存或备份项目插件，已取消更新。");
+    }
+    if (!bundle.Commit() || !staged.Commit(target)) {
+        if (!bundle.Restore())
+            return TraySupport::Fail(error, L"插件回滚失败，请检查备份：" + folder);
+        return restart(L"程序或插件被占用，已撤回更新。");
+    }
     verify.Reset();
     if (start(target))
         return true;
-    if (!TraySupport::ReplaceFileAtomically(backup, target))
-        return TraySupport::Fail(error, L"新版未能启动，请从以下备份恢复程序：\n" + backup);
+    bool restored = bundle.Restore();
+    if (!TraySupport::ReplaceFileAtomically(backup, target) || !restored)
+        return TraySupport::Fail(error, L"新版未能启动，请从以下备份目录恢复程序：" + folder);
     return restart(L"新版未能启动，已恢复原版本。");
 }
 } // namespace Update

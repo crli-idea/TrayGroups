@@ -8,8 +8,6 @@ inline std::wstring Path(const std::wstring& directory) {
 }
 bool Parse(const std::wstring& text, Node& root);
 bool Read(const std::wstring& path, Node& root);
-bool Migrate(const std::wstring& directory);
-Node Import(const std::wstring& ini);
 
 class Transaction {
     std::wstring             path, source;

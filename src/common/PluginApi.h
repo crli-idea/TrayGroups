@@ -1,9 +1,9 @@
 #pragma once
 #include <windows.h>
 
-// DLL ABI v1. All calls run on the host UI thread. Copy the host struct at
+// Public C ABI. All calls run on the host UI thread. Copy the host struct at
 // start. Handles and strings are borrowed through stop. Never throw across ABI.
-#define TG_ABI_V1 1u
+#define TG_ABI_V3 3u
 #define TG_EVENT_TRAY 1u
 #define TG_EVENT_SHELL_RESTART 2u
 #define TG_EVENT_REFRESH 3u
@@ -11,7 +11,11 @@
 #define TG_ACTION_PANEL 1u
 #define TG_ACTION_MENU 2u
 
-typedef struct TG_HostV1 {
+typedef struct TG_Option {
+    LPCWSTR key, value;
+} TG_Option;
+// Values are borrowed only during start/reload. The host owns groups.yml.
+typedef struct TG_HostV3 {
     DWORD   size;
     DWORD   abi;
     HWND    window;
@@ -20,19 +24,24 @@ typedef struct TG_HostV1 {
     UINT    trayCallback;
     UINT    actionMessage;
     void(WINAPI* log)(LPCWSTR);
-} TG_HostV1;
+} TG_HostV3;
 
-typedef struct TG_PluginV1 {
-    DWORD size;
-    DWORD abi;
-    BOOL(WINAPI* start)(const TG_HostV1*);
+typedef struct TG_PluginV3 {
+    DWORD   size;
+    DWORD   abi;
+    LPCWSTR id, version;
+    BOOL(WINAPI* start)(const TG_HostV3*, const TG_Option*, UINT);
     // Release every window, hook, timer and worker before returning.
     void(WINAPI* stop)(void);
     void(WINAPI* notify)(UINT event, WPARAM w, LPARAM l);
-} TG_PluginV1;
+    void(WINAPI* reload)(const TG_Option*, UINT);
+    BOOL(WINAPI* invoke)(LPCWSTR command);
+    // Only packaged desktop adapters use this private, version-checked capability.
+    const void*(WINAPI* native)(DWORD compiler, SIZE_T hostSize, SIZE_T descriptorSize, void(WINAPI* log)(LPCWSTR));
+} TG_PluginV3;
 
-typedef const TG_PluginV1*(WINAPI* TG_QueryPlugin)(void);
+typedef const TG_PluginV3*(WINAPI* TG_QueryPlugin)(void);
 #ifdef __cplusplus
 extern "C"
 #endif
-    const TG_PluginV1* WINAPI TrayGroupsPluginV1(void);
+    const TG_PluginV3* WINAPI TrayGroupsPluginV3(void);

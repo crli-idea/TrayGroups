@@ -28,7 +28,7 @@ struct FolderPicker {
             auto    n = GetFullPathNameW(path.c_str(), std::size(full), full, nullptr);
             if (!n || n >= std::size(full) || path.size() < 3 || path[1] != L':' || path[2] != L'\\' ||
                 GetDriveTypeW(path.substr(0, 3).c_str()) != DRIVE_FIXED) {
-                message(L"请选择本地目录，网络路径可在截图页直接填写。");
+                message(L"请选择本地目录，网络路径可在表单中直接填写。");
                 return;
             }
             path = full;
@@ -56,8 +56,13 @@ struct FolderPicker {
             WIN32_FIND_DATAW                         data{};
             NativeHandles::Unique<HANDLE, FindClose> scan(FindFirstFileW((path + (path.back() == L'\\' ? L"*" : L"\\*")).c_str(), &data));
             if (scan) {
-                int count = 0;
+                int  count    = 0;
+                auto deadline = GetTickCount64() + 100;
                 do {
+                    if (GetTickCount64() >= deadline) {
+                        message(L"目录较大，仅显示部分结果，可在上方输入完整路径。");
+                        break;
+                    }
                     if (!(data.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) || !wcscmp(data.cFileName, L".") || !wcscmp(data.cFileName, L".."))
                         continue;
                     if (++count > 1000) {

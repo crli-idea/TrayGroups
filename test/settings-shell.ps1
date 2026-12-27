@@ -22,7 +22,7 @@ public static class TrayGroupsSettingsShell {
     [DllImport("user32.dll",CharSet=CharSet.Unicode,EntryPoint="SendMessageW")] static extern IntPtr Read(IntPtr window,uint msg,IntPtr count,StringBuilder value);
     [DllImport("user32.dll",CharSet=CharSet.Unicode,EntryPoint="SendMessageW")] public static extern IntPtr Write(IntPtr window,uint msg,IntPtr w,string value);
     public static string Value(IntPtr edit) {
-        var text=new StringBuilder(32);
+        var text=new StringBuilder(260);
         Read(edit,13,(IntPtr)text.Capacity,text);
         return text.ToString();
     }
@@ -117,6 +117,12 @@ try {
             $shown = [TrayGroupsSettingsShell]::Value($edit)
             if (!$saved.saved -or $shown -ne '1439') { throw "Live interval: expected 1439, got $shown, saved=$($saved.saved)" }
             if (!(Test-Form 'panel set width=460').saved -or (Test-Form 'panel show').width -ne 460) { throw 'Live appearance update failed' }
+            $directory = [TrayGroupsSettingsShell]::GetDlgItem($current,133)
+            [void][TrayGroupsSettingsShell]::Write($directory,12,[IntPtr]::Zero,'relative-test')
+            [void][TrayGroupsSettingsShell]::SendMessage($dialog,1134,[IntPtr]::Zero,[IntPtr]::Zero)
+            if ((Test-Form 'capture show').output_directory -ne 'relative-test' -or (Test-Path "$portable\relative-test")) {throw 'Relative directory did not round-trip'}
+            if ([TrayGroupsSettingsShell]::Value([TrayGroupsSettingsShell]::GetDlgItem($current,160)) -notlike '*.png') {throw 'Missing filename preview'}
+            $checks.Add('PASS relative capture folder committed by GUI, read from CLI without creating directory, filename preview')
             $savedHash = (Get-FileHash $profileFile).Hash
             [void][TrayGroupsSettingsShell]::Write($edit,12,[IntPtr]::Zero,'13')
             if ((Test-Form 'capture set interval_minutes=17' 3).error -ne 'busy' -or

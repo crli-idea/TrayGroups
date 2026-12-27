@@ -12,10 +12,10 @@ inline void              Initialize(const std::wstring& directory) {
     path = directory + L"\\TrayGroups.debug.log";
 }
 #ifdef TG_FEATURE
-inline void (*hostWrite)(const std::wstring&) = nullptr;
+inline void (WINAPI* hostWrite)(LPCWSTR) = nullptr;
 inline void Write(const std::wstring& message) {
     if (hostWrite)
-        hostWrite(message);
+        hostWrite(message.c_str());
 }
 #else
 inline void Write(const std::wstring& message) {

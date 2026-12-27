@@ -56,4 +56,11 @@ inline std::wstring FormatName(const std::wstring& format, const SYSTEMTIME& t) 
         return L"";
     return r;
 }
+inline const wchar_t* InvalidOutput(const std::wstring& directory, const std::wstring& format) {
+    if (!ValidDirectory(directory))
+        return L"output_directory";
+    SYSTEMTIME now;
+    GetLocalTime(&now);
+    return format.empty() || FormatName(format, now).empty() ? L"file_name_format" : nullptr;
+}
 } // namespace CaptureTimer

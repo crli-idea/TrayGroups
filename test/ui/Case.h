@@ -29,18 +29,18 @@ struct Trial {
 using Show = void (*)(Trial*);
 #ifndef UI_HOST
 #ifdef _WIN32
-static BOOL WINAPI Start(const TG_HostV1*);
+static BOOL WINAPI Start(const TG_HostV3*,const TG_Option*,UINT);
 static void WINAPI Stop();
 #ifdef _MSC_VER
-#pragma comment(linker, "/EXPORT:TrayGroupsPluginV1")
+#pragma comment(linker, "/EXPORT:TrayGroupsPluginV3")
 #else
 __declspec(dllexport)
 #endif
-const TG_PluginV1* WINAPI TrayGroupsPluginV1() {
-    static const TG_PluginV1 api{sizeof api, TG_ABI_V1, Start, Stop, nullptr};
+const TG_PluginV3* WINAPI TrayGroupsPluginV3() {
+    static const TG_PluginV3 api{sizeof api, TG_ABI_V3,L"pluginfixture",L"1.0.0", Start, Stop, nullptr};
     return &api;
 }
-#define START static BOOL WINAPI Start(const TG_HostV1*)
+#define START static BOOL WINAPI Start(const TG_HostV3*,const TG_Option*,UINT)
 #define STOP static void WINAPI Stop()
 #define SHOW extern "C" __declspec(dllexport) void ShowSettings(Trial* t)
 #else

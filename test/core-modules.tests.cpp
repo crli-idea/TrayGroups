@@ -1,6 +1,7 @@
 // 只链接配置和身份模块；不包含主程序，也不枚举/修改真实托盘图标。
 #include "../src/common/TraySupport.h"
 #include "../src/config/TrayConfig.h"
+#include "../src/update/Migration.h"
 #include "../src/config/Profile.h"
 #include "../plugins/Groups/TrayDiagnostics.h"
 #include "../plugins/Groups/TrayIdentity.h"
@@ -41,7 +42,7 @@ int main() {
           "abandoning a partial write removes only the temporary file");
 
     TrayConfig::Settings parsed;
-    parsed.Parse(Config::Import(L"\ufeff[SETTINGS]\r\nIconMatch=path-id\r\nIconMatch=unknown\r\nDebugLogging=0\r\n"
+    parsed.Parse(Migration::Import(L"\ufeff[SETTINGS]\r\nIconMatch=path-id\r\nIconMatch=unknown\r\nDebugLogging=0\r\n"
                  L"[GroupOrder]\n8=影音\n3=工具\n8=其他\n1=影音\n[Panel]\nWidth=480\n[panel]\nwidth=510\n"
                  L"[Icons]\nX=工具\nx=\n[Window]\nLeft=-1920\nTop=-80\n"));
     Check(parsed.iconMatch == L"path-id" && !parsed.debugLogging && parsed.panel.width == 510,
@@ -51,7 +52,7 @@ int main() {
           "group order follows file order even with repeated keys, and an empty rule stays explicit");
     Check(parsed.position && parsed.position->left == -1920 && parsed.position->top == -80,
           "saved positions support negative coordinates on both axes");
-    parsed.Parse(Config::Import(L"[GroupOrder]\n1=\n[Window]\nTop=10\n"));
+    parsed.Parse(Migration::Import(L"[GroupOrder]\n1=\n[Window]\nTop=10\n"));
     Check(!parsed.position && parsed.panel.groupOrder.empty() && parsed.assignments.empty() && parsed.panel.width == 420 && parsed.debugLogging &&
               parsed.iconMatch == L"path-guid",
           "reload resets unspecified values and requires both window coordinates");

@@ -366,10 +366,9 @@ static void PortableTests(HINSTANCE instance, const std::wstring& binary) {
     CaptureTimer::MakeDirectories(folder);
     Check(CopyFileW(binary.c_str(), (folder + L"\\TrayGroups.exe").c_str(), FALSE) != FALSE,
           L"production executable copied to isolated portable folder");
-    std::wstring config =
-        L"[Settings]\nFoldOriginalIcons=1\nDebugLogging=1\n[Icons]\n" + IconKey(a, L"path-guid") + L"=Test\n" + IconKey(b, L"path-guid") + L"=Test\n";
-    DeleteFileW(Config::Path(folder).c_str());
-    WriteText(folder + L"\\groups.ini", config);
+    std::wstring config = L"host:\n  debug_logging: true\nplugins:\n  groups:\n    fold_original_icons: true\n    icons:\n      '" +
+        IconKey(a, L"path-guid") + L"': Test\n      '" + IconKey(b, L"path-guid") + L"': Test\n";
+    WriteText(Config::Path(folder), config);
     auto groupsDll = folder + L"\\plugins\\Groups.dll";
     auto detached = groupsDll + L".detached";
     for (bool crash : {true, false}) {
@@ -403,7 +402,7 @@ static void PortableTests(HINSTANCE instance, const std::wstring& binary) {
                     Check(MoveFileW(detached.c_str(), groupsDll.c_str()), L"replacement DLL is available for hot reload");
                     Config::Node saved;
                     Check(Config::Read(Config::Path(folder), saved) && !saved.Plugin(L"groups").Flag(L"enabled", true) &&
-                              saved.Plugin(L"groups").Flag(L"fold_original_icons") && ReadText(folder + L"\\groups.ini") == config,
+                              saved.Plugin(L"groups").Flag(L"fold_original_icons"),
                           L"the persistent plugin switch preserves the folding preference");
                     PostMessageW(host, WM_COMMAND, ToggleId(PluginId::Groups), 0);
                     Check(Until([] { return PresentHidden(8101); }), L"re-enabling Groups folds the original assignment again");

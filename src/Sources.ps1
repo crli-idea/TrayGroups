@@ -6,6 +6,7 @@ $modules = @(
     'config\TrayConfig.cpp'
     'config\Profile.cpp'
     'app\Plugins.cpp'
+    'app\ExtensionPages.cpp'
     'app\TrayMenu.cpp'
     'app\TrayGroups.cpp'
     'app\SettingsWindow.cpp'

@@ -12,6 +12,7 @@ $archive = Join-Path $PSScriptRoot $archiveName
 # Explicit entries prevent personal config, screenshots and build artifacts leaking.
 $entries = [ordered]@{
     'TrayGroups.exe'=$binary
+    'update.exe'=(Join-Path $PSScriptRoot 'test\build\update.exe')
     'defaults/groups.yml'=$profileTemplate
     'THIRD-PARTY.txt'=(Join-Path $PSScriptRoot 'defaults\THIRD-PARTY.txt')
     'README.md'=$readme
@@ -46,4 +47,4 @@ try {
     if (@($zip.Entries | Where-Object { $_.Length -eq 0 }).Count) { throw 'Portable package contains an empty file.' }
 } finally { $zip.Dispose() }
 Move-Item -LiteralPath $temporary -Destination $archive -Force
-Write-Output "Verified portable package: .\$archiveName (EXE, seven plugin DLLs, default groups.yml, README, two wallpaper images)"
+Write-Output "Verified portable package: .\$archiveName (EXE, update.exe, seven plugin DLLs, default groups.yml, README, two wallpaper images)"

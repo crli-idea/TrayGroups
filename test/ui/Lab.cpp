@@ -26,7 +26,7 @@ static int ShowEditor(const wstring& root, Data& draft, int action) {
         LoadLibraryExW((root + L"\\Form\\sample.dll").c_str(), nullptr, LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_SYSTEM32));
     if (!dll)
         return Error(3, L"form unavailable");
-    auto        query = (TG_QueryPlugin)GetProcAddress(dll, "TrayGroupsPluginV1");
+    auto        query = (TG_QueryPlugin)GetProcAddress(dll, "TrayGroupsPluginV3");
     auto        show  = (Show)GetProcAddress(dll, "ShowSettings");
     const auto* api   = query ? query() : nullptr;
     Trial       t{{}, [] {}, action};
@@ -41,8 +41,8 @@ static int ShowEditor(const wstring& root, Data& draft, int action) {
     if (!t.Save(draft[0].c_str(), draft[1].c_str(), draft[2].c_str()))
         return Error(2, L"invalid draft");
     t.saved = false;
-    TG_HostV1 host{sizeof host, TG_ABI_V1};
-    if (!show || !api || api->abi != TG_ABI_V1 || !api->start(&host))
+    TG_HostV3 host{sizeof host, TG_ABI_V3};
+    if (!show || !api || api->abi != TG_ABI_V3 || !api->start(&host,nullptr,0))
         return Error(3, L"form start");
     show(&t);
     api->stop();

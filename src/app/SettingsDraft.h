@@ -54,8 +54,10 @@ struct SettingsDraft {
             baseline[L"plugins"][L"capture"] = update.root.Plugin(L"capture");
         if (savedWallpaper)
             baseline[L"plugins"][L"wallpaper"] = update.root.Plugin(L"wallpaper");
-        if (reschedule)
+        if (reschedule) {
             timer->apply(capture);
+            capture = timer->preferences();
+        }
         if (changes.saveConfig)
             live.config = draft.config;
         if (changes.refreshTray)

@@ -1,7 +1,9 @@
 #include "../common/Win32.h"
 
+#include "../common/AppPaths.h"
 #include "../common/AppVersion.h"
 #include "Install.h"
+#include "Migration.h"
 #include <memory>
 
 namespace Update {
@@ -65,23 +67,33 @@ static int Report(const std::wstring& error) {
     return 1;
 }
 static int Run(const std::wstring& args) {
-    Version current{};
-    if (!ParseVersion(TRAYGROUPS_VERSION_TEXT, current))
-        return 2;
-    bool   cli    = args == L"--check" || args == L"--verify";
-    auto   self   = TraySupport::ExePath();
-    auto   data   = self.substr(0, self.find_last_of(L'\\'));
-    auto   target = data.substr(0, data.find_last_of(L'\\')) + L"\\TrayGroups.exe";
-    HWND   host   = FindWindowW(HostClass, nullptr);
-    Handle parent;
-    if (!cli) {
+    const bool       check      = args == L"--check" || args == L"--verify";
+    const bool       install    = args == L"--install";
+    const bool       cli        = check || install;
+    const bool       standalone = args.empty() || install;
+    auto             self       = TraySupport::ExePath();
+    auto             root       = self.substr(0, self.find_last_of(L'\\'));
+    auto             target     = root + L"\\TrayGroups.exe";
+    auto             data       = AppPaths::Data(root);
+    HWND             host       = FindWindowW(HostClass, nullptr);
+    Handle           parent;
+    Version          current{};
+    VS_FIXEDFILEINFO info{};
+    if (Bundle::VersionInfo(target, info))
+        current = {HIWORD(info.dwFileVersionMS), LOWORD(info.dwFileVersionMS), HIWORD(info.dwFileVersionLS)};
+    else if (!check || !ParseVersion(TRAYGROUPS_VERSION_TEXT, current))
+        return cli ? 2 : Report(L"请把 update.exe 放到旧版 TrayGroups.exe 所在目录。");
+    if (standalone && host)
+        return cli ? 1 : Report(L"请先正常退出 TrayGroups，等待图标恢复，再运行 update.exe。");
+    if (!standalone && !check) {
         DWORD pid = TraySupport::WindowPid(host);
-        if (!pid || args != std::to_wstring(pid) || TraySupport::FileName(data) != L"data")
+        if (!pid || args != std::to_wstring(pid))
             return 2;
         parent = OpenProcess(SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid);
-        if (!parent || _wcsicmp(TraySupport::ProcessPath(parent).c_str(), target.c_str()) || !MatchesVersion(target, current))
+        if (!parent || _wcsicmp(TraySupport::ProcessPath(parent).c_str(), target.c_str()))
             return Report(L"请在原程序目录运行 TrayGroups.exe 后重新检查更新。");
     }
+    auto         currentText = std::to_string(current[0]) + "." + std::to_string(current[1]) + "." + std::to_string(current[2]);
     Bytes        bytes;
     std::wstring error;
     auto         get = [&](const std::wstring& path, size_t limit, const wchar_t* label) {
@@ -90,32 +102,48 @@ static int Run(const std::wstring& args) {
     Release release;
     if (!get(Latest, 1024, L"正在检查更新…"))
         return cli ? 3 : Report(error);
-    if (!ParseManifest(bytes, release))
+    if (!ParseManifest(bytes, release) || release.version[0] < 3)
         return cli ? 4 : Report(L"版本清单无效，请稍后重试。");
-    if (cli) {
+    if (check) {
         if (args == L"--verify" && (!get(Asset(release), 16 * 1024 * 1024, L"") || Sha256(bytes) != release.hash))
             return 5;
-        auto result = std::string("{\"current\":\"v" TRAYGROUPS_VERSION_TEXT "\",\"latest\":\"") + release.tag +
+        auto result = std::string("{\"current\":\"v" + currentText + "\",\"latest\":\"") + release.tag +
                       "\",\"available\":" + (release.version > current ? "true" : "false") + "}\r\n";
         TraySupport::WriteAll(GetStdHandle(STD_OUTPUT_HANDLE), result.data(), (DWORD)result.size());
         return 0;
     }
     if (release.version <= current) {
-        MessageBoxW(nullptr, L"当前版本 v" TRAYGROUPS_VERSION_W L"，没有可用更新。", Title, MB_OK | MB_ICONINFORMATION | MB_SETFOREGROUND);
+        if (install)
+            return 1;
+        MessageBoxW(nullptr, (L"当前版本 v" + TraySupport::Wide(currentText) + L"，没有可用更新。").c_str(), Title,
+                    MB_OK | MB_ICONINFORMATION | MB_SETFOREGROUND);
         return 0;
     }
     auto version = TraySupport::Wide(release.tag);
-    auto prompt  = L"当前版本 v" TRAYGROUPS_VERSION_W L"\n新版本 " + version +
-                   L"\n\n仅更新 TrayGroups.exe，保留分组、截图和壁纸。\n安装完成后会自动重启 "
+    auto prompt  = L"当前版本 v" + TraySupport::Wide(currentText) + L"\n新版本 " + version +
+                   L"\n\n更新主程序和七个项目插件，保留个人配置、数据和其他扩展。\n安装完成后会自动重启 "
                    L"TrayGroups。\n\n现在下载并安装吗？";
-    if (MessageBoxW(nullptr, prompt.c_str(), Title, MB_YESNO | MB_DEFBUTTON2 | MB_ICONINFORMATION | MB_SETFOREGROUND) != IDYES)
+    if (!install && MessageBoxW(nullptr, prompt.c_str(), Title, MB_YESNO | MB_DEFBUTTON2 | MB_ICONINFORMATION | MB_SETFOREGROUND) != IDYES)
         return 0;
-    if (!get(Asset(release), 16 * 1024 * 1024, L"正在下载 TrayGroups…") || !Apply(host, parent, target, data, bytes, release, error))
-        return Report(error);
+    if (!get(Asset(release), 16 * 1024 * 1024, L"正在从 GitHub 下载 TrayGroups…"))
+        return cli ? 5 : Report(error);
+    if (!AppPaths::EnsureData(root))
+        return cli ? 1 : Report(L"无法写入程序目录。");
+    bool ok;
+    if (standalone) {
+        Config::Transaction tx(Config::Path(root));
+        ok = !FindWindowW(HostClass, nullptr) && Migration::Prepare(root, tx, error) &&
+             Apply(nullptr, nullptr, target, data, bytes, release, error, [&](const auto& path) { return tx.Commit(error) && Launch(path); });
+    } else
+        ok = Apply(host, parent, target, data, bytes, release, error);
+    if (!ok)
+        return cli ? 1 : Report(error.empty() ? L"更新未能完成，请确认程序已退出。" : error);
+    if (cli)
+        return 0;
     MessageBoxW(nullptr, (L"已更新至 " + version + L"，TrayGroups 已重新运行。").c_str(), Title, MB_ICONINFORMATION | MB_SETFOREGROUND);
     return 0;
 }
 } // namespace Update
 int WINAPI wWinMain(HINSTANCE, HINSTANCE, LPWSTR args, int) {
-    return Update::Run(args);
+    return Update::Run(TraySupport::Trim(args));
 }

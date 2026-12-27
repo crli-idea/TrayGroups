@@ -41,6 +41,11 @@ int wmain(int argc, wchar_t **argv) {
     WriteText(capture, L"capture");
     WriteText(wallpaper, L"wallpaper");
     WriteText(target, L"original");
+    auto dir=root+L"\\plugins", module=dir+L"\\Capture.dll", custom=dir+L"\\Custom.dll";
+    CreateDirectoryW(dir.c_str(),nullptr);
+    WriteText(module,L"old plugin");
+    WriteText(custom,L"third party");
+    WriteText(dir+L"\\TrayIcon.dll",L"old tray");
     Version first{}, second{};
     Check(ParseVersion("1.10.0", first) && ParseVersion("1.9.99", second) && first > second &&
               !(first > first),
@@ -85,13 +90,22 @@ int wmain(int argc, wchar_t **argv) {
     Check(!apply() && stops == 1 && starts == 0 && ReadText(target) == L"original",
           "host refusal leaves current EXE running");
     allowExit = true;
+    {
+        Handle locked(CreateFileW(module.c_str(),GENERIC_READ,FILE_SHARE_READ,nullptr,OPEN_EXISTING,0,nullptr));
+        Check(locked && !apply() && ReadText(target)==L"original" && ReadText(dir+L"\\TrayIcon.dll")==L"old tray",
+              "locked plugin rolls back preceding DLL replacements");
+        starts=0;
+    }
     failStart = true;
     Check(!apply() && starts == 2 && ReadText(target) == L"original",
           "failed launch rolls back and restarts the original");
+    Check(ReadText(module)==L"old plugin" && ReadText(custom)==L"third party","failed launch restores bundled DLLs only");
     failStart = false;
     Check(apply() && starts == 3 && MatchesVersion(target, r.version) &&
               ReadText(data + L"\\backup\\TrayGroups-previous.exe") == L"original",
           "successful install keeps backup and launches new EXE");
+    Check(GetFileAttributesW((dir+L"\\Update.dll").c_str())!=INVALID_FILE_ATTRIBUTES && ReadText(module)!=L"old plugin" && ReadText(custom)==L"third party",
+          "update installs embedded modules and keeps third-party files");
     Check(ReadText(ini) == L"plugins:\n  groups:\n    icons:\n      keep: 工具" && ReadText(capture) == L"capture" &&
               ReadText(wallpaper) == L"wallpaper",
           "configuration and personal files survive rollback and install");

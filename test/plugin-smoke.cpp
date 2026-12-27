@@ -122,12 +122,12 @@ static void GroupsCheck(Host& host, const GroupApi& api) {
     assert(!panel.window);
 }
 static void TrayCheck(Host& host, HMODULE dll) {
-    auto query = (TG_QueryPlugin)GetProcAddress(dll, "TrayGroupsPluginV1");
+    auto query = (TG_QueryPlugin)GetProcAddress(dll, "TrayGroupsPluginV3");
     assert(query);
     auto      api = query();
-    TG_HostV1 guest{sizeof(TG_HostV1), TG_ABI_V1,    host.Window(),     LoadIconW(nullptr, IDI_APPLICATION),
+    TG_HostV3 guest{sizeof(TG_HostV3), TG_ABI_V3,    host.Window(),     LoadIconW(nullptr, IDI_APPLICATION),
                     L"test",           TrayCallback, TrayActionMessage, [](LPCWSTR) {}};
-    assert(api && api->abi == TG_ABI_V1 && api->start(&guest));
+    assert(api && api->abi == TG_ABI_V3 && api->start(&guest,nullptr,0));
     for (auto event : {NIN_SELECT, WM_CONTEXTMENU}) {
         api->notify(TG_EVENT_TRAY, 0, MAKELPARAM(event, 1));
         MSG msg{};
@@ -149,10 +149,9 @@ int wmain(int argc, wchar_t** argv) {
         if (name == L"TrayIcon")
             TrayCheck(host, dll);
         else {
-            using Query = const Plugin*(WINAPI*)(DWORD, size_t, size_t, void (*)(const std::wstring&));
-            auto query  = (Query)GetProcAddress(dll, "TrayGroupsFeatureV5");
-            assert(query);
-            auto plugin = query(__GNUC__ * 100 + __GNUC_MINOR__, sizeof(FeatureHost), sizeof(Plugin), [](const std::wstring&) {});
+            auto query=(TG_QueryPlugin)GetProcAddress(dll,"TrayGroupsPluginV3");
+            assert(query && query()->abi==TG_ABI_V3 && query()->native && name==query()->id);
+            auto plugin=static_cast<const Plugin*>(query()->native(__GNUC__*100+__GNUC_MINOR__,sizeof(FeatureHost),sizeof(Plugin),[](LPCWSTR){}));
             assert(plugin && plugin->id < PluginId::Count && name == names[(int)plugin->id] && !plugin->actions.empty());
             if (name == L"Groups")
                 GroupsCheck(host, *plugin->groups);

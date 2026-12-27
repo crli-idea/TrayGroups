@@ -7,7 +7,7 @@ static void CheckForUpdates(FeatureHost& app) {
     if (Update::Running()) {
         MessageBoxW(owner, L"更新窗口已打开，请完成当前检查。", L"TrayGroups", MB_ICONINFORMATION);
     } else if (app.Running() && !Update::Start(app.Root())) {
-        MessageBoxW(owner, L"无法启动更新器，请检查程序目录的写入权限。", L"TrayGroups", MB_ICONWARNING);
+        MessageBoxW(owner, L"无法启动程序目录中的 update.exe。", L"TrayGroups", MB_ICONWARNING);
     }
 }
 

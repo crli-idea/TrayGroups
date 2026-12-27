@@ -17,6 +17,8 @@ public static class TrayGroupsDllTest {
     [DllImport("user32.dll")] public static extern IntPtr GetDlgItem(IntPtr hwnd, int id);
     [DllImport("user32.dll",EntryPoint="SendMessageTimeoutW",CharSet=CharSet.Unicode)]
     private static extern IntPtr ReadText(IntPtr window,uint message,IntPtr size,System.Text.StringBuilder text,uint flags,uint timeout,out IntPtr result);
+    [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr window,uint msg,IntPtr w,IntPtr l);
+    [DllImport("user32.dll", EntryPoint="SendMessageW",CharSet=CharSet.Unicode)] public static extern IntPtr Write(IntPtr window,uint msg,IntPtr w,string text);
     public static string Details(IntPtr window) {
         var text = new System.Text.StringBuilder(2048);
         IntPtr length;
@@ -53,6 +55,7 @@ function Start-Fixture {
         $script:window = Find-HostWindow
     } while ($window -eq [IntPtr]::Zero -and !$app.HasExited -and [DateTime]::UtcNow -lt $until)
     if ($window -eq [IntPtr]::Zero) {throw 'Production fixture failed to start'}
+    if (!$app.WaitForInputIdle(8000)) { throw 'Host still starting' }
     Send-HostCommand 0 0
 }
 function Stop-Fixture {
@@ -63,6 +66,8 @@ function Stop-Fixture {
 }
 New-Item -ItemType Directory -Path $root -Force | Out-Null
 Copy-Item (Join-Path $build 'TrayGroups.exe') $exe
+New-Item -ItemType Directory -Path $dir -Force | Out-Null
+foreach ($name in $commands.Keys) { Copy-Item -LiteralPath "$build\plugins\$name.dll" -Destination $dir }
 $fixture = & "$PSScriptRoot\..\build-plugin.ps1" -Source "$PSScriptRoot\PluginFixture.cpp" -OutputDirectory $root
 @"
 host:
@@ -140,11 +145,19 @@ try {
         Check-Module $name $true
         "PASS hot reload $name.dll in PID $($app.Id)"
     }
-    Copy-Item -LiteralPath $fixture -Destination $dir
+    $pluginFolder = Join-Path $dir 'pluginfixture'
+    New-Item -ItemType Directory -Path $pluginFolder | Out-Null
+    Copy-Item -LiteralPath $fixture -Destination $pluginFolder
+    @"
+id: pluginfixture
+name: Fixture
+version: 1.0.0
+api: 3
+"@ | Set-Content -Encoding UTF8 -LiteralPath "$pluginFolder\plugin.yml"
     Send-HostCommand 0 0x8004
-    Check-Module PluginFixture $false
+    Check-Module 'pluginfixture\PluginFixture' $false
     Send-HostCommand 3201
-    Check-Module PluginFixture $true
+    Check-Module 'pluginfixture\PluginFixture' $true
     if ([TrayGroupsDllTest]::GetProp($window,'TrayGroups.PluginFixture') -ne $window) { throw 'Start hook missing' }
     function Check-Hooks([int]$start, [int]$reload, [int]$stop) {
         foreach ($name in 'Start','Reload','Stop') {
@@ -159,19 +172,19 @@ try {
     Send-HostCommand 0 0x8004
     Check-Hooks 1 1 0
     Send-HostCommand 3201
-    Check-Module PluginFixture $false
+    Check-Module 'pluginfixture\PluginFixture' $false
     Check-Hooks 1 1 1
     if (![TrayGroupsDllTest]::SetProp($window, 'Fixture.Reject', [IntPtr]1)) { throw 'Cannot arm start failure' }
     $disabled = Get-Content -LiteralPath $ini -Encoding UTF8 -Raw
-    $retry = $disabled -replace "(dll\.pluginfixture'?:\s+enabled: )false",'$1true'
+    $retry = $disabled -replace "(pluginfixture'?:\s+enabled: )false",'$1true'
     if ($disabled -eq $retry) { throw 'Missing saved extension switch' }
     $retry | Set-Content -LiteralPath $ini -Encoding UTF8
     Send-HostCommand 0 0x8004
-    Check-Module PluginFixture $false
+    Check-Module 'pluginfixture\PluginFixture' $false
     Check-Hooks 2 1 1
     [void][TrayGroupsDllTest]::SetProp($window, 'Fixture.Reject', [IntPtr]::Zero)
     Send-HostCommand 0 0x8004
-    Check-Module PluginFixture $true
+    Check-Module 'pluginfixture\PluginFixture' $true
     Check-Hooks 3 1 1
     Send-HostCommand 3201
     Check-Hooks 3 1 2
@@ -179,15 +192,72 @@ try {
     if ([TrayGroupsDllTest]::GetProp($window,'TrayGroups.PluginFixture') -ne [IntPtr]::Zero) { throw 'Stop hook missing' }
     'PASS dynamically discovered an independently built DLL and ran its start and stop hooks'
     # A stale command from an open popup must not switch a replacement extension.
-    Rename-Item -LiteralPath (Join-Path $dir 'PluginFixture.dll') -NewName 'Replacement.dll'
+    Rename-Item -LiteralPath "$pluginFolder\plugin.yml" -NewName 'disabled.yml'
+    Send-HostCommand 0 0x8004
+    Rename-Item -LiteralPath "$pluginFolder\disabled.yml" -NewName 'plugin.yml'
     Send-HostCommand 0 0x8004
     Send-HostCommand 3201
-    Check-Module Replacement $false
+    Check-Module 'pluginfixture\PluginFixture' $false
     Send-HostCommand 3202
-    Check-Module Replacement $true
+    Check-Module 'pluginfixture\PluginFixture' $true
     Send-HostCommand 3202
-    Check-Module Replacement $false
+    Check-Module 'pluginfixture\PluginFixture' $false
     'PASS removed extension command does not address a replacement DLL'
+    . "$PSScriptRoot\v3.ps1" -Fixture $root
+    function Check-Demo([int]$value, [int]$retries=0) {
+        if (!(Invoke-Tg '--plugin run demo ping' 0 $retries).ok -or [TrayGroupsDllTest]::GetProp($window,'TrayGroups.Demo').ToInt32() -ne $value) {
+            throw "Expected ping=$value"
+        }
+    }
+    $originalId = $app.Id
+    $null = Invoke-Tg '--plugin run demo ping' 2
+    $null = Invoke-Tg '--plugin enable demo'
+    Check-Module 'demo\demo' $true
+    Check-Demo 5
+    $null = Invoke-Tg '--plugin run demo wrong' 2
+    $null = Invoke-Tg '--form demo set count=17'
+    Check-Demo 17
+    $dialogResult = [IntPtr]::Zero
+    $dialog = [IntPtr]::Zero
+    try {
+        foreach ($button in 2,1) {
+            if (![TrayGroupsDllTest]::PostMessage($window,273,[IntPtr]3204,[IntPtr]::Zero)) { throw 'Missing settings command' }
+            $until = [DateTime]::UtcNow.AddSeconds(3)
+            do {
+                Start-Sleep -Milliseconds 40
+                $dialog = [TrayGroupsDllTest]::FindWindow('#32770','Demo · 1.0.0')
+            } until ($dialog -ne [IntPtr]::Zero -or [DateTime]::UtcNow -gt $until)
+            [uint32]$ownerId = 0
+            [void][TrayGroupsDllTest]::GetWindowThreadProcessId($dialog,[ref]$ownerId)
+            if ($ownerId -ne $app.Id) { throw 'Generated page missing' }
+            $edit = [TrayGroupsDllTest]::GetDlgItem($dialog,401)
+            if (!$edit.ToInt64() -or ![TrayGroupsDllTest]::GetDlgItem($dialog,411).ToInt64()) {throw 'Missing slider or edit'}
+            [void][TrayGroupsDllTest]::Write($edit,12,[IntPtr]::Zero,'23')
+            $null = Invoke-Tg '--form demo set count=31' 3
+            if (![TrayGroupsDllTest]::SendMessageTimeout($dialog,273,[IntPtr]$button,[IntPtr]::Zero,2,3000,[ref]$dialogResult)) { throw 'Dialog timed out' }
+            $dialog = [IntPtr]::Zero
+            if ($button -eq 2) { Check-Demo 17 } else { Check-Demo 23 }
+        }
+    } finally {
+        if ($dialog -ne [IntPtr]::Zero -and $ownerId -eq $app.Id) { [void][TrayGroupsDllTest]::PostMessage($dialog,273,[IntPtr]2,[IntPtr]::Zero) }
+    }
+    $null = Invoke-Tg '--plugin disable demo'
+    Check-Module 'demo\demo' $false
+    if ([TrayGroupsDllTest]::GetProp($window,'TrayGroups.Demo').ToInt64()) {throw 'Missing C stop hook'}
+    if ($originalId -ne $app.Id -or !(Get-Content $ini -Raw -Encoding UTF8).Contains('interval_minutes: 1440 # preserve')) {throw 'Host or sibling config was replaced'}
+    $manifest.Replace('name: Demo','name: Changed') | Set-Content -LiteralPath $demoFile -Encoding UTF8
+    $null = Invoke-Tg '--plugin enable demo'
+    Check-Demo 23
+    Stop-Fixture
+    Start-Fixture
+    Check-Demo 23 10
+    Stop-Fixture
+    $manifest.Replace('version: 1.0.0','version: 1.0.1') | Set-Content -LiteralPath $demoFile -Encoding UTF8
+    Start-Fixture
+    Check-Module 'demo\demo' $false
+    $null = Invoke-Tg '--plugin disable demo' 0 10
+    if ((Invoke-Tg '--plugin list' | Where-Object id -eq 'demo').enabled) {throw 'Failed module stayed enabled'}
+    'PASS V3 command and settings UI, cancel, busy, reload, unload, persistence, identity mismatch and disable after failure'
     Send-HostCommand 2103
     Send-HostCommand 10
     'PASS host and settings remain accessible with T off and after switching plugins'
