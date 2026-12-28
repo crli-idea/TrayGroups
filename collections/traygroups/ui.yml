@@ -1,0 +1,8 @@
+menu:
+  layout: submenu
+  items:
+    - group: desktop
+    - group: network
+    - separator: true
+    - action: group.settings
+      label: 分组设置

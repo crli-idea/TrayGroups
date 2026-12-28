@@ -1,0 +1,12 @@
+id: control
+name: 插件管理
+version: 0.1.0
+protocol: 2
+platforms: [windows]
+mode: demand
+entry: control.exe
+args: [--managed]
+defaults: {groups: []}
+commands:
+  control.open: 1
+  control.tree: 1

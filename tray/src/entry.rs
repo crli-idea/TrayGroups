@@ -172,8 +172,13 @@ fn add(menu: HMENU, flags: u32, id: usize, title: &str) {
 pub fn menu(h: HWND, state: &mut Session) -> Result<bool> {
     panel::close(h);
     let rows = state.rows().unwrap_or_default();
+    let popup = group_kit::ui::windows::menu::Popup::new();
+    let mut dynamic = crate::menu::Actions::load().ok();
+    if let Some((actions, groups)) = &mut dynamic {
+        actions.fill(&popup, groups)
+    }
     let choice = unsafe {
-        let menu = CreatePopupMenu();
+        let menu = popup.0;
         let icons = CreatePopupMenu();
         for (i, row) in rows.iter().enumerate() {
             let grouped = row.rule.group.is_some();
@@ -203,19 +208,24 @@ pub fn menu(h: HWND, state: &mut Session) -> Result<bool> {
         );
         add(menu, 0, 2, "重新读取分组并刷新");
         add(menu, 0, 3, "停止托盘插件并恢复图标");
+        if let Some((actions, _)) = &mut dynamic {
+            actions.exit(&popup)
+        }
         let pt = panel::cursor();
         SetForegroundWindow(h);
         let choice = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_RIGHTBUTTON, pt.x, pt.y, 0, h, null());
-        DestroyMenu(menu);
         PostMessageW(h, WM_NULL, 0, 0);
         choice
     };
+    if dynamic.is_some_and(|(a, _)| a.invoke(choice as usize)) {
+        return Ok(false);
+    }
     match choice {
         0 => return Ok(false),
         1 => state.paused = !state.paused,
         2 => return state.refresh().map(|_| false),
         3 => return Ok(true),
-        n if n >= 100 => {
+        n if n >= 100 && (n as usize - 100) < rows.len() => {
             let r = &rows[(n - 100) as usize];
             panel::edit(h, r)?;
             return Ok(false);

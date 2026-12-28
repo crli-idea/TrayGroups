@@ -1,0 +1,12 @@
+id: cli
+name: 命令行管理
+version: 0.1.0
+protocol: 2
+platforms: [windows]
+mode: once
+entry: ph.exe
+args: [--managed]
+defaults: {}
+commands:
+  cli.open: 1
+  cli.help: 1

@@ -1,0 +1,4 @@
+settings:
+  fields:
+    - {key: fold, type: bool, label: 折叠图标}
+    - {key: interval_seconds, type: number, label: 刷新间隔, unit: 秒, min: 3, max: 300}

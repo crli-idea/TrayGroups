@@ -1,0 +1,17 @@
+[package]
+name = "group-kit"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[features]
+native = ["plughelm-ui/native","dep:windows-sys"]
+
+[dependencies]
+plughelm-ui = { git = "https://github.com/crli-idea/PlugHelm.git", rev = "ac01e7514b40a0c5ccfb43140205630164f80372" }
+serde = {version = "1",features = ["derive"]}
+serde_json = "1"
+serde_yaml_ng = "0.10"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version="0.61",optional=true,features=["Win32_Foundation","Win32_UI_Controls","Win32_UI_WindowsAndMessaging","Win32_Graphics_Gdi","Win32_System_Threading","Win32_System_ProcessStatus"] }

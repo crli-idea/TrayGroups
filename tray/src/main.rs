@@ -5,6 +5,7 @@ mod click;
 mod commands;
 mod entry;
 mod identity;
+mod menu;
 mod panel;
 mod protocol;
 mod registration;

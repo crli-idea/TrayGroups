@@ -1,0 +1,20 @@
+[package]
+name = "update"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[[bin]]
+name = "update"
+path = "src/main.rs"
+
+[dependencies]
+ring = "0.17"
+serde_yaml_ng = "0.10"
+group-kit = {path = "../kit", features = ["native"]}
+peer = { git = "https://github.com/crli-idea/PlugHelm.git", rev = "ac01e7514b40a0c5ccfb43140205630164f80372" }
+serde_json = "1"
+windows-sys = {version = "0.61",features = ["Win32_Foundation","Win32_UI_Controls","Win32_UI_WindowsAndMessaging","Win32_System_Threading","Win32_System_Console","Win32_System_ProcessStatus","Win32_UI_Input_KeyboardAndMouse"]}
+[profile.release]
+strip = true
+opt-level = "s"

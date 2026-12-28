@@ -1,0 +1,13 @@
+menu:
+  items:
+    - {command: capture.now, label: 立即截图}
+    - {command: capture.pause, label: 暂停定时截图}
+    - {command: capture.resume, label: 恢复定时截图}
+    - {separator: true}
+    - {action: settings, label: 截图设置}
+settings:
+  title: 定时截图
+  fields:
+    - {key: interval_minutes, type: number, min: 1, max: 1440, label: 间隔, unit: 分钟}
+    - {key: output_directory, type: directory, label: 保存目录}
+    - {key: file_name_format, type: text, label: 文件名格式}

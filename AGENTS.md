@@ -1,6 +1,6 @@
 # TrayGroups 插件仓库
 
-遵循 [PlugHelm 开发规范](https://github.com/crli-idea/PlugHelm/blob/main/docs/development.md)。本仓库仅在各插件 README 中补充业务说明和验收要点。
+遵循 [PlugHelm 开发规范](https://github.com/crli-idea/PlugHelm/blob/main/docs/development.md)。本仓库仅在各插件 README 中补充业务说明和验收要点。collections/ 发布初始分组。kit/ 只放多插件共用的客户端和视图代码，不得成为宿主依赖或常驻服务。
 
 - 本仓库负责业务插件及其界面、资源、清单、文档和测试。托盘、截图、壁纸、SSHFS 以及后续插件管理界面均在这里开发。管理器、通用库和协议由 [PlugHelm](https://github.com/crli-idea/PlugHelm) 维护，不在本仓库复制、打补丁或启动旧宿主。
 - 每项功能位于 `<id>/`，独立构建和运行。只用[公开协议](https://github.com/crli-idea/PlugHelm/blob/main/docs/protocol.md)，不能直接导入其他插件、访问其私有数据或控制其进程。可选依赖固定版本，不依赖开发者的绝对路径、相邻源码或未提交的本地改动。

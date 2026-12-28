@@ -1,0 +1,10 @@
+menu:
+  items:
+    - {command: sshfs.check, label: 立即检查}
+    - {action: settings, label: 网络盘设置}
+settings:
+  fields:
+    - {key: drive, type: text, label: 盘符}
+    - {key: remote, type: text, label: 远程路径}
+    - {key: auto_repair, type: bool, label: 自动恢复}
+    - {key: interval_seconds, type: number, label: 检查间隔, unit: 秒}
