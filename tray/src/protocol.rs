@@ -58,14 +58,14 @@ fn read() -> Result<Option<Request>> {
 pub fn hello() -> Result<(String, u64)> {
     let r = read()?.ok_or("missing_hello")?;
     let p = r.params;
-    if r.method != "hello" || p["protocol"] != 1 || p["plugin"] != "tray" || p["version"] != env!("CARGO_PKG_VERSION") {
+    if r.method != "hello" || p["protocol"] != 2 || p["plugin"] != "tray" || p["version"] != env!("CARGO_PKG_VERSION") {
         reply(r.id, &r.instance, Err("incompatible"));
         return Err("incompatible");
     }
     if !reply(
         r.id,
         &r.instance,
-        Ok(json!({"protocol":1,"plugin":"tray","version":env!("CARGO_PKG_VERSION")})),
+        Ok(json!({"protocol":2,"plugin":"tray","version":env!("CARGO_PKG_VERSION")})),
     ) {
         return Err("disconnected");
     }

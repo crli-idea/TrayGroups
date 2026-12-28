@@ -1,7 +1,7 @@
 id: tray
 name: TrayGroups
 version: 0.2.0
-protocol: 1
+protocol: 2
 platforms: [windows]
 mode: resident
 entry: tray.exe

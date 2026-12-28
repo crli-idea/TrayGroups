@@ -1,6 +1,6 @@
 # TrayGroups · Windows x64 托盘分组
 
-TrayGroups 是 PlugHelm 的可选插件，ID 为 `tray`，通过公开的 v1 协议与管理器通信。单独启动 tray.exe 不会注册 T。支持已实测的 Windows 10 x64 传统通知区工具栏；依赖 Explorer 非公开布局和注册快照，找不到工具栏时返回 unsupported_tray，不能据此保证其他系统版本可用。
+TrayGroups 是 PlugHelm 的可选插件，ID 为 `tray`，通过公开的 v2 协议与管理器通信。单独启动 tray.exe 不会注册 T。支持已实测的 Windows 10 x64 传统通知区工具栏；依赖 Explorer 非公开布局和注册快照，找不到工具栏时返回 unsupported_tray，不能据此保证其他系统版本可用。
 
 ## 操作
 

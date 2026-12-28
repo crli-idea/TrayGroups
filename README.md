@@ -9,7 +9,7 @@
 | [显示器壁纸](wallpaper/README.md) | `wallpaper` | 按设备或分辨率匹配图片，预览并应用 |
 | [网络盘恢复](sshfs/README.md) | `sshfs` | 检查并恢复当前用户保存的 SSHFS-Win 密钥映射 |
 
-插件管理界面（`control`）也归本仓库开发，目前尚未实现。已有插件通过 PlugHelm 的 `serve` 接口管理。
+插件管理界面（`control`）也归本仓库开发，目前尚未实现。已有插件只使用协议 v2，通过 PlugHelm 的 `serve` 接口管理。
 
 ## 源码布局
 

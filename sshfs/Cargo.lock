@@ -16,8 +16,8 @@ checksum = "4566d79b1fa17cb1520b5ec00f8d8865b2121b8e2e27a6ebbac504f45d86eb36"
 
 [[package]]
 name = "peer"
-version = "0.1.0"
-source = "git+https://github.com/crli-idea/PlugHelm.git?rev=5d34d1047ee117626b3dc3bd4e68e90ef9a2704f#5d34d1047ee117626b3dc3bd4e68e90ef9a2704f"
+version = "0.2.0"
+source = "git+https://github.com/crli-idea/PlugHelm.git?rev=a0035af8536304704b03ed66c49b91eda201512f#a0035af8536304704b03ed66c49b91eda201512f"
 dependencies = [
  "serde",
  "serde_json",
