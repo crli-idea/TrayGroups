@@ -1,8 +1,0 @@
-id: groups
-name: 图标分组与隐藏
-api: 3
-version: '@version@'
-entry: groups.dll
-order: 6
-default_enabled: true
-desktop: true

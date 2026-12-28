@@ -1,8 +1,0 @@
-id: wallpaper
-name: 显示器壁纸
-api: 3
-version: '@version@'
-entry: wallpaper.dll
-order: 3
-default_enabled: true
-desktop: true

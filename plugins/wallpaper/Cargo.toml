@@ -1,0 +1,19 @@
+[package]
+name = "wallpaper"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[dependencies]
+peer = { git = "https://github.com/crli-idea/PlugHelm.git", rev = "5d34d1047ee117626b3dc3bd4e68e90ef9a2704f" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+windows-sys = { version = "0.61", features = [
+    "Win32_Foundation", "Win32_System_Com",
+    "Win32_UI_HiDpi",
+    "Win32_Graphics_GdiPlus"
+] }
+
+[profile.release]
+strip = true
+opt-level = "s"

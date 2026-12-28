@@ -1,0 +1,18 @@
+id: wallpaper
+name: 显示器壁纸
+version: 0.1.0
+protocol: 1
+platforms: [windows]
+mode: demand
+entry: wallpaper.exe
+args: [--managed]
+validate: true
+defaults:
+  monitors: {}
+  by_resolution:
+    3840x2160: resources/wallpaper_4717x2984.jpg
+    1080x1920: resources/wallpaper_2832x4256.jpg
+commands:
+  wallpaper.list: 1
+  wallpaper.preview: 1
+  wallpaper.apply: 1

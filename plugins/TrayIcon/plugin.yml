@@ -1,7 +1,0 @@
-id: trayicon
-name: T 托盘图标
-api: 3
-version: '@version@'
-entry: trayicon.dll
-order: 0
-default_enabled: true

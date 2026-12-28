@@ -1,8 +1,0 @@
-id: resources
-name: 资源占用
-api: 3
-version: '@version@'
-entry: resources.dll
-order: 1
-default_enabled: true
-desktop: true

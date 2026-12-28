@@ -1,8 +1,0 @@
-id: update
-name: 检查更新
-api: 3
-version: '@version@'
-entry: update.dll
-order: 5
-default_enabled: true
-desktop: true

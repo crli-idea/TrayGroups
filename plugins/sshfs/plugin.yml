@@ -1,0 +1,18 @@
+id: sshfs
+name: SSHFS 网络盘修复
+version: 0.1.0
+protocol: 1
+platforms: [windows]
+mode: resident
+entry: drive-watch.exe
+args: [--managed]
+validate: true
+defaults:
+  drive: ''
+  remote: ''
+  interval_seconds: 15
+  auto_repair: true
+commands:
+  sshfs.status: 1
+  sshfs.check: 1
+  sshfs.repair: 1

@@ -1,0 +1,19 @@
+id: tray
+name: TrayGroups
+version: 0.2.0
+protocol: 1
+platforms: [windows]
+mode: resident
+entry: tray.exe
+args: [--managed]
+validate: true
+defaults:
+  fold: true
+  interval_seconds: 15
+commands:
+  tray.list: 1
+  tray.open: 1
+  tray.assign: 1
+  tray.refresh: 1
+  tray.restore: 1
+  tray.resume: 1

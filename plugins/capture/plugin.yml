@@ -1,0 +1,18 @@
+id: capture
+name: 定时截图
+version: 0.1.0
+protocol: 1
+platforms: [windows]
+mode: resident
+entry: capture.exe
+args: [--managed]
+validate: true
+defaults:
+  interval_minutes: 10
+  output_directory: Captures
+  file_name_format: HH-mm
+commands:
+  capture.status: 1
+  capture.now: 1
+  capture.pause: 1
+  capture.resume: 1

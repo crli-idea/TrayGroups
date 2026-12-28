@@ -1,8 +1,0 @@
-id: capture
-name: 定时截图
-api: 3
-version: '@version@'
-entry: capture.dll
-order: 2
-default_enabled: true
-desktop: true
