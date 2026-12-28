@@ -1,6 +1,6 @@
 # 安装与更新中心
 
-独立的 update.open 窗口与控制面板使用同一页面；后台 update 服务承担检查、下载、安装、更新、卸载和回滚。关闭页面不停止任务。适用于 Windows x64 的 PlugHelm 协议 2 组合。GitHub 传输使用系统 curl.exe，不向管理器引入网络依赖。ring 提供 SHA-256 和 Ed25519 校验，GNU 工具链构建还需 C 编译器和 ar。
+独立的 update.open 窗口与 GPUI 控制面板共用策略校验和协议命令，分别使用自己的本地入口授权；后台 update 服务承担检查、下载、安装、更新、卸载和回滚。关闭页面不停止任务。适用于 Windows x64 的 PlugHelm 协议 2 组合。GitHub 传输使用系统 curl.exe，不向管理器引入网络依赖。ring 提供 SHA-256 和 Ed25519 校验，GNU 工具链构建还需 C 编译器和 ar。
 
 ```powershell
 cargo build --release --manifest-path update/Cargo.toml --locked
@@ -25,3 +25,5 @@ python update/test/handoff.py $PlugHelm $NewerPlugHelm
 每个文件都要声明，含 ui.yml、资源等。path 是安装包内的相对位置，asset 是来源中的文件名。管理器包只包含 plughelm.exe。目标大小上限为 256 MiB，包目录替换前先在 data/update 下准备并校验；不移动个人数据。卸载也保留旧包，可回滚最近一次备份。失败或未完成的记录见 data/update/history.log 和 packages。
 
 管理器及更新器自身须在 daemon 模式下更新。外部收尾进程等待旧管理器退出、替换、重启并检查更新服务就绪；若启动失败则恢复旧包。核心组件的替换会结束当前任务进程，建议逐个执行，重启后查看历史再继续。
+
+update.list 逐项返回 configured（已填来源和校验信息）、backup（可回滚），检查发现新版时返回 upgrade_available。来源配置变化后旧检查结果失效。

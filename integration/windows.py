@@ -1,10 +1,11 @@
-"""Actual Win32 controls in a disposable installation, no installed tray needed."""
+"""GPUI workbench and standalone native controls in a disposable installation, no installed tray needed."""
 from pathlib import Path
 import ctypes as c, json, subprocess as sp, sys, tempfile, time
 repo=Path(__file__).resolve().parents[1]
 build=repo/'target/test'
 build.mkdir(parents=True,exist_ok=True)
 user=c.windll.user32
+user.SetThreadDpiAwarenessContext(c.c_void_p(-4))
 H=c.c_void_p
 user.FindWindowW.argtypes=[c.c_wchar_p,c.c_wchar_p]
 user.FindWindowW.restype=H
@@ -15,8 +16,10 @@ user.SendMessageW.restype=c.c_ssize_t
 user.PostMessageW.argtypes=user.SendMessageW.argtypes
 user.GetWindowTextW.argtypes=[H,c.c_wchar_p,c.c_int]
 user.IsWindowVisible.argtypes=[H]
+user.IsWindowEnabled.argtypes=[H]
 user.GetWindowThreadProcessId.argtypes=[H,c.POINTER(c.c_ulong)]
-def window(s):return user.FindWindowW("PlugHelm.View","PlugHelm · "+s)
+def window(s):
+    return user.FindWindowW("Zed::Window" if s=="插件管理" else "PlugHelm.View","PlugHelm · "+s)
 def wait(f,name):
     end=time.monotonic()+7
     while time.monotonic()<end:
@@ -28,7 +31,7 @@ def send(h,msg,w=0,l=0):return user.SendMessageW(h,msg,w,l)
 def get(h,id):return user.GetDlgItem(h,id)
 def click(h,id):
     btn=get(h,id)
-    assert btn and user.IsWindowVisible(btn),id
+    assert btn and user.IsWindowVisible(btn) and user.IsWindowEnabled(btn),id
     send(btn,245)
     time.sleep(.18)
 def read(h,id):
@@ -53,45 +56,137 @@ def owned(title,plugin):
 def close(h):
     assert user.PostMessageW(h,16,0,0)
     wait(lambda:not user.IsWindowVisible(h),"close")
+def confirm_button(w,id,answer=1):
+    btn=get(w,id)
+    assert user.IsWindowVisible(btn) and user.IsWindowEnabled(btn),id
+    assert user.PostMessageW(btn,245,0,0)
+    user.GetLastActivePopup.argtypes=[H]
+    user.GetLastActivePopup.restype=H
+    dialog=wait(lambda:(d:=user.GetLastActivePopup(w)) and d!=w and d,"confirmation")
+    click(dialog,answer)
+    wait(lambda:not user.IsWindowVisible(dialog),"dialog closed")
+
+def packages(w):
+    import hashlib
+    folder=root/"local packages"
+    folder.mkdir()
+    dst=folder/"wallpaper.exe"
+    dst.write_bytes((repo/"target/release/wallpaper.exe").read_bytes())
+    (folder/"plugin.yml").write_bytes((repo/"wallpaper/plugin.yml").read_bytes())
+    files=[{"path":p.name,"asset":p.name,"sha256":hashlib.sha256(p.read_bytes()).hexdigest()} for p in folder.iterdir()]
+    raw=json.dumps(dict(id="wallpaper",version="0.1.0",platform="windows-x64",protocol=2,files=files)).encode()
+    (folder/"wallpaper.json").write_bytes(raw)
+    def item():
+        return next(r for r in ph("call","update","update.list")["items"] if r["id"]=="wallpaper")
+    rows=ph("call","update","update.list")["items"]
+    n=next(i for i,r in enumerate(rows) if r["id"]=="wallpaper")
+    assert send(get(w,400),0x186,n)==n
+    send(w,273,400|(1<<16),get(w,400))
+    wait(lambda:user.IsWindowVisible(get(w,402)),"install button")
+    assert not user.IsWindowVisible(get(w,404))
+    click(w,424)
+    assert "wallpaper" in read(w,419)
+    write(w,410,str(folder))
+    write(w,414,"bad")
+    click(w,407)
+    assert "64" in read(w,420)
+    write(w,414,hashlib.sha256(raw).hexdigest())
+    click(w,407)
+    click(w,401)
+    wait(lambda:item().get("latest")=="0.1.0","checked package")
+    confirm_button(w,402,2)
+    assert item()["current"] is None
+    confirm_button(w,402)
+    wait(lambda:item()["current"]=="0.1.0" and user.IsWindowVisible(get(w,404)),"installed")
+    confirm_button(w,403)
+    wait(lambda:item()["message"]=="已是最新","no upgrade")
+    confirm_button(w,404)
+    wait(lambda:item()["current"] is None and user.IsWindowVisible(get(w,405)),"uninstalled")
+    confirm_button(w,405)
+    wait(lambda:item()["current"]=="0.1.0","restored")
+    print("PASS local package: invalid policy, check, cancel, install, current, uninstall, rollback")
+
+def desk(w):
+    # Target this isolated HWND only. GPUI handles hit-testing, not synthetic control IDs.
+    user.GetDpiForWindow.argtypes=[H]
+    scale=user.GetDpiForWindow(w)/96
+    def post(msg,a,l):
+        assert user.PostMessageW(w,msg,a,l)
+        time.sleep(.05)
+    def tap(x,y,right=False):
+        point=round(x*scale)+(round(y*scale)<<16)
+        post(512,0,point)
+        post(516 if right else 513,2 if right else 1,point)
+        post(517 if right else 514,0,point)
+        time.sleep(.32)
+    def enter(text):
+        for ch in text:post(258,ord(ch),1)
+        time.sleep(.15)
+    def status():return ph("status","capture")
+    time.sleep(.6)
+    tap(573,26)
+    enter("capture")
+    tap(350,322,True)
+    tap(997,427)
+    wait(lambda:status()["enabled"],"enable from details")
+    tap(1010,614)
+    wait(lambda:status()["state"]=="ready","start")
+    instance=status()["instance"]
+    tap(1010,658)
+    wait(lambda:status().get("instance")!=instance and status()["state"]=="ready","restart")
+    tap(1016,475)
+    tap(1040,331)
+    enter("1")
+    tap(1000,576)
+    wait(lambda:ph("call","capture","capture.status")["interval_minutes"]==101,"save")
+    tap(1016,475)
+    tap(1040,331)
+    enter("0")
+    tap(1015,670)
+    assert ph("call","capture","capture.status")["interval_minutes"]==101
+    tap(1016,614)
+    wait(lambda:status()["state"]=="stopped","stop")
+    tap(1016,566)
+    wait(lambda:not status()["enabled"],"disable")
+    print("PASS GPUI context, enable/start/restart/settings/cancel/stop/disable")
+    tap(126,75)
+    tap(817,148)
+    tap(300,665)
+    enter("group create team Team")
+    tap(825,662)
+    wait(lambda:any(g["id"]=="team" for g in ph("tree")["tree"]["groups"]),"integrated CLI")
+    tap(210,72)
+    tap(995,249)
+    tap(990,331)
+    assert status()["installed"]["version"]=="0.1.0"
+    tap(995,249)
+    tap(995,282)
+    wait(lambda:not (root/"plugins/capture").exists(),"GPUI uninstall")
+    time.sleep(1)
+    tap(990,286)
+    tap(990,285)
+    wait(lambda:(root/"plugins/capture/capture.exe").is_file(),"GPUI rollback")
+    assert not status()["enabled"]
+    close(w)
+    wait(lambda:ph("status","control")["state"]=="stopped","idle after close")
+    assert ph("status","update")["state"]=="ready"
+    print("PASS GPUI ph command, cancel uninstall, remove, rollback, close and idle")
+
 def test():
     assert not window("插件管理") and not window("安装与更新")
-    wait(lambda:ph('status','update')['state']=='ready',"update")
-    ph('enable','capture')
-    ph('start','capture')
-    before=ph("status","capture")["instance"]
+    wait(lambda:ph("status","update")["state"]=="ready","update")
+    ph("call","control","control.open")
+    w=owned("插件管理","control")
+    ph("call","control","control.open")
+    assert owned("插件管理","control")==w
+    desk(w)
     ph("call","control","control.open",'{"select":"capture"}')
-    w=owned("插件管理","control")
-    wait(lambda:get(w,101),'capture field')
-    print('DETAIL',read(w,2),read(w,3))
-    if '--memory' in sys.argv:
-        import subprocess
-        ids=[proc.pid]+[row['pid'] for row in ph('list') if row.get('pid')]
-        script="Get-CimInstance Win32_PerfFormattedData_PerfProc_Process | Where-Object { $_.IDProcess -in @("+','.join(map(str,ids))+") } | Select-Object Name,IDProcess,@{Name='PrivateMiB'; Expression={[math]::Round($_.WorkingSetPrivate/1MB,2)}}"
-        subprocess.run(['powershell.exe','-NoProfile','-Command',script],check=True)
-    assert read(w,101)=="10"
-    assert get(w,229) and user.IsWindowVisible(get(w,229))
-    write(w,101,"21")
-    click(w,21)
-    assert ph("call","capture","capture.status")['interval_minutes']==21,read(w,4)
-    write(w,101,"32")
-    click(w,23)
-    wait(lambda:ph("status","control")["state"]=="stopped","control exit")
-    assert ph("call","capture","capture.status")['interval_minutes']==21
-    print("PASS native apply and cancel, demand UI exit")
-    ph("call","control","control.open",'{"select":"update"}')
-    w=owned("插件管理","control")
-    wait(lambda:get(w,400) and send(get(w,400),395)>0,'embedded list')
-    click(w,406)
-    assert user.IsWindowVisible(get(w,422))
-    click(w,406)
-    click(w,401)
-    close(w)
-    wait(lambda:ph("status","control")["state"]=="stopped","control exit")
-    assert ph("status","capture")["instance"]==before
-    print("PASS embedded updates and X, capture still running")
+    close(owned("插件管理","control"))
+    wait(lambda:ph("status","control")["state"]=="stopped","reopen then close")
     ph("call","update","update.open")
     w=owned("安装与更新","update")
     wait(lambda:get(w,400) and send(get(w,400),395)>0,'standalone list')
+    click(w,424)
     wait(lambda:read(w,416)=="24","schedule initialized")
     write(w,416,"12")
     assert read(w,416)=="12"
@@ -99,43 +194,15 @@ def test():
     wait(lambda:ph("config","get","update")["node"].get("settings",{}).get("check_hours")==12,"save schedule: "+read(w,420))
     assert ph("config","get","update")["node"].get("settings",{}).get("check_hours")==12,read(w,420)
     click(w,401)
+    assert "来源" in read(w,420)
+    click(w,425)
     click(w,406)
     assert user.IsWindowVisible(get(w,422))
-    click(w,406)
+    click(w,425)
+    packages(w)
     close(w)
     assert ph("status","update")["state"]=="ready"
     print("PASS standalone update center, saved schedule, history, X, worker survives")
-    ph("call","control","control.open")
-    w=owned("插件管理","control")
-    wait(lambda:user.IsWindowVisible(get(w,24)),"group controls")
-    write(w,30,"team")
-    write(w,31,"团队")
-    click(w,24)
-    assert ph("tree")["tree"]["groups"][0]["groups"][0]["name"]=="团队",read(w,4)
-    click(w,20)
-    tree=get(w,1)
-    # Drag the first child of the official group onto its sibling.
-    item_height=send(tree,0x111C)
-    assert item_height>0
-    a,b=[55|((item_height*n+item_height//2)<<16) for n in (2,1)]
-    send(tree,513,1,a)
-    send(tree,512,1,b)
-    send(tree,514,0,b)
-    wait(lambda:ph('tree')['tree']['groups'][0]['groups'][0]['plugins']==['control'],'tree drag')
-    print('PASS native tree drag moved control to nested group')
-    click(w,22)
-    wait(lambda:not window("插件管理"),"OK")
-    print("PASS native group creation, refresh and OK")
-    wait(lambda:ph("status","control")["state"]=="stopped","closed")
-    ph("call","control","control.open",'{"select":"capture"}')
-    w=owned("插件管理","control")
-    for i,state in [(15,"ready"),(14,"ready"),(13,"stopped"),(11,"stopped"),(10,"stopped"),(12,"ready")]:
-        click(w,i)
-        wait(lambda:ph("status","capture")["state"]==state,"lifecycle "+str(i))
-        if i==11:assert not ph("status","capture")["enabled"]
-        if i==10:assert ph("status","capture")["enabled"]
-    close(w)
-    print("PASS lifecycle toolbar: reload, restart, stop, disable, enable, start")
 with tempfile.TemporaryDirectory(dir=build) as tmp:
     root=Path(tmp)
     sp.run([sys.executable,repo/'bundle.py',sys.argv[1],root,'--plugins','cli','control','update','capture','--accept-defaults'],check=True,stdout=sp.DEVNULL)

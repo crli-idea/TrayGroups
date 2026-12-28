@@ -12,6 +12,8 @@ pub fn title(rows: &[Value], id: &str) -> String {
         "不可用"
     } else if row["enabled"] != true {
         "已禁用"
+    } else if row["installed"]["mode"] == "once" {
+        "按需"
     } else if row["state"] == "ready" {
         "运行中"
     } else if row["state"] == "stopped" {
@@ -28,7 +30,7 @@ pub fn lines(group: &Group, rows: &[Value], depth: usize) -> Vec<String> {
         let ids = g.members();
         let count = ids
             .iter()
-            .filter(|id| lookup(rows, id).is_some_and(|v| v["state"] == "ready"))
+            .filter(|id| lookup(rows, id).is_some_and(|v| v["state"] == "ready" && v["installed"]["mode"] != "once"))
             .count();
         result.push(format!("{prefix}{} ({})  {count}/{}", g.name, g.id, ids.len()));
         result.extend(lines(g, rows, depth + 1));
@@ -115,4 +117,38 @@ impl Host {
         }
         Ok(result)
     }
+}
+
+/// Both windows submit the same validated patch at the revision they displayed.
+pub fn update_patch(cfg: &Value, id: &str, values: &[String]) -> Result<Value> {
+    let [source, hash, public, pin, hours, automatic] = values else {
+        return Err("缺少设置项".into());
+    };
+    let hours = hours
+        .parse::<u64>()
+        .ok()
+        .filter(|v| (1..=720).contains(v))
+        .ok_or("检查间隔应为 1–720 小时")?;
+    if id.is_empty() {
+        return Err("请选择组件".into());
+    }
+    if [hash, public]
+        .iter()
+        .any(|v| !v.is_empty() && (v.len() != 64 || !v.bytes().all(|b| b.is_ascii_hexdigit())))
+    {
+        return Err("公钥和 SHA256 需要 64 位十六进制字符".into());
+    }
+    let auto = automatic.parse::<bool>().map_err(|_| "自动更新设置无效")?;
+    if auto && (source.is_empty() || (hash.is_empty() && public.is_empty())) {
+        return Err("自动更新需设置来源，并填写公钥或 SHA256".into());
+    }
+    let key = if id == "manager" { "manager" } else { "plugins" };
+    let mut draft = cfg[key].clone();
+    let item = if id == "manager" { &mut draft } else { &mut draft[id] };
+    item["source"] = json!(source);
+    item["pin"] = json!(pin);
+    item["sha256"] = json!(hash);
+    item["public_key"] = json!(public);
+    item["auto_update"] = json!(auto);
+    Ok(json!({"check_hours":hours,(key):draft}))
 }

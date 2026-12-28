@@ -1,14 +1,12 @@
 #![windows_subsystem = "windows"]
-mod screen;
-mod tree;
-use group_kit::{json, ui::windows::*, Host, Value};
-use std::{
-    process::ExitCode,
-    sync::atomic::{AtomicBool, Ordering},
-};
+mod desk;
+mod model;
+use group_kit::{json, Host, Value};
+use std::{process::ExitCode, sync::Mutex};
+
 struct Control;
-static OPEN: AtomicBool = AtomicBool::new(false);
-static SELECT: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
+static REQUEST: Mutex<Option<String>> = Mutex::new(None);
+static WINDOW: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 impl peer::Service for Control {
     type Settings = Value;
     fn validate(settings: &Value) -> peer::Result<()> {
@@ -26,22 +24,24 @@ impl peer::Service for Control {
         match method {
             "control.tree" => Ok(json!(host.groups().map_err(|_| "groups")?.0)),
             "control.open" => {
-                let selection = p["select"].as_str().unwrap_or("").to_owned();
-                if !OPEN.swap(true, Ordering::AcqRel) {
-                    std::thread::spawn(move || {
-                        open(&host, &selection);
-                        OPEN.store(false, Ordering::Release);
-                        if let Ok(status) = host.get("status", "control") {
-                            let _ = host.request(
-                                json!({"op":"idle","plugin":"control","params":{"instance":status["instance"]}}),
-                            );
-                        }
-                    });
+                use std::sync::atomic::Ordering;
+                let key = p["select"].as_str().unwrap_or_default().to_owned();
+                if WINDOW.swap(true, Ordering::AcqRel) {
+                    *REQUEST.lock().map_err(|_| "selection")? = Some(key);
                 } else {
-                    if !selection.is_empty() {
-                        *SELECT.lock().map_err(|_| "selection")? = Some(selection);
-                    }
-                    tree::focus("PlugHelm · 插件管理");
+                    std::thread::spawn(move || {
+                        let instance = host.get("status", "control").ok().map(|v| v["instance"].clone());
+                        desk::open(host.clone(), key);
+                        if let Some(instance) = instance {
+                            if host
+                                .request(json!({"op":"idle","plugin":"control","params":{"instance":instance}}))
+                                .is_ok()
+                            {
+                                return;
+                            }
+                        }
+                        WINDOW.store(false, Ordering::Release);
+                    });
                 }
                 Ok(json!({"opened":true}))
             }
@@ -49,21 +49,22 @@ impl peer::Service for Control {
         }
     }
 }
-fn open(host: &Host, id: &str) {
-    if !tree::focus("PlugHelm · 插件管理") {
-        if let Err(e) = screen::run(host, id) {
-            notify(std::ptr::null_mut(), &e)
-        }
-    }
-}
 fn main() -> ExitCode {
     if std::env::args().nth(1).as_deref() == Some("--managed") {
         return peer::run::<Control>("control", env!("CARGO_PKG_VERSION"));
     }
-    if let Ok(host) = Host::locate() {
-        open(&host, "");
-        ExitCode::SUCCESS
-    } else {
-        ExitCode::FAILURE
+    // A direct launch goes through the same managed instance as the tray and CLI.
+    if let Err(e) = Host::locate().and_then(|h| h.call("control", "control.open", json!({}))) {
+        let msg: Vec<u16> = format!("无法打开插件管理：{e}\0").encode_utf16().collect();
+        unsafe {
+            windows_sys::Win32::UI::WindowsAndMessaging::MessageBoxW(
+                std::ptr::null_mut(),
+                msg.as_ptr(),
+                windows_sys::core::w!("PlugHelm"),
+                16,
+            );
+        }
+        return ExitCode::FAILURE;
     }
+    ExitCode::SUCCESS
 }

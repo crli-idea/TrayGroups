@@ -20,15 +20,18 @@ fn screen(host: &Host) -> Result<()> {
     if focus() {
         return Ok(());
     }
-    let w = Window::new(TITLE, 730, 570)?;
+    let w = Window::new(TITLE, 700, 570)?;
+    group_kit::style::attach(&w);
     position(&w, host, "update", false);
     let mut page = Page::new(&w, host)?;
+    let (width, height) = w.size();
+    page.layout(&w, 24, 22, width - 48, height - 42);
     w.show();
     while let Some((id, c)) = w.next() {
         let (width, height) = w.size();
         match id {
             CLOSE => break,
-            RESIZE => page.layout(&w, 14, 14, width - 28, height - 25),
+            RESIZE => page.layout(&w, 24, 22, width - 48, height - 42),
             _ => {
                 if let Err(e) = page.event(&w, host, id, c) {
                     text(w.get(420), &e)

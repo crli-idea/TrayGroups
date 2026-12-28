@@ -77,6 +77,7 @@ fn process(host: &Host, cfg: &Value, id: &str, op: &str) -> Result<Value> {
         }
         if op == "check" || (!manual && !enabled) {
             result["message"] = json!("可更新");
+            result["upgrade_available"] = json!(true);
             return Ok(result);
         }
     }
@@ -157,6 +158,10 @@ impl Update {
                 let mut row = state.results.get(&id).cloned().unwrap_or(json!({}));
                 row["id"] = json!(id);
                 row["current"] = version;
+                row["backup"] = json!(swap::backup(&swap::data(&self.host).join("packages").join(&id)).is_ok());
+                let policy = source::policy(&self.cfg, &id);
+                let present = |k: &str| policy[k].as_str().is_some_and(|v| !v.is_empty());
+                row["configured"] = json!(present("source") && (present("sha256") || present("public_key")));
                 row["auto_update"] = json!(source::policy(&self.cfg, &id)["auto_update"] == true);
                 row
             })
@@ -184,6 +189,11 @@ impl peer::Service for Update {
         Ok(s)
     }
     fn reload(&mut self, cfg: Value) -> peer::Result<()> {
+        let mut state = self.progress.lock().map_err(|_| "state")?;
+        state
+            .results
+            .retain(|id, _| source::policy(&self.cfg, id) == source::policy(&cfg, id));
+        drop(state);
         self.cfg = cfg;
         self.schedule();
         Ok(())

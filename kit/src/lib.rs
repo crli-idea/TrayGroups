@@ -1,8 +1,11 @@
 //! Shared client code for the collection. Never writes the manager's YAML.
+pub mod command;
 pub mod groups;
 pub mod ops;
 #[cfg(all(feature = "native", windows))]
 pub mod page;
+#[cfg(all(feature = "native", windows))]
+pub mod style;
 pub use groups::Group;
 pub use plughelm_ui as ui;
 pub use serde_json::{json, Value};

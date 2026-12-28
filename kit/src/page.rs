@@ -5,13 +5,16 @@ use windows_sys::Win32::{
     UI::{Controls::*, WindowsAndMessaging::*},
 };
 pub const BEGIN: u16 = 400;
-const END: u16 = 424;
+const END: u16 = 426;
 pub struct Page {
-    ids: Vec<String>,
+    rows: Vec<Value>,
+    busy: bool,
+    message: String,
+    rect: std::cell::Cell<[i32; 4]>,
     cfg: Value,
     rev: u64,
     current: String,
-    log: bool,
+    tab: u16,
 }
 fn index(w: &Window) -> usize {
     unsafe { SendMessageW(w.get(400), LB_GETCURSEL, 0, 0) as usize }
@@ -55,13 +58,16 @@ impl Page {
             400,
             "LISTBOX",
             "",
-            WS_BORDER | WS_TABSTOP | WS_VSCROLL | LBS_NOTIFY as u32 | LBS_NOINTEGRALHEIGHT as u32,
+            WS_TABSTOP | WS_VSCROLL | LBS_NOTIFY as u32 | LBS_NOINTEGRALHEIGHT as u32,
         );
         for (i, label) in ["检查更新", "安装", "更新", "卸载", "回滚", "历史记录", "保存设置"]
             .iter()
             .enumerate()
         {
-            w.button(401 + i as u16, label);
+            super::style::button(w, 401 + i as u16, label);
+        }
+        unsafe {
+            SendMessageW(w.get(400), LB_SETITEMHEIGHT, 0, w.scale(30) as isize);
         }
         w.add(408, "BUTTON", "自动更新", WS_TABSTOP | BS_AUTOCHECKBOX as u32);
         for (i, s) in ["来源", "锁定版本", "清单 SHA256", "检查间隔 (小时)", "签名公钥"]
@@ -85,40 +91,94 @@ impl Page {
             "",
             WS_BORDER | WS_VSCROLL | (ES_MULTILINE | ES_READONLY | ES_AUTOVSCROLL) as u32,
         );
-        w.button(423, "更新全部");
+        super::style::button(w, 423, "更新全部");
+        super::style::button(w, 424, "来源与设置");
+        super::style::button(w, 425, "返回列表");
         let mut page = Self {
-            ids: vec![],
+            rows: vec![],
+            busy: false,
+            message: String::new(),
+            rect: Default::default(),
             cfg,
             rev,
             current: String::new(),
-            log: false,
+            tab: 0,
         };
         page.refresh(w, host)?;
-        page.select(w);
+
         unsafe {
             SetTimer(w.hwnd, 42, 1200, None);
         }
         Ok(page)
     }
     pub fn layout(&self, w: &Window, x: i32, y: i32, width: i32, height: i32) {
-        w.place(419, x, y, width, 24);
-        let list = (height - 305).max(75);
-        w.place(400, x, y + 26, width, list);
-        let y = y + list + 32;
-        w.grid(&[401, 402, 403, 404, 405, 406], 6, [x, y, width, 28], 3);
-        for i in 0..5 {
-            let ny = y + 39 + i as i32 * 29;
-            w.place(409 + i * 2, x, ny + 3, 120, 24);
-            w.place(410 + i * 2, x + 120, ny, width - 120, 24);
+        self.rect.set([x, y, width, height]);
+        self.render(w);
+    }
+    fn render(&self, w: &Window) {
+        let [x, y, width, height] = self.rect.get();
+        if width == 0 {
+            return;
         }
-        w.place(408, x, y + 188, 110, 27);
-        w.place(407, x + 120, y + 188, 98, 27);
-        w.place(423, x + 224, y + 188, 100, 27);
-        w.place(420, x, y + 220, width, 24);
-        w.place(421, x, y + 245, width, 8);
-        w.place(422, x, y + 26, width, list);
-        show(w, 422, self.log);
-        show(w, 400, !self.log);
+        let bottom = y + height;
+        let top = y + 46;
+        let list = self.tab == 0;
+        let settings = self.tab == 424;
+        let row = self.rows.iter().find(|r| r["id"] == self.current);
+        let installed = row.is_some_and(|r| r["current"].is_string());
+        let core = matches!(self.current.as_str(), "manager" | "update");
+        let rollback = row.is_some_and(|r| r["backup"] == true);
+        for id in BEGIN..END {
+            show(
+                w,
+                id,
+                match id {
+                    400 | 401 | 406 | 424 => list,
+                    402 => list && !installed,
+                    403 => list && installed,
+                    404 => list && installed && !core,
+                    405 => list && rollback,
+                    407..=418 => settings,
+                    422 => self.tab == 406,
+                    423 => list && !self.upgrades().is_empty(),
+                    425 => !list,
+                    421 => self.busy,
+                    _ => true,
+                },
+            );
+        }
+        for id in [401, 402, 403, 404, 405, 407, 423] {
+            enable(w.get(id), !self.busy);
+        }
+        let heading = match self.tab {
+            424 => format!("{}   /   更新设置", self.current),
+            406 => "最近 60 条记录".into(),
+            _ => "组件     /     当前版本 → 可用版本".into(),
+        };
+        text(w.get(419), &heading);
+        w.place(419, x, y + 5, width - if list { 220 } else { 110 }, 30);
+        w.place(425, x + width - 100, y, 100, 32);
+        w.place(406, x + width - 98, y, 98, 32);
+        w.place(424, x + width - 218, y, 112, 32);
+        w.place(400, x, top, width, height - 140);
+        w.place(422, x, top, width, height - 96);
+        let mut left = x;
+        for id in [401, 402, 403, 404, 405, 423] {
+            if unsafe { GetWindowLongW(w.get(id), GWL_STYLE) as u32 & WS_VISIBLE } != 0 {
+                let len = if matches!(id, 401 | 423) { 94 } else { 74 };
+                w.place(id, left, bottom - 84, len, 32);
+                left += len + 8;
+            }
+        }
+        for i in 0..5 {
+            let ny = top + 39 * i as i32;
+            w.place(409 + i * 2, x, ny + 4, 129, 26);
+            w.place(410 + i * 2, x + 129, ny, width - 129, 28);
+        }
+        w.place(408, x, top + 200, 115, 32);
+        w.place(407, x + 129, top + 200, 112, 32);
+        w.place(420, x, bottom - 42, width, 40);
+        w.place(421, x, bottom - 5, width, 5);
     }
     pub fn remove(self, w: &Window) {
         unsafe {
@@ -136,7 +196,12 @@ impl Page {
         }
     }
     fn select(&mut self, w: &Window) {
-        self.current = self.ids.get(index(w)).cloned().unwrap_or_default();
+        self.current = self
+            .rows
+            .get(index(w))
+            .and_then(|v| v["id"].as_str())
+            .unwrap_or_default()
+            .to_owned();
         let cfg = self.policy();
         for (id, key) in [(410, "source"), (412, "pin"), (414, "sha256"), (418, "public_key")] {
             text(w.get(id), cfg[key].as_str().unwrap_or(""));
@@ -148,122 +213,18 @@ impl Page {
         }
     }
     fn save(&mut self, w: &Window, host: &Host) -> Result<()> {
-        let hours = read(w.get(416)).parse::<u64>().map_err(|_| "检查间隔应为 1–720 小时")?;
-        if !(1..=720).contains(&hours) || self.current.is_empty() {
-            return Err("检查选择项和间隔".into());
+        let mut fields: Vec<_> = [410, 414, 418, 412, 416]
+            .map(|id| read(w.get(id)).trim().to_string())
+            .into();
+        fields.push((unsafe { SendMessageW(w.get(408), BM_GETCHECK, 0, 0) } == 1).to_string());
+        let patch = super::ops::update_patch(&self.cfg, &self.current, &fields)?;
+        let saved = host.patch("update", self.rev, patch.clone(), "commit")?;
+        for (k, v) in patch.as_object().unwrap() {
+            self.cfg[k] = v.clone();
         }
-        let mut draft = self.cfg.clone();
-        draft["check_hours"] = json!(hours);
-        let key = if self.current == "manager" {
-            "manager"
-        } else {
-            "plugins"
-        };
-        let item = if key == "manager" {
-            &mut draft[key]
-        } else {
-            &mut draft[key][&self.current]
-        };
-        for (id, k) in [(410, "source"), (412, "pin"), (414, "sha256"), (418, "public_key")] {
-            item[k] = json!(read(w.get(id)).trim())
-        }
-        item["auto_update"] = json!(unsafe { SendMessageW(w.get(408), BM_GETCHECK, 0, 0) } == 1);
-        let saved = host.patch(
-            "update",
-            self.rev,
-            json!({"check_hours":hours,(key):draft[key]}),
-            "commit",
-        )?;
-        self.cfg = draft;
         self.rev = saved["saved"].as_u64().ok_or("revision")?;
         text(w.get(420), "已保存");
         Ok(())
     }
-    fn refresh(&mut self, w: &Window, host: &Host) -> Result<()> {
-        let snapshot = host.call("update", "update.list", json!({}))?;
-        let list = w.get(400);
-        let items = snapshot["items"].as_array().ok_or("空列表")?;
-        self.ids.clear();
-        unsafe {
-            SendMessageW(list, LB_RESETCONTENT, 0, 0);
-        }
-        for row in items {
-            let id = row["id"].as_str().unwrap_or_default();
-            let line = format!(
-                "  {}    {}  →  {}    {}  {}",
-                id,
-                row["current"].as_str().unwrap_or("未安装"),
-                row["latest"].as_str().unwrap_or("未检查"),
-                if row["auto_update"] == true { "自动" } else { "" },
-                row["message"].as_str().unwrap_or("")
-            );
-            unsafe {
-                SendMessageW(list, LB_ADDSTRING, 0, wide(&line).as_ptr() as isize);
-            }
-            self.ids.push(id.into())
-        }
-        let sel = self.ids.iter().position(|v| v == &self.current).unwrap_or(0);
-        unsafe {
-            SendMessageW(list, LB_SETCURSEL, sel, 0);
-            SendMessageW(
-                w.get(421),
-                PBM_SETPOS,
-                snapshot["progress"].as_u64().unwrap_or(0) as usize,
-                0,
-            );
-        }
-        if !snapshot["message"].as_str().unwrap_or_default().is_empty() {
-            text(w.get(420), snapshot["message"].as_str().unwrap_or("就绪"));
-        }
-        Ok(())
-    }
-    pub fn event(&mut self, w: &Window, host: &Host, id: u16, code: isize) -> Result<()> {
-        match id {
-            TIMER if code == 42 => self.refresh(w, host)?,
-            400 if code == LBN_SELCHANGE as isize => self.select(w),
-            407 if code == 0 => self.save(w, host)?,
-            406 if code == 0 => {
-                self.log = !self.log;
-                if self.log {
-                    let log = host.call("update", "update.history", json!({}))?;
-                    text(w.get(422), log.as_str().unwrap_or(""));
-                }
-                text(w.get(406), if self.log { "返回列表" } else { "历史记录" });
-                show(w, 422, self.log);
-                show(w, 400, !self.log);
-            }
-            401..=405 | 423 if code == 0 => {
-                let cmd = match id {
-                    401 => "check",
-                    402 => "install",
-                    403 | 423 => "apply",
-                    404 => "remove",
-                    _ => "rollback",
-                };
-                let ids = if id == 423 || id == 401 {
-                    self.ids.clone()
-                } else {
-                    vec![self.current.clone()]
-                };
-                if id != 401 && !confirm(w.hwnd, &format!("{}：{}？", read(w.get(id)), ids.join(", "))) {
-                    return Ok(());
-                }
-                let res = host.call(
-                    "update",
-                    &format!("update.{cmd}"),
-                    json!({"plugins":ids,"confirmed":true}),
-                )?;
-                text(
-                    w.get(420),
-                    if res["queued"] == true {
-                        "已加入队列"
-                    } else {
-                        "请求未确认"
-                    },
-                );
-            }
-            _ => (),
-        }
-        Ok(())
-    }
 }
+mod jobs;

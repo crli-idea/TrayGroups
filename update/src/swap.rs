@@ -147,7 +147,7 @@ pub fn apply(host: &Host, id: &str, op: &str, policy: &Value, index: &Value) -> 
     replace(host, id, path.as_deref(), &prev, &job.join("failed"))?;
     Ok("完成".into())
 }
-fn backup(dir: &Path) -> Result<PathBuf> {
+pub(super) fn backup(dir: &Path) -> Result<PathBuf> {
     fs::read_dir(dir)
         .map_err(|_| "no_backup")?
         .flatten()
