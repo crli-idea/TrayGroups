@@ -28,7 +28,7 @@ user.GetDlgItem.argtypes = [c.c_void_p, c.c_int]
 user.GetDlgItem.restype = c.c_void_p
 here = Path(__file__).resolve().parent
 build = here.parents[1] / "target" / "test"
-build.mkdir(exist_ok=True)
+build.mkdir(parents=True, exist_ok=True)
 sys.dont_write_bytecode = True
 
 
@@ -243,7 +243,7 @@ def run():
     package = root / "plugins" / "tray"
     package.mkdir(parents=True)
     shutil.copy2(exe, package)
-    shutil.copy2(here.parents[1] / "plugins" / "tray" / "plugin.yml", package)
+    shutil.copy2(here.parent / "plugin.yml", package)
     assert not request("refresh")[0]["enabled"]
     request("start", error="disabled")
     assert not current_pid()

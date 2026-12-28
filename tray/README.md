@@ -11,13 +11,13 @@ TrayGroups 是 PlugHelm 的可选插件，ID 为 `tray`，通过公开的 v1 协
 
 ## 构建、加载与停止
 
-从仓库根目录独立构建插件，使用[已构建的 PlugHelm](../../README.md#构建与联调)（先设置 `$PlugHelm`）。试用目录须为空且可写，示例使用本地临时目录。运行期间同一 Windows 会话只允许一个 T。
+从仓库根目录独立构建插件，使用[已构建的 PlugHelm](../README.md#构建与联调)（先设置 `$PlugHelm`）。试用目录须为空且可写，示例使用本地临时目录。运行期间同一 Windows 会话只允许一个 T。
 
 ```powershell
-cargo build --manifest-path plugins/tray/Cargo.toml --release --locked
+cargo build --manifest-path tray/Cargo.toml --release --locked
 $root = Join-Path $env:TEMP ([guid]::NewGuid().ToString())
 $pkg = New-Item -ItemType Directory -Path "$root\plugins\tray" -Force
-Copy-Item target/release/tray.exe, plugins/tray/plugin.yml -Destination $pkg.FullName
+Copy-Item target/release/tray.exe, tray/plugin.yml -Destination $pkg.FullName
 & $PlugHelm --root $root serve
 ```
 
@@ -49,12 +49,12 @@ Copy-Item target/release/tray.exe, plugins/tray/plugin.yml -Destination $pkg.Ful
 
 ## 端到端验证
 
-在可以独占 T 的交互桌面运行。先用 cargo test 和 cargo clippy 检查本包，再调用测试。需要 Python 3、MinGW GCC。测试通过真实管理器加载临时插件，创建三个可丢弃的图标，不读取个人分组。可选 `--explorer` 会短暂移动鼠标并向 Explorer 工具栏发送点击，期间请勿移动鼠标。
+[托盘测试](test/check.py) 在可以独占 T 的交互桌面运行。先用 cargo test 和 cargo clippy 检查本包，再调用测试。需要 Python 3、MinGW GCC。测试通过真实管理器加载临时插件，创建三个可丢弃的图标，不读取个人分组。可选 `--explorer` 会短暂移动鼠标并向 Explorer 工具栏发送点击，期间请勿移动鼠标。
 
 ```powershell
-cargo test --manifest-path plugins/tray/Cargo.toml --release --locked
-cargo clippy --manifest-path plugins/tray/Cargo.toml --release --locked --all-targets -- -D warnings
-python -u test/tray/check.py $PlugHelm target/release/tray.exe --explorer
+cargo test --manifest-path tray/Cargo.toml --release --locked
+cargo clippy --manifest-path tray/Cargo.toml --release --locked --all-targets -- -D warnings
+python -u tray/test/check.py $PlugHelm target/release/tray.exe --explorer
 ```
 
 2026-12-28，Windows 10 x64、Rust 1.101.0 GNU，使用未改动的管理器：验证动态发现、未启用不启动、重复启动、设置拒绝与热重载、分组持久化、三种点击回调、原本隐藏项不接管、正常停止、插件中断后无规则恢复、宿主中断和禁用。直接送达窗口、投递消息和 Explorer 工具栏触发的面板及菜单均已检查。未覆盖其他 Windows 版本、所有第三方应用的具体响应或完整资源预算。

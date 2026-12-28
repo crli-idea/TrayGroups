@@ -8,15 +8,15 @@ sshfs.status 查询各盘、失败次数和最近状态；sshfs.check 提前触�
 
 ## 独立构建和测试
 
-在仓库根目录使用[已构建的 PlugHelm](../../README.md#构建与联调)（先设置 `$PlugHelm`）。下列 JSON 逐行输入，每次等返回再执行下一步。持续使用请改用持久化根目录。
+在仓库根目录使用[已构建的 PlugHelm](../README.md#构建与联调)（先设置 `$PlugHelm`）。下列 JSON 逐行输入，每次等返回再执行下一步。持续使用请改用持久化根目录。
 
 ```powershell
-cargo build --release --locked --manifest-path plugins/sshfs/Cargo.toml
-cargo test --release --locked --manifest-path plugins/sshfs/Cargo.toml
-python test/services/check.py $PlugHelm sshfs
+cargo build --release --locked --manifest-path sshfs/Cargo.toml
+cargo test --release --locked --manifest-path sshfs/Cargo.toml
+python integration/check.py $PlugHelm sshfs
 $root = Join-Path $env:TEMP ([guid]::NewGuid().ToString())
 $pkg = New-Item -ItemType Directory -Path "$root\plugins\sshfs" -Force
-Copy-Item target/release/drive-watch.exe, plugins/sshfs/plugin.yml -Destination $pkg.FullName
+Copy-Item target/release/drive-watch.exe, sshfs/plugin.yml -Destination $pkg.FullName
 & $PlugHelm --root $root serve
 ```
 
@@ -29,4 +29,4 @@ Copy-Item target/release/drive-watch.exe, plugins/sshfs/plugin.yml -Destination 
 {"id":6,"op":"exit"}
 ```
 
-[管理器集成测试](../../test/services/check.py) 无包名时覆盖三个插件及组合隔离。指定 --desktop 时用 Pillow 验证真实桌面 PNG；临时截图随测试目录清理。
+[本插件测试](test/check.py) 由[共享入口](../integration/check.py) 执行。集成测试只以监测模式启动，验证动态发现和无关提供者拒绝。涉及重连策略的变更还需在隔离映射验证目标变更、错误恢复与退避。

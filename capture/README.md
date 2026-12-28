@@ -8,15 +8,15 @@ capture.status 查询下一次和本次进程最近结果，capture.now 手动�
 
 ## 独立构建和测试
 
-在仓库根目录使用[已构建的 PlugHelm](../../README.md#构建与联调)（先设置 `$PlugHelm`）。下列 JSON 逐行输入，每次等返回再执行下一步。持续使用请改用持久化根目录。
+在仓库根目录使用[已构建的 PlugHelm](../README.md#构建与联调)（先设置 `$PlugHelm`）。下列 JSON 逐行输入，每次等返回再执行下一步。持续使用请改用持久化根目录。
 
 ```powershell
-cargo build --release --locked --manifest-path plugins/capture/Cargo.toml
-cargo test --release --locked --manifest-path plugins/capture/Cargo.toml
-python test/services/check.py $PlugHelm capture
+cargo build --release --locked --manifest-path capture/Cargo.toml
+cargo test --release --locked --manifest-path capture/Cargo.toml
+python integration/check.py $PlugHelm capture
 $root = Join-Path $env:TEMP ([guid]::NewGuid().ToString())
 $pkg = New-Item -ItemType Directory -Path "$root\plugins\capture" -Force
-Copy-Item target/release/capture.exe, plugins/capture/plugin.yml -Destination $pkg.FullName
+Copy-Item target/release/capture.exe, capture/plugin.yml -Destination $pkg.FullName
 & $PlugHelm --root $root serve
 ```
 
@@ -28,4 +28,4 @@ Copy-Item target/release/capture.exe, plugins/capture/plugin.yml -Destination $p
 {"id":6,"op":"exit"}
 ```
 
-[管理器集成测试](../../test/services/check.py) 无包名时覆盖三个插件及组合隔离。指定 --desktop 时用 Pillow 验证真实桌面 PNG；临时截图随测试目录清理。
+[本插件测试](test/check.py) 由[共享入口](../integration/check.py) 执行。验证本地时间对齐、锁屏跳过、同名文件不覆盖与多屏布局。给集成测试加 `--desktop` 可用 Pillow 解码真实桌面 PNG，临时图片随测试目录清理。使用 peer 处理握手与消息，png 流式编码避免保存整屏像素。
