@@ -1,3 +1,0 @@
-id: plughelm
-name: PlugHelm
-plugins: [control, cli, update]

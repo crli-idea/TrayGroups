@@ -1,9 +1,0 @@
-id: traygroups
-name: TrayGroups
-groups:
-  - id: desktop
-    name: 桌面工具
-    plugins: [tray, capture, wallpaper]
-  - id: network
-    name: 网络工具
-    plugins: [sshfs]

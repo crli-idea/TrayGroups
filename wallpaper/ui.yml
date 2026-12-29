@@ -1,9 +1,0 @@
-menu:
-  items:
-    - {command: wallpaper.apply, label: 应用壁纸}
-    - {action: settings, label: 壁纸设置}
-settings:
-  title: 显示器壁纸
-  fields:
-    - {key: monitors, type: json, label: 设备映射}
-    - {key: by_resolution, type: json, label: 分辨率映射}
