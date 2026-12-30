@@ -52,6 +52,7 @@ def bundle(archive):
 def publish(archive, approval):
     from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
     assert sha(archive.read_bytes()) == approval["sha256"]
+    catalog = {}
     with ZipFile(archive) as z:
         for app, spec, raw, prefix in apps():
             assert z.read(prefix+"plugin.yml").replace(b"\r\n", b"\n") == raw.replace(b"\r\n", b"\n")
@@ -63,10 +64,13 @@ def publish(archive, approval):
             sig = bytes.fromhex(approval["signatures"][app["id"]])
             public = bytes.fromhex(app["metadata"]["distribution.ed25519"])
             Ed25519PublicKey.from_public_bytes(public).verify(sig, index)
-            files.update({"release.json": index, "release.sig": sig})
-            for name, data in files.items():
-                with (out / (app["id"]+"."+name)).open("xb") as asset:
-                    asset.write(data)
+            catalog[app["id"]] = {"manifest": index.decode(), "signature": sig.hex()}
+            with ZipFile(out / (app["id"]+".zip"), "x", ZIP_DEFLATED) as package:
+                for name, data in files.items():
+                    package.writestr("app/" + name, data)
+                package.writestr("release.json", index)
+                package.writestr("release.sig", sig)
+    (out / "index.json").write_text(json.dumps(catalog, indent=2), encoding="utf8")
 
 
 if __name__ == "__main__":

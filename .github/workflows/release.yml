@@ -22,11 +22,13 @@ jobs:
           $ref = $env:GITHUB_REF_NAME
           if ($ref -eq 'redesign') {
             $ref = (Get-Content release/retry.txt -Raw).Trim()
-            git diff --exit-code $ref HEAD -- . ':!.github' ':!release/retry.txt'
+          }
+          if ($ref -notmatch '^(build-)?v[0-9]+\.[0-9]+\.[0-9]+$') { throw 'Bad tag' }
+          if ($env:GITHUB_REF_NAME -eq 'redesign') {
+            git diff --exit-code "refs/tags/$ref" HEAD -- . ':!.github/workflows/release.yml' ':!release/retry.txt'
             if ($LASTEXITCODE) { throw 'Source no longer matches tag' }
           }
           "VERSION=$ref" >> $env:GITHUB_ENV
-          if ($ref -notmatch '^(build-)?v[0-9]+\.[0-9]+\.[0-9]+$') { throw 'Bad tag' }
           python -m pip install --disable-pip-version-check pyyaml cryptography
       - name: Build candidate
         if: startsWith(env.VERSION, 'build-')
@@ -45,8 +47,11 @@ jobs:
         if: startsWith(env.VERSION, 'v')
         run: |
           $tag = $env:VERSION
-          if ((git rev-parse "refs/tags/build-$tag^{}") -ne (git rev-parse "refs/tags/$tag^{}")) { throw 'Tag mismatch' }
-          git for-each-ref '--format=%(contents)' "refs/tags/$tag" | Set-Content -Encoding ascii approval.json
+          git diff --exit-code "refs/tags/build-$tag" HEAD -- . ':!.github/workflows/release.yml' ':!release/retry.txt'
+          if ($LASTEXITCODE) { throw 'Candidate sources differ' }
+          git fetch --no-tags origin "refs/tags/$($tag):refs/approvals/$tag"
+          if ($LASTEXITCODE) { throw 'Cannot read publisher tag' }
+          git for-each-ref '--format=%(contents)' "refs/approvals/$tag" | Set-Content -Encoding ascii approval.json
           if (!(Get-Content approval.json -Raw | ConvertFrom-Json).sha256) { throw 'No ZIP digest' }
       - name: Download reviewed ZIP
         if: startsWith(env.VERSION, 'v')
