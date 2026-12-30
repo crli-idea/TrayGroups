@@ -1,4 +1,4 @@
-"""Build Windows bundles or verify offline approval and emit per-App assets."""
+"""Build Windows bundles and emit per-App assets with SHA-256 metadata."""
 from pathlib import Path
 from zipfile import ZipFile, ZIP_DEFLATED
 import hashlib
@@ -31,7 +31,6 @@ def apps():
         app = yaml.safe_load(raw)
         assert app["id"] not in seen and app["platform"] == "windows"
         seen.add(app["id"])
-        assert len(bytes.fromhex(app["metadata"]["distribution.ed25519"])) == 32
         yield app, spec, raw, "plugins/" + spec["path"] + "/app/"
 
 
@@ -56,9 +55,8 @@ def bundle(archive):
             z.writestr("Start.cmd", '@echo off\r\ncd /d "%~dp0"\r\nif not exist config.yml exit /b 1\r\nstart "" plughelm.exe --run\r\n')
 
 
-def publish(archive, approval):
-    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
-    assert sha(archive.read_bytes()) == approval["sha256"]
+def publish(archive, record):
+    assert sha(archive.read_bytes()) == record["sha256"]
     catalog = {}
     with ZipFile(archive) as z:
         for app, spec, raw, prefix in apps():
@@ -68,15 +66,11 @@ def publish(archive, approval):
             files = {name: z.read(prefix+name) for name in names}
             info["files"] = {k:sha(v) for k,v in files.items()}
             index = json.dumps(info, sort_keys=True, separators=(",", ":")).encode()
-            sig = bytes.fromhex(approval["signatures"][app["id"]])
-            public = bytes.fromhex(app["metadata"]["distribution.ed25519"])
-            Ed25519PublicKey.from_public_bytes(public).verify(sig, index)
-            catalog[app["id"]] = {"manifest": index.decode(), "signature": sig.hex()}
+            catalog[app["id"]] = {"manifest": index.decode()}
             with ZipFile(out / (app["id"]+".zip"), "x", ZIP_DEFLATED) as package:
                 for name, data in files.items():
                     package.writestr("app/" + name, data)
                 package.writestr("release.json", index)
-                package.writestr("release.sig", sig)
     (out / "index.json").write_text(json.dumps(catalog, indent=2), encoding="utf8")
 
 

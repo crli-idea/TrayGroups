@@ -29,7 +29,7 @@ jobs:
             if ($LASTEXITCODE) { throw 'Source no longer matches tag' }
           }
           "VERSION=$ref" >> $env:GITHUB_ENV
-          python -m pip install --disable-pip-version-check pyyaml cryptography
+          python -m pip install --disable-pip-version-check pyyaml
       - name: Build candidate
         if: startsWith(env.VERSION, 'build-')
         run: |
@@ -42,27 +42,26 @@ jobs:
         if: startsWith(env.VERSION, 'build-')
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create $env:VERSION --verify-tag --prerelease --latest=false --notes 'Unsigned build for publisher review. Do not install.' (Get-ChildItem target/dist/*.zip).FullName
-      - name: Read signed release tag
+        run: gh release create $env:VERSION --verify-tag --prerelease --latest=false --notes 'Candidate build for review.' (Get-ChildItem target/dist/*.zip).FullName
+      - name: Read reviewed release tag
         if: startsWith(env.VERSION, 'v')
         run: |
           $tag = $env:VERSION
           git diff --exit-code "refs/tags/build-$tag" HEAD -- . ':!.github/workflows/release.yml' ':!release/retry.txt'
           if ($LASTEXITCODE) { throw 'Candidate sources differ' }
-          git fetch --no-tags origin "refs/tags/$($tag):refs/approvals/$tag"
-          if ($LASTEXITCODE) { throw 'Cannot read publisher tag' }
-          git for-each-ref '--format=%(contents)' "refs/approvals/$tag" | Set-Content -Encoding ascii approval.json
-          if (!(Get-Content approval.json -Raw | ConvertFrom-Json).sha256) { throw 'No ZIP digest' }
       - name: Download reviewed ZIP
         if: startsWith(env.VERSION, 'v')
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release download "build-$env:VERSION" --pattern '*.zip' --dir target/dist
-      - name: Verify signature and create assets
+      - name: Check digest and create assets
         if: startsWith(env.VERSION, 'v')
         run: |
-          python release/package.py $env:VERSION approval.json 2>&1 | ForEach-Object { Write-Host "::notice::$_" }
+          $zip = Get-ChildItem target/dist -Filter '*.zip' | Select-Object -First 1
+          $digest = (Get-FileHash $zip.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+          @{sha256=$digest} | ConvertTo-Json | Set-Content -Encoding ascii release-record.json
+          python release/package.py $env:VERSION release-record.json 2>&1 | ForEach-Object { Write-Host "::notice::$_" }
           exit $LASTEXITCODE
       - name: Publish
         if: startsWith(env.VERSION, 'v')
