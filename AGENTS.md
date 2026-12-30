@@ -2,15 +2,21 @@
 
 当前 redesign 使用 PlugHelm 原生常驻子集 v1。本仓库独立交付托盘图标管理（tray/）、定时截图（capture/）等桌面扩展。平台托盘入口与管理窗口由 PlugHelm 的 apps/launcher 和 apps/control 维护；业务插件不得依赖它们的源码。管理器只写共享平台配置，各 App 独占各自的 config.yml、data/、logs/。升级只替换 app/。以下涉及进程、能力流与更新的约束仅在协议支持时适用。
 
-遵循 [PlugHelm 开发规范](https://github.com/crli-idea/PlugHelm/blob/main/docs/development.md)。本仓库仅在各插件 README 中补充业务说明和验收要点。通用界面、主题、缩放和资源编译由 PlugHelm 的 libs/ui 维护。通过固定 Git rev 的构建依赖使用，不在本仓库复制公共库或依赖相邻检出。
+遵循 [PlugHelm 开发规范](https://github.com/crli-idea/PlugHelm/blob/redesign/docs/development.md)。本仓库仅在各插件 README 中补充业务说明和验收要点。通用界面、主题、缩放和资源编译由 PlugHelm 的 libs/ui 维护。通过固定 Git rev 的构建依赖使用，不在本仓库复制公共库或依赖相邻检出。
 
 - 本仓库负责业务插件及其界面、资源、清单、文档和测试。托盘、截图、壁纸、SSHFS 以及各插件自己的业务界面均在这里开发。管理器、通用库和协议由 [PlugHelm](https://github.com/crli-idea/PlugHelm) 维护，不在本仓库复制、打补丁或启动旧宿主。
-- 每项功能位于 `<id>/`，独立构建和运行。控制、授权和协商只用[公开协议](https://github.com/crli-idea/PlugHelm/blob/main/docs/protocol.md)，不能直接导入其他插件、访问其私有数据或控制其进程。可选依赖固定版本，不依赖开发者的绝对路径、相邻源码或未提交的本地改动。
-- 按公开能力及版本协作，不写死提供方 ID。授权后可按[公开流契约](https://github.com/crli-idea/PlugHelm/blob/main/docs/capabilities.md)传业务数据；禁止绕过管理器协商权限、私设控制通道或在换提供方后沿用旧会话。互信的轻量模块优先选择用户显式授权的共享运行器，按实例隔离身份、配置、授权、启停、更新和清理。需要独立强制回收、故障隔离或本机管理权限时使用独占进程。
+- 每项功能位于 `<id>/`，独立构建和运行。控制、授权和协商只用[公开协议](https://github.com/crli-idea/PlugHelm/blob/redesign/docs/protocol.md)，不能直接导入其他插件、访问其私有数据或控制其进程。可选依赖固定版本，不依赖开发者的绝对路径、相邻源码或未提交的本地改动。
+- 按公开能力及版本协作，不写死提供方 ID。授权后可按[公开流契约](https://github.com/crli-idea/PlugHelm/blob/redesign/docs/capabilities.md)传业务数据；禁止绕过管理器协商权限、私设控制通道或在换提供方后沿用旧会话。互信的轻量模块优先选择用户显式授权的共享运行器，按实例隔离身份、配置、授权、启停、更新和清理。需要独立强制回收、故障隔离或本机管理权限时使用独占进程。
 - Windows 稳定空闲内存上限 **整套合计 100 MB（100,000,000 字节）**。同时采样管理器、所有已运行插件、运行时、界面、引擎及辅助进程，按 PID 去重合计专用工作集，取观察期合计最大值。记录组合和采样条件，不以单个进程或子集代替全套验收。
 - 仅管理器写共享平台配置。插件定义自己的业务配置、校验和私有数据，升级不得覆盖用户分组、恢复记录、截图或其他设置。管理界面也须经授权的通用入口提交操作。
-- 单插件变更只构建和测试相关插件；涉及跨插件协作、通用依赖或协议时扩大到受影响范围。先测试命令和状态，再检查界面可见结果。按[PlugHelm 验收要求](https://github.com/crli-idea/PlugHelm/blob/main/docs/acceptance.md)使用真实管理器和隔离目录，记录通过、失败和未覆盖的范围。
+- 单插件变更只构建和测试相关插件；涉及跨插件协作、通用依赖或协议时扩大到受影响范围。先测试命令和状态，再检查界面可见结果。按[PlugHelm 验收要求](https://github.com/crli-idea/PlugHelm/blob/redesign/docs/acceptance.md)使用真实管理器和隔离目录，记录通过、失败和未覆盖的范围。
 - 提交前检查 Rust 格式与 Clippy。插件专属测试放 `<id>/test/`，共享测试入口和组合用例放 `integration/`，临时产物放系统临时目录或任务专用构建目录。不提交个人数据、日志、可执行文件。本阶段不自动安装、打标签或发版。
+
+## 最小实现（开发和评审必查）
+
+- 遵循[最小实现原则](https://github.com/crli-idea/PlugHelm/blob/redesign/docs/development.md#最小实现原则)。先写当前需求的直接流程，优先复用已有实现。替换功能时清理失效的分支、入口、配置和依赖，不预建兼容层或扩展点。
+- 同一操作共用业务入口，状态只有一个写入方。例如“立即截图”和定时触发都调用同一截图函数，定时器只决定何时调用。新增线程、队列或状态文件要能说明直接实现为何不够。
+- 按[代码与评审](https://github.com/crli-idea/PlugHelm/blob/redesign/docs/development.md#代码与评审)统计整插件手写生产代码，含界面和适配。小型单功能插件超过 300 行先做删除检查，说明仍需保留的复杂度。跨模块改动合计净增减，测试和生成代码单列；不靠搬代码、压行、削弱恢复和校验来达标。
 
 ## 工作区清理
 
