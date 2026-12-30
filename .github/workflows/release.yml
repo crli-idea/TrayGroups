@@ -1,0 +1,48 @@
+name: Windows release
+on:
+  push:
+    tags: ['build-v*', 'v*']
+permissions:
+  contents: write
+jobs:
+  release:
+    runs-on: windows-2022
+    timeout-minutes: 30
+    env:
+      CARGO_TARGET_DIR: ${{ github.workspace }}\target
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Prepare
+        run: |
+          if ($env:GITHUB_REF_NAME -notmatch '^(build-)?v[0-9]+\.[0-9]+\.[0-9]+$') { throw 'Bad tag' }
+          python -m pip install --disable-pip-version-check pyyaml cryptography
+      - name: Build candidate
+        if: startsWith(github.ref_name, 'build-')
+        run: |
+          $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -property installationPath
+          & "$vs\Common7\Tools\Launch-VsDevShell.ps1" -Arch amd64 -HostArch amd64 -SkipAutomaticLocation
+          rustup update stable --no-self-update
+          if ($LASTEXITCODE) { exit 1 }
+          python release/package.py $env:GITHUB_REF_NAME.Substring(6)
+      - name: Stage ZIP for offline review
+        if: startsWith(github.ref_name, 'build-')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create $env:GITHUB_REF_NAME --verify-tag --prerelease --latest=false --notes 'Unsigned build for publisher review. Do not install.' (Get-ChildItem target/dist/*.zip).FullName
+      - name: Verify approval and publish the identical build
+        if: startsWith(github.ref_name, 'v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $tag = $env:GITHUB_REF_NAME
+          if ((git rev-parse "refs/tags/build-$tag^{}") -ne (git rev-parse HEAD)) { throw 'Candidate commit mismatch' }
+          git for-each-ref '--format=%(contents)' "refs/tags/$tag" | Set-Content -Encoding ascii approval.json
+          gh release download "build-$tag" -p '*.zip' -D target/dist
+          if ($LASTEXITCODE) { exit 1 }
+          python release/package.py $tag approval.json
+          if ($LASTEXITCODE) { exit 1 }
+          $assets = (Get-ChildItem target/dist -File).FullName
+          gh release create $tag --verify-tag --latest --notes-file release/notes.md @assets

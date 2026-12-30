@@ -1,0 +1,5 @@
+#include <windows.h>
+#include <commctrl.h>
+2 24 "../kit/native/dialog.manifest"
+
+#include "layout.rc"

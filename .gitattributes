@@ -1,0 +1,4 @@
+* text=auto
+plugin.yml text eol=lf
+*.ico binary
+*.jpg binary

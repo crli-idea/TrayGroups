@@ -1,0 +1,18 @@
+id: crli.tray-manager
+name: 托盘图标管理
+version: "0.2.0"
+metadata:
+  distribution.ed25519: "4e7256ac80b827e68e4d615e7b94d3e1677ec8bc22f82f7db4f68d2272473b32"
+  distribution.source: github:crli-idea/TrayGroups
+platform: windows
+mode: resident
+abi: 1
+entry: tray_manager.dll
+access: [call]
+uses: [ui.dpi.v1]
+actions:
+  groups: 查看折叠图标
+  settings: 设置分组
+  refresh: 刷新图标
+  restore: 恢复全部并暂停
+  resume: 启用折叠
