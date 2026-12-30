@@ -9,8 +9,15 @@ import sys
 import yaml
 
 plan = json.loads(Path("release/plan.json").read_bytes())
-out = Path("target/dist")
-build = Path(os.environ.get("CARGO_TARGET_DIR", "target")) / "release"
+# Respect the same local target-dir as cargo build, including .cargo/config.toml.
+target = os.environ.get("CARGO_TARGET_DIR")
+if not target and Path(".cargo/config.toml").is_file():
+    manifest = Path(next(iter(plan["apps"])), "Cargo.toml")
+    metadata = subprocess.check_output(["cargo", "metadata", "--no-deps", "--locked",
+                                        "--format-version", "1", "--manifest-path", manifest])
+    target = json.loads(metadata)["target_directory"]
+out = Path(target or "target") / "dist"
+build = out.parent / "release"
 
 
 def sha(data):
