@@ -21,7 +21,7 @@ impl Default for Settings {
         Self {
             enabled: true,
             interval_minutes: 10,
-            output_directory: "Captures".into(),
+            output_directory: "resource".into(),
             file_name_format: "HH-mm".into(),
         }
     }

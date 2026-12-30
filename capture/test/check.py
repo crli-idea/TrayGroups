@@ -89,6 +89,14 @@ def exercise(host, home):
     host.ready()
     cfg = home / "config.yml"
     assert not cfg.exists()
+    if "--desktop" in sys.argv:
+        from PIL import Image
+        host.call(5, "now")
+        first, = list((home / "resource").glob("*/*.png"))
+        datetime.strptime(first.parent.name, "%Y-%m-%d")
+        with Image.open(first) as image:
+            image.verify()
+        print("PASS default resource path without UI or config")
     h = host.settings()
     field = u.GetDlgItem(h, 12)
     def hidden():
@@ -104,7 +112,7 @@ def exercise(host, home):
         button = u.GetDlgItem(h, i)
         assert button and u.IsWindowEnabled(button) and u.IsWindowVisible(button)
         u.SendMessageW(button, 0xf5, 0, 0)
-    assert [text(i) for i in (11, 12, 13)] == ["10", "Captures", "HH-mm"]
+    assert [text(i) for i in (11, 12, 13)] == ["10", "resource", "HH-mm"]
     assert text(20).startswith("下次") and text(21).endswith(".png")
     if "--preview" in sys.argv:
         from PIL import ImageGrab

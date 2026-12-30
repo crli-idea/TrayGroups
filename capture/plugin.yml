@@ -1,6 +1,6 @@
 id: crli.capture
 name: 定时截图
-version: "0.2.0"
+version: "0.2.1"
 metadata:
   distribution.ed25519: "4e7256ac80b827e68e4d615e7b94d3e1677ec8bc22f82f7db4f68d2272473b32"
   distribution.source: github:crli-idea/TrayGroups

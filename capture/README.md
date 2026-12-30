@@ -11,11 +11,11 @@ Windows x64 可信原生插件，通过公开的常驻子集 v1 在共享 Runtim
 ~~~yaml
 enabled: true
 interval_minutes: 10
-output_directory: Captures
+output_directory: resource
 file_name_format: HH-mm
 ~~~
 
-每天从本地零点开始对齐，间隔范围 1–1440 分钟。启动时等待下个边界；睡眠错过或锁屏跳过，不补拍。默认路径 Captures/yyyy-MM-dd/HH-mm.png；同名追加 _2、_3。文件名支持 yyyy、MM、dd、HH（24 小时）、hh（12 小时）、mm、ss、fff 和引号内固定文本。多屏按 Windows 物理位置拼接，空隙留黑。每次保存前后检查桌面可用性，不写入剪贴板。
+每天从本地零点开始对齐，间隔范围 1–1440 分钟。启动时等待下个边界；睡眠错过或锁屏跳过，不补拍。默认路径 resource/yyyy-MM-dd/HH-mm.png；同名追加 _2、_3。文件名支持 yyyy、MM、dd、HH（24 小时）、hh（12 小时）、mm、ss、fff 和引号内固定文本。多屏按 Windows 物理位置拼接，空隙留黑。每次保存前后检查桌面可用性，不写入剪贴板。
 
 ## 独立验证
 
