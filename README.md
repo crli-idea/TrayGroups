@@ -19,6 +19,8 @@
 
 ## Windows 发行包
 
-单个插件 ZIP 只包含 app/、release.json 和 release.sig，安装位置由组合决定，不携带授权或个人数据。整套包则将 ZIP 中的 plugins/TrayGroups 放入独立的运行目录。只为需要的插件在平台 config.yml 的 enabled 下添加 ID、对应 app/plugin.yml 和入口 DLL 的实际 SHA-256（manifest 和 module）。按需添加 access: [call] 和 bindings: {ui.dpi.v1: plughelm.tray}。为管理窗口的 calls 添加对应的 ID/settings；如需变更包，为更新器的 targets 添加 ID 和相对 plugins 的路径。保留现有授权及各应用数据。未授权的应用不会启动。
+本仓库的签名插件 ZIP 包含 app/、release.json 和 release.sig，安装位置由组合决定，不携带授权或个人数据。整套包中的 plugins/TrayGroups 可放入独立的运行目录。
+
+[插件开发与更新规范](AGENTS.md#插件开发与更新)禁止把手工维护平台授权表作为插件接入步骤。当前 PlugHelm v1 仍会拒绝未登记的目标或版本，这是平台尚未解决的限制。
 
 发布由 release/plan.json 定义组合，release/package.py 独立构建。先发布 build-vX.Y.Z 候选，核对后离线签名，使用相同提交的 vX.Y.Z 签名数据标签发布。私钥不进入仓库或构建机。更新器使用应用自带的来源和公钥，验证清单签名及文件摘要。
