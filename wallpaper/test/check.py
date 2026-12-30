@@ -1,7 +1,6 @@
 """Use a disposable plugin package and a separately built PlugHelm session."""
 import ctypes as c
 import yaml
-import hashlib
 import json
 import os
 from pathlib import Path
@@ -38,9 +37,6 @@ def stage(root, core, dll):
     shutil.copy2(manifest, package)
     shutil.copytree(manifest.parent / "resources",package / "resources")
     shutil.copy2(dll, package / "wallpaper.dll")
-    policy = dict(manifest=hashlib.sha256(manifest.read_bytes()).hexdigest(),
-                  module=hashlib.sha256(dll.read_bytes()).hexdigest())
-    (root / "config.yml").write_text(json.dumps({"enabled": {APP: policy}}))
     return home
 
 

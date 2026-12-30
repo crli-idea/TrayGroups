@@ -7,8 +7,6 @@ platform: windows
 mode: resident
 abi: 1
 entry: tray_manager.dll
-access: [call]
-uses: [ui.dpi.v1]
 actions:
   groups: 查看折叠图标
   settings: 设置分组

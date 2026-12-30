@@ -1,6 +1,5 @@
 """Temporary Windows shell icons and a real PlugHelm Manager, never personal rules."""
 import ctypes as c
-import hashlib
 import json
 import os
 from pathlib import Path
@@ -34,9 +33,6 @@ def stage(root,core,library):
     manifest=Path(__file__).resolve().parents[1]/"plugin.yml"
     shutil.copy2(manifest,package)
     shutil.copy2(library,package/"tray_manager.dll")
-    policy=dict(manifest=hashlib.sha256(manifest.read_bytes()).hexdigest(),
-                module=hashlib.sha256(library.read_bytes()).hexdigest())
-    (root/"config.yml").write_text(json.dumps({"enabled":{APP:policy}}))
 
 class Manager:
     def __init__(self,root):

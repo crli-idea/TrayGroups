@@ -7,8 +7,6 @@ platform: windows
 mode: resident
 abi: 1
 entry: capture.dll
-access: [call]
-uses: [ui.dpi.v1]
 actions:
   settings: 截图设置
   now: 立即截图

@@ -33,7 +33,7 @@ cargo clippy --release --locked -- -D warnings
 python -B test/check.py <独立构建的Core产物目录> <实际输出目录>/release/tray_manager.dll
 ```
 
-需要 x64 Rust、Python 和 MinGW gcc。桌面解锁且没有其他运行中的实例时执行。测试为独立临时包提供明确授权，创建三个测试图标，验证冲突、中文分组、原本隐藏、鼠标回调和退出、断开及崩溃后的恢复。不会读取个人分组。交付包 app/ 只含 plugin.yml 和 tray_manager.dll，更新后需重新核对两个文件的授权摘要。
+需要 x64 Rust、Python 和 MinGW gcc。桌面解锁且没有其他运行中的实例时执行。测试使用独立临时包，创建三个测试图标，验证冲突、中文分组、原本隐藏、鼠标回调和退出、断开及崩溃后的恢复。不会读取个人分组。交付包 app/ 只含 plugin.yml 和 tray_manager.dll，更新后重新核对两个文件的 SHA-256 摘要。
 
 
 ### 图标显示与恢复数据

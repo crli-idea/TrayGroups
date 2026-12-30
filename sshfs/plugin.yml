@@ -7,8 +7,6 @@ platform: windows
 mode: resident
 abi: 1
 entry: sshfs.dll
-access: [call]
-uses: [ui.dpi.v1]
 actions:
   settings: 网络盘设置
   check: 立即检测

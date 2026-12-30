@@ -1,7 +1,6 @@
 """Use a disposable plugin package and a separately built PlugHelm session."""
 import ctypes as c
 from datetime import datetime
-import hashlib
 import json
 import os
 from pathlib import Path
@@ -37,9 +36,6 @@ def stage(root, core, dll):
     manifest = Path(__file__).resolve().parents[1] / "plugin.yml"
     shutil.copy2(manifest, package)
     shutil.copy2(dll, package / "capture.dll")
-    policy = dict(manifest=hashlib.sha256(manifest.read_bytes()).hexdigest(),
-                  module=hashlib.sha256(dll.read_bytes()).hexdigest())
-    (root / "config.yml").write_text(json.dumps({"enabled": {APP: policy}}))
     return home
 
 

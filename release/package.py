@@ -38,7 +38,6 @@ def bundle(archive):
     for directory in [*plan["build"], *plan["apps"]]:
         subprocess.run(["cargo", "build", "--release", "--locked", "--manifest-path",
                         directory + "/Cargo.toml"], check=True)
-    grants = plan.get("permissions", {})
     with ZipFile(archive, "x", ZIP_DEFLATED) as z:
         for name in plan.get("binaries", []):
             z.write(build / name, name)
@@ -48,11 +47,7 @@ def bundle(archive):
             z.writestr(prefix + "plugin.yml", raw)
             for name in [app["entry"], *spec.get("extra", [])]:
                 z.write(build / name, prefix + name)
-            if app["id"] in grants:
-                grants[app["id"]].update(manifest=sha(raw), module=sha((build / app["entry"]).read_bytes()))
-        if grants:
-            z.writestr("config.example.yml", yaml.safe_dump({"enabled": grants}))
-            z.writestr("Start.cmd", '@echo off\r\ncd /d "%~dp0"\r\nif not exist config.yml exit /b 1\r\nstart "" plughelm.exe --run\r\n')
+        z.writestr("Start.cmd", '@echo off\r\ncd /d "%~dp0"\r\nstart "" plughelm.exe --run\r\n')
 
 
 def publish(archive, record):

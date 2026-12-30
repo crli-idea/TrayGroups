@@ -1,7 +1,7 @@
 """Pass separately built Core and DLL folders. Requires a desktop, no second tray session."""
 import ctypes as c
 from ctypes import wintypes as wt
-import hashlib, json, os, shutil, struct, subprocess as sp, sys, tempfile, time
+import json, os, shutil, struct, subprocess as sp, sys, tempfile, time
 from pathlib import Path
 import yaml
 
@@ -36,10 +36,6 @@ __declspec(dllexport) int plughelm_v1(unsigned op,Query *p,size_t n){
     sp.run([os.environ.get('CC','gcc'),'-shared',src,'-o',provider/'provider.dll'],check=True)
     (provider/'plugin.yml').write_text(json.dumps(dict(id='other.scale',name='sample',version='1',abi=1,mode='resident',
         platform='windows',entry='provider.dll',queries=['ui.dpi.v1'],actions={'toggle':'Toggle'})))
-    policy={}
-    def add(package,entry):
-        def sha(p):return hashlib.sha256((package/p).read_bytes()).hexdigest()
-        return dict(manifest=sha('plugin.yml'),module=sha(entry))
     policy['other.scale']=add(provider,'provider.dll')
     tasks=[]
     for name in names:
@@ -49,9 +45,7 @@ __declspec(dllexport) int plughelm_v1(unsigned op,Query *p,size_t n){
         item=yaml.safe_load((app/'plugin.yml').read_bytes())
         shutil.copy2(dlls/item['entry'],app)
         if name=='sshfs':shutil.copy2(dlls/'sshfs-io.exe',app)
-        policy[item['id']]=dict(**add(app,item['entry']),access=['call'],bindings={'ui.dpi.v1':'other.scale'})
         tasks.append((name,item['id'],app.parent/'data'/'window-dpi'))
-    (root/'config.yml').write_text(json.dumps(dict(enabled=policy)))
     monitors=[]
     @c.WINFUNCTYPE(c.c_int,wt.HANDLE,wt.HDC,c.POINTER(wt.RECT),wt.LPARAM)
     def monitor(_,dc,r,data):

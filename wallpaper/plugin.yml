@@ -7,8 +7,6 @@ platform: windows
 mode: resident
 abi: 1
 entry: wallpaper.dll
-access: [call]
-uses: [ui.dpi.v1]
 actions:
   settings: 壁纸和方向
   identify: 识别显示器

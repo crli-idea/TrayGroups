@@ -1,6 +1,5 @@
 """Use a disposable plugin package and a separately built PlugHelm session."""
 import ctypes as c
-import hashlib
 import json
 import os
 from pathlib import Path
@@ -38,9 +37,6 @@ def stage(root, core, dll):
     shutil.copy2(manifest, package)
     shutil.copy2(dll, package / "sshfs.dll")
     shutil.copy2(dll.with_name("sshfs-io.exe"), package)
-    policy = dict(manifest=hashlib.sha256(manifest.read_bytes()).hexdigest(),
-                  module=hashlib.sha256(dll.read_bytes()).hexdigest())
-    (root / "config.yml").write_text(json.dumps({"enabled": {APP: policy}}))
     return home
 
 
@@ -176,12 +172,6 @@ def combined(root, manifest, binary):
     app.mkdir(parents=True)
     shutil.copy2(binary, app/spec["entry"])
     shutil.copy2(manifest, app/"plugin.yml")
-    policy = json.loads((root/"config.yml").read_bytes())
-    policy["enabled"][spec["id"]] = dict(
-        manifest=hashlib.sha256(manifest.read_bytes()).hexdigest(),
-        module=hashlib.sha256(binary.read_bytes()).hexdigest(),
-        access=["list","probe","call"],calls=[APP+"/settings"])
-    (root/"config.yml").write_text(json.dumps(policy))
     host = Manager(root)
     try:
         apps = json.loads(host.call(1))

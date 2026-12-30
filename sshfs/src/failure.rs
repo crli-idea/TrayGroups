@@ -18,7 +18,7 @@ pub fn transport_failure(code: i32) -> bool {
 }
 
 #[test]
-fn permissions_cannot_trigger_remount() {
+fn unrelated_error_cannot_trigger_remount() {
     assert!(!transport_failure(5));
     assert!(!transport_failure(1237));
     assert!(!transport_failure(-1));
