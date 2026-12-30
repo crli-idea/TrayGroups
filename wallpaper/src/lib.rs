@@ -4,13 +4,12 @@ mod controls;
 mod desktop;
 mod device;
 mod image;
-#[path = "../layout_resize.rs"]
-mod resize;
 mod resources;
 mod rotation;
 mod service;
-#[path = "../../kit/native/window.rs"]
-mod ui;
+pub mod ui {
+    include!(concat!(env!("OUT_DIR"), "/dialog.rs"));
+}
 type Result<T> = std::result::Result<T, &'static str>;
 
 #[cfg(test)]
@@ -18,6 +17,7 @@ type Result<T> = std::result::Result<T, &'static str>;
 mod tests;
 mod window;
 use std::sync::atomic::{AtomicBool, Ordering};
+use ui::wide;
 static STOPPING: AtomicBool = AtomicBool::new(false);
 static BROWSING: AtomicBool = AtomicBool::new(false);
 use std::{

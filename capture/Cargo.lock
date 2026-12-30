@@ -24,7 +24,7 @@ checksum = "bef38d45163c2f1dde094a7dfd33ccf595c92905c8f8f4fdc18d06fb1037718a"
 name = "capture"
 version = "0.2.0"
 dependencies = [
- "native-dialog",
+ "dialog-layout",
  "png",
  "serde",
  "serde_yaml_ng",
@@ -45,6 +45,11 @@ checksum = "fd9ae8fcb3ea71b0b26338b4ffb13006bb175de8fd07921089a906ce7e5e6945"
 dependencies = [
  "cfg-if",
 ]
+
+[[package]]
+name = "dialog-layout"
+version = "0.1.0"
+source = "git+https://github.com/crli-idea/PlugHelm.git?rev=dbbbf42a089e4aef6bde3097593fb883d764cdec#dbbbf42a089e4aef6bde3097593fb883d764cdec"
 
 [[package]]
 name = "equivalent"
@@ -113,13 +118,6 @@ checksum = "b63fbc4a50860e98e7b2aa7804ded1db5cbc3aff9193adaff57a6931bf7c4b4c"
 dependencies = [
  "adler2",
  "simd-adler32",
-]
-
-[[package]]
-name = "native-dialog"
-version = "0.1.0"
-dependencies = [
- "windows-sys",
 ]
 
 [[package]]

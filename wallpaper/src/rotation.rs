@@ -1,5 +1,5 @@
+use crate::wide;
 use crate::{config::Settings, desktop::Monitor, device, Result};
-use native_dialog::wide;
 use std::ptr::{null, null_mut};
 use windows_sys::Win32::Graphics::Gdi::*;
 

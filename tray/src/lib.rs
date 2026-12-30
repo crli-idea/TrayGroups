@@ -6,12 +6,11 @@ mod editor;
 mod identity;
 mod panel;
 mod registration;
-#[path = "../layout_resize.rs"]
-mod resize;
 mod session;
 mod shell;
-#[path = "../../kit/native/window.rs"]
-mod ui;
+pub mod ui {
+    include!(concat!(env!("OUT_DIR"), "/dialog.rs"));
+}
 mod window;
 
 use session::Result;

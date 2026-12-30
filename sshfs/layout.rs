@@ -2,7 +2,7 @@ use dialog_layout::{
     column, row, spacer,
     win32::{Widget::*, *},
 };
-fn main() -> Result<(), dialog_layout::Error> {
+pub fn compile() -> Result<(), dialog_layout::Error> {
     let title = row(
         5,
         [
@@ -44,5 +44,5 @@ fn main() -> Result<(), dialog_layout::Error> {
     Dialog::new(101, "SSHFS 网络盘 · TrayGroups", 372)
         .font("Microsoft YaHei UI", 9)
         .minimize()
-        .emit_resizable(body.padding(9))
+        .compile_app(body.padding(9))
 }

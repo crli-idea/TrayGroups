@@ -3,6 +3,11 @@
 version = 4
 
 [[package]]
+name = "dialog-layout"
+version = "0.1.0"
+source = "git+https://github.com/crli-idea/PlugHelm.git?rev=dbbbf42a089e4aef6bde3097593fb883d764cdec#dbbbf42a089e4aef6bde3097593fb883d764cdec"
+
+[[package]]
 name = "equivalent"
 version = "1.0.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -35,13 +40,6 @@ name = "memchr"
 version = "2.8.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "4566d79b1fa17cb1520b5ec00f8d8865b2121b8e2e27a6ebbac504f45d86eb36"
-
-[[package]]
-name = "native-dialog"
-version = "0.1.0"
-dependencies = [
- "windows-sys",
-]
 
 [[package]]
 name = "proc-macro2"
@@ -138,7 +136,7 @@ dependencies = [
 name = "tray_manager"
 version = "0.2.0"
 dependencies = [
- "native-dialog",
+ "dialog-layout",
  "serde",
  "serde_json",
  "serde_yaml_ng",

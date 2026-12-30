@@ -3,11 +3,10 @@ mod config;
 mod failure;
 mod job;
 mod mapping;
-#[path = "../layout_resize.rs"]
-mod resize;
 mod service;
-#[path = "../../kit/native/window.rs"]
-mod ui;
+pub mod ui {
+    include!(concat!(env!("OUT_DIR"), "/dialog.rs"));
+}
 mod window;
 
 use config::Config;

@@ -1,13 +1,10 @@
-mod resources {
-    include!("../kit/native/resources.rs");
-    pub fn compile() {
-        main()
-    }
-}
+mod layout;
 use sha2::{Digest, Sha256};
 use std::{env, fs, path::PathBuf};
 fn main() {
-    resources::compile();
+    println!("cargo:rerun-if-changed=build.rs");
+    println!("cargo:rerun-if-changed=layout.rs");
+    layout::compile().expect("invalid layout");
     // Bind the short-lived I/O helper to the approved DLL, even if the package is replaced.
     let out = PathBuf::from(env::var_os("OUT_DIR").unwrap());
     let io = out

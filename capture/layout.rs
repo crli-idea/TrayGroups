@@ -47,5 +47,5 @@ fn main() -> Result<(), dialog_layout::Error> {
     Dialog::new(101, "定时截图 · TrayGroups", 370)
         .font("Microsoft YaHei UI", 9)
         .minimize()
-        .emit_resizable(body.padding(9))
+        .compile_app(body.padding(9))
 }

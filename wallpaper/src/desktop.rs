@@ -1,5 +1,5 @@
+use crate::wide;
 use crate::{device, rotation, Result};
-use native_dialog::wide;
 use std::{
     ffi::c_void,
     ptr::{null, null_mut},

@@ -5,13 +5,15 @@ name = "capture"
 version = "0.2.0"
 edition = "2021"
 publish = false
-build = "../kit/native/resources.rs"
+build = "layout.rs"
 
 [lib]
 crate-type = ["cdylib"]
 
+[build-dependencies]
+dialog-layout = { git = "https://github.com/crli-idea/PlugHelm.git", rev = "dbbbf42a089e4aef6bde3097593fb883d764cdec", features = ["win32-rc"] }
+
 [dependencies]
-native-dialog = { path = "../kit/native", version = "=0.1.0" }
 serde = { version = "1", features = ["derive"] }
 serde_yaml_ng = "0.10"
 png = "0.17.16"
@@ -22,7 +24,10 @@ windows-sys = { version = "0.61", features = [
     "Win32_System_RemoteDesktop",
     "Win32_System_LibraryLoader", "Win32_System_Threading", "Win32_UI_HiDpi", "Win32_UI_Shell",
      "Win32_UI_Controls",
-    "Win32_UI_WindowsAndMessaging"
+    "Win32_UI_WindowsAndMessaging",
+    "Win32_System_ApplicationInstallationAndServicing",
+    "Win32_System_WindowsProgramming",
+    "Win32_UI_Input_KeyboardAndMouse"
 ] }
 
 [profile.release]

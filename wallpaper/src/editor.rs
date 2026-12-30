@@ -1,12 +1,12 @@
 use super::{proc, PREVIEW, REQUEST};
 use crate::ui::Dialog;
+use crate::wide;
 use crate::{
     config::{Mode, Settings},
     controls,
     service::Session,
     Result,
 };
-use native_dialog::wide;
 use std::path::Path;
 use windows_sys::Win32::{
     System::Threading::GetCurrentThreadId,

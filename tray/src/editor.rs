@@ -13,8 +13,7 @@ pub const REFRESH: usize = 13;
 pub const PAUSE: usize = 14;
 pub const SHOW: usize = 15;
 
-use crate::ui::Dialog;
-use native_dialog::wide;
+use crate::ui::{wide, Dialog};
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{EnableWindow, SetFocus};
 
 unsafe fn selected(list: HWND) -> isize {

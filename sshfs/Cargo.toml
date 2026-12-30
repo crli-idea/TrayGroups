@@ -10,7 +10,6 @@ publish = false
 crate-type = ["cdylib"]
 
 [dependencies]
-native-dialog = { path = "../kit/native", version = "=0.1.0" }
 serde = {version="1",features=["derive"]}
 serde_yaml_ng = "0.10"
 serde_json = "1"
@@ -18,10 +17,16 @@ sha2 = "0.10"
 windows-sys = {version="0.61", features=[
   "Win32_Foundation","Win32_Storage_FileSystem","Win32_System_Registry",
   "Win32_System_RemoteDesktop","Win32_System_Threading","Win32_UI_HiDpi",
-  "Win32_UI_Controls","Win32_UI_WindowsAndMessaging"
+  "Win32_UI_Controls","Win32_UI_WindowsAndMessaging",
+    "Win32_Graphics_Gdi",
+    "Win32_System_LibraryLoader",
+    "Win32_System_ApplicationInstallationAndServicing",
+    "Win32_System_WindowsProgramming",
+    "Win32_UI_Input_KeyboardAndMouse"
 ]}
 
 [build-dependencies]
+dialog-layout = { git = "https://github.com/crli-idea/PlugHelm.git", rev = "dbbbf42a089e4aef6bde3097593fb883d764cdec", features = ["win32-rc"] }
 sha2 = "0.10"
 
 [profile.release]

@@ -9,6 +9,11 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "7704b5fdd17b18ae31c4c1da5a2e0305a2bf17b5249300a9ee9ed7b72114c636"
 
 [[package]]
+name = "dialog-layout"
+version = "0.1.0"
+source = "git+https://github.com/crli-idea/PlugHelm.git?rev=dbbbf42a089e4aef6bde3097593fb883d764cdec#dbbbf42a089e4aef6bde3097593fb883d764cdec"
+
+[[package]]
 name = "equivalent"
 version = "1.0.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -41,13 +46,6 @@ name = "itoa"
 version = "1.0.19"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3bd1574e617a9a6c1f8f8181bd7e841e1f20e4277607ef28945765188d6284d4"
-
-[[package]]
-name = "native-dialog"
-version = "0.1.0"
-dependencies = [
- "windows-sys",
-]
 
 [[package]]
 name = "proc-macro2"
@@ -167,7 +165,7 @@ checksum = "673aac59facbab8a9007c7f6108d11f63b603f7cabff99fabf650fea5c32b861"
 name = "wallpaper"
 version = "0.1.0"
 dependencies = [
- "native-dialog",
+ "dialog-layout",
  "serde",
  "serde_yaml_ng",
  "windows-sys",

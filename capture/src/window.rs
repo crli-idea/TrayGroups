@@ -109,7 +109,7 @@ impl View {
     }
     pub fn pump(&self, service: &mut Capture, wait: Duration) -> Result<()> {
         let h = self.form.hwnd;
-        let Some(msg) = native_dialog::next_message(wait)? else {
+        let Some(msg) = crate::ui::next_message(wait)? else {
             return Ok(());
         };
         match msg.message {

@@ -1,12 +1,11 @@
 #![cfg(all(windows, target_arch = "x86_64"))]
 mod desktop;
-#[path = "../layout_resize.rs"]
-mod resize;
 mod schedule;
 mod service;
 mod settings;
-#[path = "../../kit/native/window.rs"]
-mod ui;
+pub mod ui {
+    include!(concat!(env!("OUT_DIR"), "/dialog.rs"));
+}
 mod window;
 
 use service::{Action, Capture};

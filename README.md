@@ -8,9 +8,10 @@
 | [capture](capture/README.md) | 按整分钟定时或手动截图，多屏合成 PNG |
 | [wallpaper](wallpaper/README.md) | 按显示器硬件标识设置壁纸和方向，识别屏幕、预览和重新应用 |
 | [sshfs](sshfs/README.md) | 已保存的 SSHFS-Win 密钥盘检测与受保护重连 |
-| [kit/native](kit/native/README.md) | 可选的 Win32 对话框库，编译进使用它的插件 |
 
-四个设置窗口使用 [PlugHelm 公共布局工具](kit/native/README.md)，支持拖动调整大小、Ctrl+滚轮缩放，统一继承默认 DPI。另一个仓库的源码不参与 Cargo 构建。
+四个设置窗口使用 [PlugHelm 公共 UI 库](https://github.com/crli-idea/PlugHelm/tree/dbbbf42a089e4aef6bde3097593fb883d764cdec/libs/ui)。每个 Cargo.toml 独立固定 Git 修订，首次构建由 Cargo 拉取。只需对应插件目录，无需本机检出 PlugHelm。各应用维护 layout.rs 和交互逻辑；构建时 compile_app 在 OUT_DIR 生成资源、窗口与 DPI 适配代码。无需独立 UI DLL 或后台进程。
+
+在交互桌面验证：先关闭其他托盘管理实例，再运行 python -B integration/dpi.py <Core产物目录> <四个DLL和SSHFS助手目录>。可在末尾指定应用目录名。该测试用独立提供方切换默认 DPI，验证临时缩放、跨屏移动与窗口重开。
 
 在管理窗口左侧双击应用即可打开设置。带设置窗口的插件在 actions 中声明 `settings`，名称由各插件自行决定。
 

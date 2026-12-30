@@ -2,7 +2,7 @@
 
 当前 redesign 使用 PlugHelm 原生常驻子集 v1。本仓库独立交付托盘图标管理（tray/）、定时截图（capture/）等桌面扩展。平台托盘入口与管理窗口由 PlugHelm 的 apps/launcher 和 apps/control 维护；业务插件不得依赖它们的源码。管理器只写共享平台配置，各 App 独占各自的 config.yml、data/、logs/。升级只替换 app/。以下涉及进程、能力流与更新的约束仅在协议支持时适用。
 
-遵循 [PlugHelm 开发规范](https://github.com/crli-idea/PlugHelm/blob/main/docs/development.md)。本仓库仅在各插件 README 中补充业务说明和验收要点。collections/ 发布初始分组。kit/ 只放多插件共用的客户端和视图代码，不得成为宿主依赖或常驻服务。
+遵循 [PlugHelm 开发规范](https://github.com/crli-idea/PlugHelm/blob/main/docs/development.md)。本仓库仅在各插件 README 中补充业务说明和验收要点。通用界面、主题、缩放和资源编译由 PlugHelm 的 libs/ui 维护。通过固定 Git rev 的构建依赖使用，不在本仓库复制公共库或依赖相邻检出。
 
 - 本仓库负责业务插件及其界面、资源、清单、文档和测试。托盘、截图、壁纸、SSHFS 以及各插件自己的业务界面均在这里开发。管理器、通用库和协议由 [PlugHelm](https://github.com/crli-idea/PlugHelm) 维护，不在本仓库复制、打补丁或启动旧宿主。
 - 每项功能位于 `<id>/`，独立构建和运行。控制、授权和协商只用[公开协议](https://github.com/crli-idea/PlugHelm/blob/main/docs/protocol.md)，不能直接导入其他插件、访问其私有数据或控制其进程。可选依赖固定版本，不依赖开发者的绝对路径、相邻源码或未提交的本地改动。
@@ -17,5 +17,5 @@
 - 插件入口负责组装与启停。窗口只负责输入、草稿和展示；分组、恢复、定时调度和截图由各自业务层执行。业务层不得依赖设置窗口、控件、界面库或设置页消息循环。托盘识别和回调所需的系统句柄由 Windows 适配代码管理。
 - 界面从业务层读取状态，通过业务接口提交修改。只有业务层校验、保存和应用本插件的配置，界面不得直接读写 YAML。
 - 设置窗口首次打开才创建，重复激活保留草稿。关闭默认隐藏，停止界面刷新和多余订阅，继续分派必要的系统消息；重开丢弃草稿并显示当前业务状态。临时或资源较重的视图可随关窗销毁。关窗不停止定时截图、不恢复或重置分组；插件停止时须销毁窗口并释放资源和回调。
-- 通用对话框、DPI 和资源编译可复用 [kit/native](kit/native/README.md)。每个 Windows 插件仍只交付一个入口 DLL，界面和业务共享该插件的身份和生命周期，无独立 UI 进程。
+- 原生窗口在 layout.rs 中调用 dialog-layout 的 compile_app，资源和适配代码只写入 Cargo OUT_DIR。每个 Windows 插件仍只交付一个入口 DLL，界面和业务共享该插件的身份和生命周期，无独立 UI 进程。
 - 先在不创建界面的情况下验证业务，再测按钮、保存、取消、关闭和重开。验收至少覆盖不打开设置仍按时截图、关窗后分组仍有效、重复打开不增加定时任务或回调。未达到的项要明确记录。

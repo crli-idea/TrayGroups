@@ -29,5 +29,5 @@ fn main() -> Result<(), dialog_layout::Error> {
     Dialog::new(101, "设置分组 · TrayGroups", 382)
         .font("Microsoft YaHei UI", 9)
         .minimize()
-        .emit_resizable(body.padding(9))
+        .compile_app(body.padding(9))
 }

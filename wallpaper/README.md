@@ -1,6 +1,6 @@
 # 显示器：壁纸和方向
 
-Windows x64 的原生常驻插件，复用 kit/native、serde_yaml_ng 和 windows-sys，保存时使用 yaml-edit（关闭默认功能，仅额外引入纯 Rust 语法树依赖），因为 serde_yaml_ng 重新序列化会丢弃行内注释与原有顺序。仅在编辑时构建语法树，写入前用类型化配置复核，不增加常驻服务。用 Windows 自带的 IDesktopWallpaper 读取设备和应用图片，GDI+ 在校验或制作缩略图时短暂解码文件。系统文件选择器、识别标记、预览只在用户请求时使用。无需改动 Core、协议或其他插件。
+Windows x64 的原生常驻插件，复用 PlugHelm 的 dialog-layout、serde_yaml_ng 和 windows-sys，保存时使用 yaml-edit（关闭默认功能，仅额外引入纯 Rust 语法树依赖），因为 serde_yaml_ng 重新序列化会丢弃行内注释与原有顺序。仅在编辑时构建语法树，写入前用类型化配置复核，不增加常驻服务。用 Windows 自带的 IDesktopWallpaper 读取设备和应用图片，GDI+ 在校验或制作缩略图时短暂解码文件。系统文件选择器、识别标记、预览只在用户请求时使用。无需改动 Core、协议或其他插件。
 
 ## 使用
 

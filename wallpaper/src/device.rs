@@ -1,5 +1,5 @@
 use crate::desktop::Monitor;
-use native_dialog::wide;
+use crate::wide;
 use std::{
     collections::HashMap,
     ptr::{null, null_mut},

@@ -50,8 +50,7 @@ __declspec(dllexport) int plughelm_v1(unsigned op,Query *p,size_t n){
         shutil.copy2(dlls/item['entry'],app)
         if name=='sshfs':shutil.copy2(dlls/'sshfs-io.exe',app)
         policy[item['id']]=dict(**add(app,item['entry']),access=['call'],bindings={'ui.dpi.v1':'other.scale'})
-        title=next(line.split('"')[1] for line in (base/name/'layout.rc').read_text('utf8').splitlines() if line.startswith('CAPTION'))
-        tasks.append((name,item['id'],title,app.parent/'data'/'window-dpi'))
+        tasks.append((name,item['id'],app.parent/'data'/'window-dpi'))
     (root/'config.yml').write_text(json.dumps(dict(enabled=policy)))
     monitors=[]
     @c.WINFUNCTYPE(c.c_int,wt.HANDLE,wt.HDC,c.POINTER(wt.RECT),wt.LPARAM)
@@ -74,15 +73,18 @@ __declspec(dllexport) int plughelm_v1(unsigned op,Query *p,size_t n){
         pid=int(call(2))
         rows=json.loads(call(1))
         assert all(a['status']=='ready' for a in rows),rows
-        for name,id,title,file in tasks:
+        seen=set()
+        for name,id,file in tasks:
             def window():
                 h=0
-                while h:=u.FindWindowExW(0,h,'#32770',title):
+                while h:=u.FindWindowExW(0,h,'#32770',None):
                     owner=wt.DWORD()
                     u.GetWindowThreadProcessId(h,c.byref(owner))
                     if owner.value==pid and u.IsWindowVisible(h):return h
             call(5,id+'/settings')
             h=wait(window)
+            assert h not in seen, (name,"unexpected reuse across apps")
+            seen.add(h)
             def box(i):return u.GetDlgItem(h,i)
             def size():
                 r=wt.RECT()

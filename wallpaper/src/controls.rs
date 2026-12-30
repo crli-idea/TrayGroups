@@ -1,5 +1,5 @@
+use crate::wide;
 use crate::{desktop::Monitor, image::Image, Result};
-use native_dialog::wide;
 use std::ptr::null_mut;
 use windows_sys::{
     core::w,

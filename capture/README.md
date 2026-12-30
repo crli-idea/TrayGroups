@@ -19,7 +19,7 @@ file_name_format: HH-mm
 
 ## 独立验证
 
-在仓库根用 Windows x64 Rust 和 windres 或 rc.exe，保留本目录和 kit/native 即可。运行包只需 app/plugin.yml 和 app/capture.dll；同级个人设置不随程序更新。
+在仓库根用 Windows x64 Rust 和 windres 或 rc.exe，仅需本目录，首次构建需要 Cargo 下载固定版本的公共 UI 库。运行包只需 app/plugin.yml 和 app/capture.dll；同级个人设置不随程序更新。
 
 ~~~powershell
 cargo build --release --locked --manifest-path capture/Cargo.toml

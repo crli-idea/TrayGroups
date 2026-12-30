@@ -1,6 +1,5 @@
-use crate::ui::Dialog;
+use crate::ui::{wide, Dialog};
 use crate::{config::Settings, mapping::Target, service::Watch, Result};
-use native_dialog::wide;
 use std::time::Duration;
 use windows_sys::Win32::{
     Foundation::*,
@@ -119,7 +118,7 @@ impl View {
     }
     pub fn pump(&mut self, service: &mut Watch, wait: Duration) -> Result<()> {
         let h = self.form.hwnd;
-        let Some(msg) = native_dialog::next_message(wait)? else {
+        let Some(msg) = crate::ui::next_message(wait)? else {
             return Ok(());
         };
         match msg.message {
