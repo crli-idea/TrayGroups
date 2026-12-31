@@ -7,14 +7,16 @@ TrayGroups 提供四个 PlugHelm 桌面插件：
 - wallpaper：显示器识别、壁纸和方向设置。
 - sshfs：SSHFS-Win 网络盘检查与恢复。
 
-每个插件独立构建和测试，独占自己的 config.yml、data/ 和日志。运行目录中只放 plugin.yml、入口 DLL、资源和 release.json；不使用 checksums.json、公钥、私钥、签名文件或授权表。
+每个插件独立构建和测试，独占自己的 config.yml、data/ 和日志。app/ 下只放 plugin.yml、入口 DLL、辅助程序和必要资源。
+
+仓库根 [plugin.yml](plugin.yml) 描述发行树。children 可以同时包含插件和子组，path 相对父节点，manifest 相对仓库根。多个顶层组并列时根只写 children。每次发布按树生成完整 index.yml，列出每个插件自身的版本、来源、安装目录和资产文件名。每个 ZIP 关闭后计算整包 SHA-256，下载后在解压前核对。
 
 插件清单可以声明发布来源：
 
     metadata:
       distribution.source: github:crli-idea/TrayGroups
-      distribution.asset: TrayGroups-windows-x64.zip
+      distribution.asset: crli.capture.zip
 
-更新由独立 update App 负责。它根据来源下载，检查插件 ID、平台、ABI、包结构和 release.json 中的 SHA-256，然后停止目标插件、替换 app/ 并在失败时回滚。Core 不联网、不安装、不更新。
+将组合包中的 plugins/ 目录合并到 PlugHelm 的同名目录。单选截图时只取 crli.capture.zip，默认解压至 plugins/TrayGroups/desktop/capture/。新建的两个父组目录各需一个只写 name 的 group.yml（TrayGroups、桌面）。已有安装按实际位置替换 app/，保留同级 config.yml、data/、resource/ 和日志。
 
 单个插件修改只构建和测试该插件；修改公共协议或 UI 依赖时才扩大测试范围。临时构建产物放在临时目录，不提交日志、截图、可执行文件或缓存。

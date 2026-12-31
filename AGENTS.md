@@ -13,7 +13,8 @@ TrayGroups 维护桌面功能插件：tray、capture、wallpaper 和 sshfs。每
 ## 发行与更新硬性规则
 
 - 运行目录、plugin.yml 和发行配置中不得出现 checksums.json、Ed25519、公钥、私钥、签名文件、签名字段、授权表或审批表。
-- 插件包只包含 plugin.yml、入口 DLL、资源和 release.json。release.json 可以记录文件 SHA-256，用于发现下载损坏或文件不一致，不是授权机制。
+- 根 plugin.yml 的 children 递归定义发行树，path 相对父节点；插件自身 plugin.yml 决定 ID、版本和来源。构建计划不重复维护成员、版本和安装位置。
+- 最新正式 Release 提供完整 index.yml 和所有插件的独立 ZIP，单包只含 app/ 下的清单、入口和所需文件。关闭每个 ZIP（含组合包）后按整个文件计算 SHA-256，写在 ZIP 外的索引里。先核对 ZIP，再解压；不记录包内逐文件摘要。
 - metadata.distribution.source 使用 github:owner/repository 描述来源；可选 metadata.distribution.asset 描述资产名。Core 不联网，插件不硬编码其他仓库地址。
 - update 是独立 App，负责查询来源、下载、检查包结构、插件 ID、平台、ABI 和 SHA-256，停止目标插件后替换并回滚。更新 Core 或自身时使用短生命周期辅助进程。
 - 不把更新、安装、回滚、网络下载或发布逻辑塞进插件业务代码或 PlugHelm Core。
