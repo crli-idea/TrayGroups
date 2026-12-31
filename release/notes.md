@@ -1,3 +1,7 @@
-Windows x64 · PlugHelm 原生常驻子集 v1 的插件集合，包含托盘图标管理、定时截图、显示器和 SSHFS，非旧版独立程序。请勿覆盖旧版目录。
+# TrayGroups v4.0.2 · Windows x64
 
-TrayGroups 开头的 ZIP 是整套插件，也可以只下载对应 ID 的 ZIP。单插件包的 app/ 放入自选的插件目录。index.json 供更新器使用。将 plugins/TrayGroups 放入独立 PlugHelm 组合，不包含用户配置或启动器。更新只检查包结构、清单和 SHA-256 文件摘要。
+修复四个独立插件包与 PlugHelm 更新器不兼容的问题。每个 ZIP 的 app/ 包含插件清单、DLL 和必要资源，根目录附带 release.json；index.json 和逐文件 SHA-256 由同一次构建生成。
+
+在 PlugHelm 更新窗口输入 https://github.com/crli-idea/TrayGroups，点击“查找插件”，选择定时截图 0.2.1、托盘图标管理 0.2.1、显示器 0.1.1 或 SSHFS 网络盘 0.1.1 安装。已有插件可用“检查更新”。
+
+TrayGroups-v4.0.2-windows-x64.zip 为四个插件的组合包，不包含 PlugHelm 主程序和用户配置。

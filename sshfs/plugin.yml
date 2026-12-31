@@ -1,6 +1,6 @@
 id: crli.sshfs
 name: SSHFS 网络盘
-version: "0.1.0"
+version: "0.1.1"
 metadata:
   distribution.source: github:crli-idea/TrayGroups
 platform: windows

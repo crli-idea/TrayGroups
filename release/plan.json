@@ -1,28 +1,28 @@
 {
-  "repo": "TrayGroups",
-  "groups": {
-    "TrayGroups": "TrayGroups",
-    "TrayGroups/desktop": "桌面",
-    "TrayGroups/network": "网络"
-  },
-  "apps": {
-    "capture": {
-      "path": "TrayGroups/desktop/capture"
-    },
-    "tray": {
-      "path": "TrayGroups/desktop/tray"
-    },
-    "wallpaper": {
-      "path": "TrayGroups/desktop/wallpaper"
-    },
-    "sshfs": {
-      "path": "TrayGroups/network/sshfs",
-      "extra": [
-        "sshfs-io.exe"
-      ]
-    }
-  },
-  "build": [
-    "sshfs/worker"
-  ]
+	"repo": "TrayGroups",
+	"groups": {
+		"TrayGroups": "TrayGroups",
+		"TrayGroups/desktop": "桌面",
+		"TrayGroups/network": "网络"
+	},
+	"apps": {
+		"capture": {
+			"path": "TrayGroups/desktop/capture"
+		},
+		"tray": {
+			"path": "TrayGroups/desktop/tray"
+		},
+		"wallpaper": {
+			"path": "TrayGroups/desktop/wallpaper"
+		},
+		"sshfs": {
+			"path": "TrayGroups/network/sshfs",
+			"extra": [
+				"sshfs-io.exe"
+			]
+		}
+	},
+	"build": [
+		"sshfs/worker"
+	]
 }

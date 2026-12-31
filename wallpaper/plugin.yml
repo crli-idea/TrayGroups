@@ -1,6 +1,6 @@
 id: crli.wallpaper
 name: 显示器
-version: "0.1.0"
+version: "0.1.1"
 metadata:
   distribution.source: github:crli-idea/TrayGroups
 platform: windows
