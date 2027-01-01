@@ -11,7 +11,11 @@ use std::{
 };
 use windows_sys::{
     core::{IID_IUnknown, IUnknown_Vtbl, GUID},
-    Win32::{Foundation::*, System::Com::*, UI::Shell::SHGetKnownFolderPath},
+    Win32::{
+        Foundation::*,
+        System::{Com::*, Environment::ExpandEnvironmentStringsW},
+        UI::Shell::SHGetKnownFolderPath,
+    },
 };
 
 type Ptr = *mut c_void;
@@ -138,9 +142,41 @@ unsafe fn snapshot() -> Option<Vec<Record>> {
     (api.base.Release)(server);
     ok.then_some(records)
 }
+fn expand(value: &str) -> String {
+    let input: Vec<_> = value.encode_utf16().chain([0]).collect();
+    let needed = unsafe { ExpandEnvironmentStringsW(input.as_ptr(), null_mut(), 0) };
+    if needed == 0 {
+        return value.to_owned();
+    }
+    let mut output = vec![0; needed as usize];
+    let written = unsafe { ExpandEnvironmentStringsW(input.as_ptr(), output.as_mut_ptr(), needed) };
+    if written == 0 {
+        value.to_owned()
+    } else {
+        String::from_utf16_lossy(&output[..written.saturating_sub(1) as usize])
+    }
+}
+
+fn normalize(value: String) -> String {
+    let mut value = value.replace('/', "\\");
+    if let Some(tail) = value.strip_prefix(r"\SystemRoot\") {
+        if let Ok(root) = std::env::var("SystemRoot") {
+            value = format!(r"{}\{}", root.trim_end_matches(['\\', '/']), tail);
+        }
+    }
+    for prefix in [r"\??\", r"\\?\"] {
+        if let Some(tail) = value.strip_prefix(prefix) {
+            value = tail.to_owned();
+            break;
+        }
+    }
+    value.to_lowercase()
+}
+
 fn path(s: &str) -> String {
-    if s.starts_with('{') && s.contains('}') {
-        let (prefix, tail) = s.split_once('}').unwrap();
+    let expanded = expand(s);
+    if expanded.starts_with('{') && expanded.contains('}') {
+        let (prefix, tail) = expanded.split_once('}').unwrap();
         let mut folder = null_mut();
         let mut id = GUID::default();
         let p: Vec<_> = format!("{prefix}}}\0").encode_utf16().collect();
@@ -148,11 +184,11 @@ fn path(s: &str) -> String {
             if CLSIDFromString(p.as_ptr(), &mut id) >= 0 && SHGetKnownFolderPath(&id, 0, null_mut(), &mut folder) >= 0 {
                 let dir = text(folder);
                 CoTaskMemFree(folder.cast());
-                return format!("{dir}{tail}").to_lowercase();
+                return normalize(format!("{dir}{tail}"));
             }
         }
     }
-    s.to_lowercase()
+    normalize(expanded)
 }
 pub fn verify(icons: &mut [Icon], journal: &[Identity]) {
     let snapshot = unsafe { snapshot() };
@@ -163,7 +199,12 @@ pub fn verify(icons: &mut [Icon], journal: &[Identity]) {
             .flatten()
             .filter(|r| r.owner == id.window && r.id == id.id);
         if let Some(r) = matches.next() {
-            if path(&r.path) != id.path || matches.any(|other| other.guid != r.guid || path(&other.path) != id.path) {
+            let same_path = path(&r.path) == id.path;
+            let same_record = same_path && !matches.any(|other| other.guid != r.guid || path(&other.path) != id.path);
+            if !same_record {
+                if snapshot.is_some() && matches!(shell::locate(id), S_OK | S_FALSE) {
+                    icon.verified = true;
+                }
                 continue;
             }
             id.guid = r.guid.clone();
@@ -183,5 +224,18 @@ pub fn verify(icons: &mut [Icon], journal: &[Identity]) {
         } else if snapshot.is_some() && matches!(shell::locate(id), S_OK | S_FALSE) {
             icon.verified = true;
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::path;
+
+    #[test]
+    fn normalizes_system_root_variants() {
+        let root = std::env::var("SystemRoot").unwrap_or_else(|_| r"C:\Windows".into());
+        let expected = format!(r"{}\System32\MusNotifyIcon.exe", root).to_lowercase();
+        assert_eq!(path(r"%SystemRoot%\System32\MusNotifyIcon.exe"), expected);
+        assert_eq!(path(r"\SystemRoot\System32\MusNotifyIcon.exe"), expected);
     }
 }

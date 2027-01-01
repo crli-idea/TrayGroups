@@ -1,5 +1,6 @@
 {
     "repo": "TrayGroups",
+    "version": "4.2.1",
     "extra": {
         "sshfs": ["sshfs-io.exe"]
     },
