@@ -1,0 +1,6 @@
+id: network
+version: "1.0.0"
+name: 网络
+children:
+    -   path: sshfs
+        manifest: sshfs/plugin.yml

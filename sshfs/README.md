@@ -2,7 +2,7 @@
 
 PlugHelm 原生常驻 v1。只读发现当前用户在 Windows 保存的 SSHFS-Win 密钥映射（sshfs.k、sshfs.kr，支持自定义端口和子目录）。不创建任意新映射，不接管 SMB、WebDAV 或密码映射。设置页首次打开时创建，关闭后继续检测，停止插件回收线程和正在运行的检测任务。
 
-双击插件打开设置。默认每 60 秒检测，**自动恢复默认关闭**。首次保存后，插件目录（与 app/ 同级）的 config.yml 示例：
+双击插件打开设置。默认每 60 秒检测，**自动恢复默认关闭**。首次保存后，数据目录的 config.yml 示例：
 
     auto_repair: false
     interval_seconds: 60
@@ -27,6 +27,6 @@ cargo test --release --locked --manifest-path sshfs/Cargo.toml
 python -X utf8 -B sshfs/test/check.py $CoreDir "$env:CARGO_TARGET_DIR/release/sshfs.dll"
 ~~~
 
-将 plugin.yml、sshfs.dll、sshfs-io.exe 一起放在隔离目录的 plugins/组/sshfs/app/。$CoreDir 提供独立的 plughelm.exe 和 plughelm-runtime.exe。测试用临时配置只放入测试包，检查无界面启动、设置、关闭与回收；不主动断开真实磁盘。锁屏只验暂停，不代表真实重连通过。
+程序目录只放 sshfs.dll、sshfs-io.exe，平台只从 data/plugin.yml 发现插件。$CoreDir 提供独立的 plughelm.exe 和 plughelm-runtime.exe。测试用临时配置只放入测试包，检查无界面启动、设置、关闭与回收；不主动断开真实磁盘。锁屏只验暂停，不代表真实重连通过。
 
 可在检查命令末尾追加独立构建的管理视图 plugin.yml 与入口 DLL 路径（需要 PyYAML），验证嵌套分组、双击打开当前实例的设置和重启后配置保留。解锁且映射正常时会等待关窗后的两次实际读取，不启用自动恢复。

@@ -1,17 +1,11 @@
+id: traygroups
+version: "4.1.0"
+source: crli-idea/TrayGroups
+asset: TrayGroups.zip
 name: TrayGroups
 path: TrayGroups
 children:
-  - name: 桌面
-    path: desktop
-    children:
-      - path: capture
-        manifest: capture/plugin.yml
-      - path: tray
-        manifest: tray/plugin.yml
-      - path: wallpaper
-        manifest: wallpaper/plugin.yml
-  - name: 网络
-    path: network
-    children:
-      - path: sshfs
-        manifest: sshfs/plugin.yml
+    -   path: desktop
+        manifest: desktop/plugin.yml
+    -   path: network
+        manifest: network/plugin.yml

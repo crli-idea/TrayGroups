@@ -37,13 +37,18 @@ static INSTANCE: Mutex<Option<Instance>> = Mutex::new(None);
 
 impl Instance {
     fn start(data: &str) -> Result<Self> {
-        let home = Path::new(data).parent().filter(|p| p.is_absolute()).ok_or("data")?;
+        let (data, program) = data.split_once('\0').ok_or("paths")?;
+        let home = Path::new(data);
+        if !home.is_absolute() || !Path::new(program).is_absolute() {
+            return Err("paths");
+        }
         let cfg = Config::load(home.to_owned())?;
+        let program = program.to_owned();
         let (tx, rx) = mpsc::sync_channel(1);
         let (ready, started) = mpsc::sync_channel(1);
         let worker = thread::Builder::new()
             .name("sshfs".into())
-            .spawn(move || run(cfg, rx, ready))
+            .spawn(move || run(cfg, program, rx, ready))
             .map_err(|_| "thread")?;
         match started.recv() {
             Ok(thread) => Ok(Self { thread, tx, worker }),
@@ -90,12 +95,12 @@ fn command(service: &mut Watch, view: &mut Option<View>, name: &str) -> Result<(
     }
     Ok(())
 }
-fn run(cfg: Config, rx: mpsc::Receiver<Request>, ready: SyncSender<u32>) -> Result<()> {
+fn run(cfg: Config, program: String, rx: mpsc::Receiver<Request>, ready: SyncSender<u32>) -> Result<()> {
     use windows_sys::Win32::{System::Threading::GetCurrentThreadId, UI::HiDpi::*};
     unsafe {
         SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
     }
-    let mut service = Watch::new(cfg);
+    let mut service = Watch::new(cfg, program.into());
     let mut view: Option<View> = None;
     ready.send(unsafe { GetCurrentThreadId() }).map_err(|_| "startup")?;
     loop {

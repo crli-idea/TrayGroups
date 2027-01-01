@@ -1,12 +1,11 @@
-id: crli.sshfs
+id: sshfs
 name: SSHFS 网络盘
-version: "0.1.1"
-metadata:
-  distribution.source: github:crli-idea/TrayGroups
+version: "0.2.0"
+asset: crli.sshfs.zip
 platform: windows
 mode: resident
 abi: 1
 entry: sshfs.dll
 actions:
-  settings: 网络盘设置
-  check: 立即检测
+    settings: 网络盘设置
+    check: 立即检测

@@ -39,7 +39,11 @@ fn dispatch(op: u32, text: &str) -> Result<()> {
     let mut slot = INSTANCE.lock().map_err(|_| "busy")?;
     match op {
         1 if slot.is_none() => {
-            let dir = std::path::PathBuf::from(text);
+            let (data, _) = text.split_once('\0').ok_or("paths")?;
+            let dir = std::path::PathBuf::from(data);
+            if !dir.is_absolute() {
+                return Err("data");
+            }
             let (tx, rx) = mpsc::sync_channel(1);
             let (start, ready) = mpsc::sync_channel(1);
             let worker = thread::Builder::new()

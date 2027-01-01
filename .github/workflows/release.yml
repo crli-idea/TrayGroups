@@ -1,34 +1,36 @@
 name: Windows release
 on:
-  push:
-    tags: ['v*']
+    push:
+        tags: ['v*']
 permissions:
-  contents: write
+    contents: write
 jobs:
-  release:
-    runs-on: windows-2022
-    timeout-minutes: 30
-    env:
-      CARGO_TARGET_DIR: ${{ github.workspace }}\target
-    steps:
-      - uses: actions/checkout@v6
-        with:
-          persist-credentials: false
-      - name: Prepare
-        run: |
-          if ($env:GITHUB_REF_NAME -notmatch '^v[0-9]+\.[0-9]+\.[0-9]+$') { throw 'Bad tag' }
-          python -m pip install --disable-pip-version-check pyyaml
-      - name: Build release
-        run: |
-          $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -property installationPath
-          & "$vs\Common7\Tools\Launch-VsDevShell.ps1" -Arch amd64 -HostArch amd64 -SkipAutomaticLocation
-          rustup update stable --no-self-update
-          if ($LASTEXITCODE) { exit 1 }
-          python release/package.py $env:GITHUB_REF_NAME
-      - name: Publish
+    release:
+        runs-on: windows-2022
+        timeout-minutes: 30
         env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          $assets = (Get-ChildItem target/dist -File).FullName
-          gh release create $env:GITHUB_REF_NAME --verify-tag --latest --notes-file release/notes.md @assets 2>&1 | ForEach-Object { Write-Host "::notice::$_" }
-          exit $LASTEXITCODE
+            CARGO_TARGET_DIR: ${{ github.workspace }}\target
+        steps:
+            -   uses: actions/checkout@v6
+                with:
+                    persist-credentials: false
+            -   name: Prepare
+                run: |
+                    if ($env:GITHUB_REF_NAME -notmatch '^v[0-9]+\.[0-9]+\.[0-9]+$') { throw 'Bad tag' }
+                    python -m pip install --disable-pip-version-check pyyaml
+            -   name: Build release
+                run: |
+                    $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -property installationPath
+                    & "$vs\Common7\Tools\Launch-VsDevShell.ps1" -Arch amd64 -HostArch amd64 -SkipAutomaticLocation
+                    rustup update stable --no-self-update
+                    if ($LASTEXITCODE) { exit 1 }
+                    python release/package.py $env:GITHUB_REF_NAME
+            -   name: Publish
+                env:
+                    GH_TOKEN: ${{ github.token }}
+                run: |
+                    if (!(Test-Path target/dist/plugin.yml)) { throw 'target/dist/plugin.yml is required' }
+                    if (@(Get-ChildItem target/dist -Filter '*.zip' -File).Count -eq 0) { throw 'at least one ZIP is required' }
+                    $assets = (Get-ChildItem target/dist -File).FullName
+                    gh release create $env:GITHUB_REF_NAME --verify-tag --latest --notes-file release/notes.md @assets 2>&1 | ForEach-Object { Write-Host "::notice::$_" }
+                    exit $LASTEXITCODE

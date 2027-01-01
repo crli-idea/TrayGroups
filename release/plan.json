@@ -1,9 +1,9 @@
 {
-	"repo": "TrayGroups",
-	"extra": {
-		"sshfs": ["sshfs-io.exe"]
-	},
-	"build": [
-		"sshfs/worker"
-	]
+    "repo": "TrayGroups",
+    "extra": {
+        "sshfs": ["sshfs-io.exe"]
+    },
+    "build": [
+        "sshfs/worker"
+    ]
 }

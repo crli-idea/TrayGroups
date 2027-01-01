@@ -44,7 +44,11 @@ static INSTANCE: Mutex<Option<Instance>> = Mutex::new(None);
 
 impl Instance {
     fn start(data: &str) -> Result<Self> {
-        let home = Path::new(data).parent().filter(|p| p.is_absolute()).ok_or("data")?;
+        let (data, program) = data.split_once('\0').ok_or("paths")?;
+        let home = Path::new(data);
+        if !home.is_absolute() || !Path::new(program).is_absolute() {
+            return Err("paths");
+        }
         let cfg = Config::load(home.to_owned())?;
         let (tx, rx) = mpsc::sync_channel(1);
         let (ready, started) = mpsc::sync_channel(1);

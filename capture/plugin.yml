@@ -1,16 +1,15 @@
-id: crli.capture
+id: capture
 name: 定时截图
-version: "0.2.1"
-metadata:
-  distribution.source: github:crli-idea/TrayGroups
+version: "0.3.0"
+asset: crli.capture.zip
 platform: windows
 mode: resident
 abi: 1
 entry: capture.dll
 actions:
-  settings: 截图设置
-  now: 立即截图
-  open: 打开截图目录
-  pause: 暂停定时截图
-  resume: 恢复定时截图
-  reload: 重新读取配置
+    settings: 截图设置
+    now: 立即截图
+    open: 打开截图目录
+    pause: 暂停定时截图
+    resume: 恢复定时截图
+    reload: 重新读取配置

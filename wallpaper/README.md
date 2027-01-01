@@ -27,11 +27,11 @@ monitors:
 
 省略 wallpaper 或 rotation（或填 null）表示该项保持原样。新配置不使用顶层 rotation、by_resolution 和 position。旧配置应先备份，再把每个设备的路径与角度合并到同一节点。未知字段和未编辑的注释保留；保存时检查磁盘内容是否已被修改。
 
-图片可选 JPG、PNG 和 BMP。保存外部文件时，按实际尺寸命名并复制到与 config.yml 同级的 resources/，引用使用相对路径。内容一致复用原文件，同名不同内容追加序号。个人图片不放入可替换的 app/，换电脑时一起复制 config.yml 和 resources/。源码中的 resources/ 为样例图片，不会自动分配给新屏幕。
+图片可选 JPG、PNG 和 BMP。保存外部文件时，按实际尺寸命名并复制到与 config.yml 同级的 resources/，引用使用相对路径。内容一致复用原文件，同名不同内容追加序号。个人图片不放入可替换的程序目录，换电脑时一起复制 config.yml 和 resources/。源码中的 resources/ 为样例图片，不会自动分配给新屏幕。
 
 ## 构建和验证
 
-Windows x64，使用 Rust 和资源编译器。构建只需要本仓库。把 plugin.yml、wallpaper.dll 和 resources/ 放在独立插件的 app/ 下。下列测试指定已构建的独立平台目录（含 plughelm.exe、plughelm-runtime.exe），使用 Python、PyYAML 和临时目录。测试从管理器启动插件、检查识别标记和真实对话框，最后结束临时会话；不切换实际方向或更换用户壁纸。
+Windows x64，使用 Rust 和资源编译器。构建只需要本仓库。程序包放 wallpaper.dll，个人资源放在数据目录下。下列测试指定已构建的独立平台目录（含 plughelm.exe、plughelm-runtime.exe），使用 Python、PyYAML 和临时目录。测试从管理器启动插件、检查识别标记和真实对话框，最后结束临时会话；不切换实际方向或更换用户壁纸。
 
 ~~~powershell
 cargo build --release --locked --manifest-path wallpaper/Cargo.toml

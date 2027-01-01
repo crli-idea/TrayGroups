@@ -1,115 +1,128 @@
-"""Build the release tree from plugin.yml and hash each finished ZIP once."""
+"""Build program-only ZIPs and a single resolved application tree."""
 from pathlib import Path, PureWindowsPath
 from zipfile import ZIP_DEFLATED, ZipFile
 import hashlib
 import json
 import os
+import re
 import subprocess
 import sys
 import yaml
 
 
-def component(name):
-    if (not isinstance(name, str) or not name or name != name.rstrip(" .")
-            or PureWindowsPath(name).name != name or any(c in '<>:"/\\|?*' or ord(c) < 32 for c in name)):
-        raise ValueError(f"Invalid path component: {name!r}")
-    return name
+class ReleaseDumper(yaml.SafeDumper):
+    """Indent sequence members under the parent key."""
+    def increase_indent(self, flow=False, indentless=False):
+        return super().increase_indent(flow, False)
 
 
-def tree(root, plan):
-    """Resolve repository-local manifests; install paths are relative to the parent node."""
-    apps, markers, seen, ids = {}, {}, set(), set()
+def dump(doc):
+    return yaml.dump(doc, Dumper=ReleaseDumper, indent=4, allow_unicode=True, sort_keys=False).encode()
 
-    assets = {plan.get('core', {}).get('asset', '').casefold()}
 
-    def read(ref):
-        if Path(ref).is_absolute() or '..' in Path(ref).parts:
-            raise ValueError(f"Expected repository-relative manifest: {ref}")
-        file = (root / ref).resolve(strict=True)
-        if file.name != 'plugin.yml' or not file.is_relative_to(root) or file in seen:
-            raise ValueError(f"Invalid or repeated manifest: {ref}")
-        seen.add(file)
-        return file, yaml.safe_load(file.read_bytes())
+def component(s):
+    if (not isinstance(s, str) or not s or s != s.rstrip(' .') or PureWindowsPath(s).name != s
+            or any(c in '<>:"/\\|?*' or ord(c) < 32 for c in s) or s.casefold() == 'plugin.yml'
+            or re.fullmatch('con|prn|aux|nul|(?:com|lpt)[0-9]', s.split('.')[0], re.I)):
+        raise ValueError(f'Invalid component {s!r}')
+    return s
 
-    def visit(spec, parent, depth):
-        folder = component(spec['path'])
-        path = parent + folder + '/'
-        if 'manifest' in spec:
-            if set(spec) != {'manifest', 'path'}:
-                raise ValueError(f"Ambiguous reference: {path}")
-            file, item = read(spec['manifest'])
-        else:
-            file, item = main, spec
-        if 'children' in item:
-            if depth >= 16 or not item.get('name') or set(item) - {'name', 'path', 'children'}:
-                raise ValueError(f"Invalid group: {path}")
-            markers[path + 'group.yml'] = yaml.safe_dump({'name': item['name']}, allow_unicode=True).encode()
-            return dict(name=item['name'], path=folder, children=children(item, path, depth + 1))
-        if file == main and spec is not doc:
-            raise ValueError(f"Expected a child manifest: {path}")
-        key = item['id']
-        if key == plan.get('core', {}).get('id') or key in ids or item['platform'] != 'windows' or item['abi'] != 1:
-            raise ValueError(f"Duplicate ID or incompatible plugin: {key}")
-        ids.add(key)
-        meta = item.get('metadata', {})
-        asset = component(meta.get('distribution.asset', key + '.zip'))
-        if not asset.endswith('.zip') or asset.casefold() in assets:
-            raise ValueError(f"Invalid asset: {asset}")
-        assets.add(asset.casefold())
-        node = dict(id=key, name=item['name'], version=item['version'], path=folder,
-                    source=meta['distribution.source'], asset=asset)
-        directory = file.parent.relative_to(root).as_posix()
-        extra = plan.get('extra', {}).get(directory, [])
-        apps[directory] = (path, node, file, [component(n) for n in [item['entry'], *extra]])
+
+def tree(root):
+    """Expand source references without reading another checkout; retain declared remote references."""
+    builds, assets, active = {}, set(), set()
+
+    def resolve(spec, parent, depth, covered=False):
+        node = dict(spec)
+        ref = node.pop('manifest', None)
+        if ref and node.get('source'):
+            if covered:
+                raise ValueError('A local group ZIP cannot silently omit an external member')
+            if ref != 'plugin.yml' and not component(ref).endswith('plugin.yml'):
+                raise ValueError(ref)
+            return dict(node, manifest=ref)
+        if ref:
+            file = (root / ref).resolve()
+            if not file.name.endswith('plugin.yml') or not file.is_relative_to(root) or file in active:
+                raise ValueError(f'Invalid reference {ref}')
+            active.add(file)
+            source = yaml.safe_load(file.read_bytes())
+            node = {**source, **node}
+            if 'entry' in node:
+                node.setdefault('build', file.parent.relative_to(root).as_posix())
+        key = node.get('id', '')
+        if not re.fullmatch('[a-z0-9_-]{1,96}', key) or not node.get('name') or depth > 16:
+            raise ValueError(f'Invalid node: {key}')
+        path = parent + component(node.get('path', key)) + '/'
+        if 'asset' in node:
+            asset = component(node['asset']).casefold()
+            if not asset.endswith('.zip') or asset in assets or not node.get('version'):
+                raise ValueError(f'Invalid asset {asset}')
+            assets.add(asset)
+            covered = True
+        if 'entry' in node:
+            folder = (root / node.pop('build', '.')).resolve().relative_to(root).as_posix()
+            if not covered or node.get('platform') != 'windows' or node.get('abi') != 1:
+                raise ValueError(f'Unsupported or unpackaged entry {key}')
+            builds[path] = (folder, component(node['entry']))
+        if 'children' in node:
+            node['children'] = children(node['children'], path, depth + 1, covered)
+        elif 'entry' not in node:
+            raise ValueError(f'Empty branch {key}')
+        if ref:
+            active.remove(file)
         return node
 
-    def children(group, parent, depth):
-        nodes = [visit(child, parent, depth) for child in group['children']]
-        names = {n['path'].casefold() for n in nodes}
-        if not nodes or len(names) != len(nodes) or (parent and names & {'app', 'group.yml'}):
-            raise ValueError(f"Missing children or conflicting paths under {parent}")
+    def children(items, parent, depth, covered):
+        nodes = [resolve(c, parent, depth, covered) for c in items]
+        if (not nodes or len({n['id'] for n in nodes}) != len(nodes)
+                or len({component(n.get('path', n['id'])).casefold() for n in nodes}) != len(nodes)):
+            raise ValueError(f'ID or path collision under {parent}')
         return nodes
 
-    main, doc = read('plugin.yml')
-    if 'entry' in doc:
-        doc['path'] = component(doc['id'])
-    roots = children(doc, '', 0) if set(doc) == {'children'} else [visit(doc, '', 0)]
-    return roots, apps, markers
+    doc = yaml.safe_load((root / 'plugin.yml').read_bytes())
+    roots = [resolve(dict(manifest='plugin.yml'), '', 1)] if 'id' in doc else children(doc['children'], '', 1, False)
+    return dict(children=roots), builds
 
 
-def digest(file):
-    with file.open('rb') as stream:
-        return hashlib.file_digest(stream, 'sha256').hexdigest()
+def package(out, node, files):
+    """Close a ZIP before hashing its final bytes; the hash only goes in the parent document."""
+    asset = out / component(node['asset'])
+    with ZipFile(asset, 'x', ZIP_DEFLATED) as z:
+        for name, data in files.items():
+            z.writestr(name, data)
+    with asset.open('rb') as stream:
+        node['sha256'] = hashlib.file_digest(stream, 'sha256').hexdigest()
 
 
 def bundle(archive, plan):
-    roots, apps, markers = tree(Path.cwd(), plan)
+    doc, builds = tree(Path.cwd())
     target = Path(os.environ.get('CARGO_TARGET_DIR', 'target')).resolve()
-    for directory in [*plan['build'], *apps]:
+    for directory in dict.fromkeys([*plan['build'], *(d for d, _ in builds.values())]):
         subprocess.run(['cargo', 'build', '--release', '--locked', '--target-dir', target,
                         '--manifest-path', Path(directory) / 'Cargo.toml'], check=True)
     build = target / 'release'
-    index = dict(platform='windows', arch='x86_64', children=roots)
+    files = {}
+    for path, (directory, entry) in builds.items():
+        for name in [entry, *plan.get('extra', {}).get(directory, [])]:
+            files[path + component(name)] = (build / name).read_bytes()
 
-    with ZipFile(archive, 'x', ZIP_DEFLATED) as full:
-        def package(node, files, prefix):
-            asset = archive.parent / node['asset']
-            with ZipFile(asset, 'x', ZIP_DEFLATED) as part:
-                for name, data in files.items():
-                    part.writestr(name, data)
-                    full.writestr(prefix + name, data)
-            node['sha256'] = digest(asset)
+    def publish(node, parent):
+        prefix = parent + node.get('path', node['id']) + '/'
+        if 'asset' in node:
+            package(archive.parent, node, {k[len(prefix):]: v for k, v in files.items() if k.startswith(prefix)})
+        for child in node.get('children', []):
+            publish(child, prefix)
 
-        for name, data in markers.items():
-            full.writestr('plugins/' + name, data)
-        for path, node, manifest, binaries in apps.values():
-            files = {'app/plugin.yml': manifest.read_bytes()}
-            for name in binaries:
-                files['app/' + name] = (build / name).read_bytes()
-            package(node, files, 'plugins/' + path)
-    index['bundle'] = dict(asset=archive.name, sha256=digest(archive))
-    (archive.parent / 'index.yml').write_text(
-        yaml.safe_dump(index, allow_unicode=True, sort_keys=False), encoding='utf8', newline='\n')
+    for node in doc['children']:
+        publish(node, '')
+    doc.update(platform='windows', arch='x86_64')
+    portable = {'plugins/' + k: v for k, v in files.items()}
+    portable['data/plugin.yml'] = dump(doc)
+    doc['bundle'] = dict(asset=archive.name)
+    package(archive.parent, doc['bundle'], portable)
+    with (archive.parent / 'plugin.yml').open('xb') as output:
+        output.write(dump(doc))
 
 
 if __name__ == '__main__':
@@ -121,3 +134,5 @@ if __name__ == '__main__':
     if any(out.iterdir()):
         raise SystemExit('Use an empty target/dist to avoid publishing stale assets')
     bundle(out / f"{plan['repo']}-{sys.argv[1]}-windows-x64.zip", plan)
+    if not (out / 'plugin.yml').is_file() or not any(x.suffix.casefold() == '.zip' for x in out.iterdir()):
+        raise SystemExit('Release must contain plugin.yml and at least one ZIP')

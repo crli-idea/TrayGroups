@@ -98,7 +98,7 @@ impl Drive {
             self.start(home, now, false)
         }
     }
-    fn finish(&mut self, home: &Path, cfg: Settings, now: Instant, repair: bool, code: i32) {
+    fn finish(&mut self, home: &Path, program: &Path, cfg: Settings, now: Instant, repair: bool, code: i32) {
         if repair {
             self.state = if code == 0 { "等待复查" } else { "重连推迟" };
             self.code = code;
@@ -107,7 +107,7 @@ impl Drive {
         }
         log(home, self);
         if !repair && self.eligible(cfg, now, false) && active() && self.target.unchanged() {
-            self.start(home, now, true);
+            self.start(program, now, true);
             log(home, self);
         }
     }
@@ -135,14 +135,16 @@ fn log(home: &Path, d: &Drive) {
 }
 
 pub struct Watch {
+    program: std::path::PathBuf,
     pub config: Config,
     pub drives: BTreeMap<String, Drive>,
     next: Instant,
 }
 impl Watch {
-    pub fn new(config: Config) -> Self {
+    pub fn new(config: Config, program: std::path::PathBuf) -> Self {
         Self {
             config,
+            program,
             drives: BTreeMap::new(),
             next: Instant::now(),
         }
@@ -169,7 +171,7 @@ impl Watch {
                     d.state = "会话暂停";
                     d.misses = 0;
                 } else {
-                    d.check(home, cfg, now);
+                    d.check(&self.program, cfg, now);
                     if d.job.as_ref().is_none_or(|j| j.repair) {
                         log(home, &d)
                     }
@@ -194,7 +196,7 @@ impl Watch {
         if !d.eligible(self.config.settings, Instant::now(), true) {
             return Err("尚未达到连续失败次数、盘符被占用或仍在冷却。");
         }
-        d.start(&self.config.home, Instant::now(), true);
+        d.start(&self.program, Instant::now(), true);
         log(&self.config.home, d);
         if d.job.is_none() {
             return Err("检测组件不可用。");
@@ -216,7 +218,14 @@ impl Watch {
                     self.next = now;
                     continue;
                 }
-                d.finish(&self.config.home, self.config.settings, now, repair, code);
+                d.finish(
+                    &self.config.home,
+                    &self.program,
+                    self.config.settings,
+                    now,
+                    repair,
+                    code,
+                );
                 if repair {
                     self.next = self.next.min(now + Duration::from_secs(2))
                 }

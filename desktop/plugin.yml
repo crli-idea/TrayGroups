@@ -1,0 +1,10 @@
+id: desktop
+version: "1.0.0"
+name: 桌面
+children:
+    -   path: capture
+        manifest: capture/plugin.yml
+    -   path: tray
+        manifest: tray/plugin.yml
+    -   path: wallpaper
+        manifest: wallpaper/plugin.yml

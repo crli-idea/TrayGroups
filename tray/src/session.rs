@@ -78,7 +78,7 @@ impl Session {
         };
         Ok(Self {
             config: Config::default(),
-            path: dir.parent().ok_or("data_path")?.join("config.yml"),
+            path: dir.join("config.yml"),
             journal,
             owned,
             tips: vec![],
@@ -227,7 +227,7 @@ impl Session {
     }
 
     // Recheck the committed state in Explorer. Never infer success from NIM_MODIFY alone.
-    fn reconcile(&mut self, rows:Vec<Row>) -> Result<Vec<Row>> {
+    fn reconcile(&mut self, rows: Vec<Row>) -> Result<Vec<Row>> {
         self.display = None;
         let mut dirty = false;
         let mut plan = self.owned.clone();
@@ -289,13 +289,19 @@ impl Session {
         // a newly visible icon still needs a real reconciliation before display.
         let mut icons = shell::buttons()?;
         let mut rows = if self.cached(&mut icons) {
-            let rows=self.match_icons(icons);
-            if rows.iter().any(|r|self.wanted(r) && !r.icon.hidden)
-                || self.owned.iter().any(|id|!rows.iter().any(|r|r.icon.identity==*id && self.wanted(r))){
+            let rows = self.match_icons(icons);
+            if rows.iter().any(|r| self.wanted(r) && !r.icon.hidden)
+                || self
+                    .owned
+                    .iter()
+                    .any(|id| !rows.iter().any(|r| r.icon.identity == *id && self.wanted(r)))
+            {
                 self.reconcile(self.rows()?)?
-            }else{rows}
-        }else{
-            crate::registration::verify(&mut icons,&self.owned);
+            } else {
+                rows
+            }
+        } else {
+            crate::registration::verify(&mut icons, &self.owned);
             self.reconcile(self.match_icons(icons))?
         };
         rows.retain(|r| r.icon.hidden && r.icon.verified && self.owned.contains(&r.icon.identity));

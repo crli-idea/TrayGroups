@@ -27,14 +27,13 @@ def wait(fn, timeout=6):
 def stage(root, core, dll):
     for name in ("plughelm.exe", "plughelm-runtime.exe"):
         shutil.copy2(core / name, root)
-    group = root / "plugins" / "TrayGroups" / "Network"
-    home = group / "sshfs"
-    package = home / "app"
-    package.mkdir(parents=True)
-    (group.parent / "group.yml").write_text("name: TrayGroups")
-    (group / "group.yml").write_text("name: Network")
-    manifest = Path(__file__).resolve().parents[1] / "plugin.yml"
-    shutil.copy2(manifest, package)
+    import yaml
+    manifest=Path(__file__).resolve().parents[1]/'plugin.yml'
+    spec=yaml.safe_load(manifest.read_bytes());spec['path']=manifest.parent.name
+    group=dict(id='crli',name='Tools',children=[spec]);path=Path('crli')/spec['path']
+    package=root/'plugins'/path;package.mkdir(parents=True)
+    home=root/'data'/path;home.mkdir(parents=True)
+    (root/'data/plugin.yml').write_text(json.dumps(dict(children=[group])))
     shutil.copy2(dll, package / "sshfs.dll")
     shutil.copy2(dll.with_name("sshfs-io.exe"), package)
     return home
@@ -168,10 +167,10 @@ def combined(root, manifest, binary):
     import yaml
     spec = yaml.safe_load(manifest.read_bytes())
     action = spec["provides"]["management.open.v1"]
-    app = root/"plugins"/"view"/"app"
+    app = root/"plugins"/"view"
     app.mkdir(parents=True)
     shutil.copy2(binary, app/spec["entry"])
-    shutil.copy2(manifest, app/"plugin.yml")
+    file=root/'data/plugin.yml';doc=json.loads(file.read_bytes());spec['path']='view';doc['children'].append(spec);file.write_text(json.dumps(doc))
     host = Manager(root)
     try:
         apps = json.loads(host.call(1))
@@ -188,9 +187,9 @@ def combined(root, manifest, binary):
         h = wait(window)
         wait(lambda: "共 2 个应用" in field(h, 15))
         tree = u.GetDlgItem(h, 10)
-        assert u.SendMessageW(tree, 0x1105, 0, 0) == 4
+        assert u.SendMessageW(tree, 0x1105, 0, 0) == 3
         x = 3 * u.SendMessageW(tree, 0x1106, 0, 0) + 6
-        index = next(i for i,a in enumerate(apps) if a["id"] == APP) + 2
+        index = next(i for i,a in enumerate(apps) if a["id"] == APP) + 1
         y = (2*index+1) * u.SendMessageW(tree, 0x111c, 0, 0) // 2
         for msg in (513, 514, 515, 514):
             u.PostMessageW(tree, msg, int(msg != 514), (y << 16) | x)

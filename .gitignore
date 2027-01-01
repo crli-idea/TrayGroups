@@ -1,7 +1,6 @@
 target/
 __pycache__/
 /groups.ini
-/groups.yml
 /config.yml
 /.manager.lock
 /data/

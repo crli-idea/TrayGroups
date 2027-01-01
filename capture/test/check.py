@@ -28,13 +28,13 @@ def wait(fn, timeout=6):
 def stage(root, core, dll):
     for name in ("plughelm.exe", "plughelm-runtime.exe"):
         shutil.copy2(core / name, root)
-    group = root / "plugins" / "Tools"
-    home = group / "capture"
-    package = home / "app"
-    package.mkdir(parents=True)
-    (group / "group.yml").write_text("name: Tools")
-    manifest = Path(__file__).resolve().parents[1] / "plugin.yml"
-    shutil.copy2(manifest, package)
+    import yaml
+    manifest=Path(__file__).resolve().parents[1]/'plugin.yml'
+    spec=yaml.safe_load(manifest.read_bytes());spec['path']=manifest.parent.name
+    group=dict(id='crli',name='Tools',children=[spec]);path=Path('crli')/spec['path']
+    package=root/'plugins'/path;package.mkdir(parents=True)
+    home=root/'data'/path;home.mkdir(parents=True)
+    (root/'data/plugin.yml').write_text(json.dumps(dict(children=[group])))
     shutil.copy2(dll, package / "capture.dll")
     return home
 

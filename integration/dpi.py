@@ -17,7 +17,7 @@ def wait(f):
 
 def check(root,build,dlls,names):
     for f in ('plughelm.exe','plughelm-runtime.exe'):shutil.copy2(build/f,root)
-    provider=root/'plugins'/'unknown'/'app'
+    provider=root/'plugins'/'unknown'
     provider.mkdir(parents=True)
     src=root/'dpi.c'
     src.write_text(r"""
@@ -34,18 +34,16 @@ __declspec(dllexport) int plughelm_v1(unsigned op,Query *p,size_t n){
  return 0;
 }""")
     sp.run([os.environ.get('CC','gcc'),'-shared',src,'-o',provider/'provider.dll'],check=True)
-    (provider/'plugin.yml').write_text(json.dumps(dict(id='other.scale',name='sample',version='1',abi=1,mode='resident',
-        platform='windows',entry='provider.dll',queries=['ui.dpi.v1'],actions={'toggle':'Toggle'})))
-    policy['other.scale']=add(provider,'provider.dll')
+    children=[dict(id='other',path='unknown',name='sample',version='1',abi=1,mode='resident',platform='windows',entry='provider.dll',queries=['ui.dpi.v1'],actions={'toggle':'Toggle'})]
     tasks=[]
     for name in names:
-        app=root/'plugins'/name/'app'
+        app=root/'plugins'/name
         app.mkdir(parents=True)
-        shutil.copy2(base/name/'plugin.yml',app)
-        item=yaml.safe_load((app/'plugin.yml').read_bytes())
+        item=yaml.safe_load((base/name/'plugin.yml').read_bytes());item['path']=name;children.append(item)
         shutil.copy2(dlls/item['entry'],app)
         if name=='sshfs':shutil.copy2(dlls/'sshfs-io.exe',app)
-        tasks.append((name,item['id'],app.parent/'data'/'window-dpi'))
+        tasks.append((name,item['id'],root/'data'/name/'window-dpi'))
+    (root/'data').mkdir();(root/'data/plugin.yml').write_text(json.dumps(dict(children=children)))
     monitors=[]
     @c.WINFUNCTYPE(c.c_int,wt.HANDLE,wt.HDC,c.POINTER(wt.RECT),wt.LPARAM)
     def monitor(_,dc,r,data):
@@ -98,12 +96,12 @@ __declspec(dllexport) int plughelm_v1(unsigned op,Query *p,size_t n){
             u.SendMessageW(h,0x20a,8|(120<<16),0)
             assert size()[0]>original[0]
             u.SendMessageW(h,0x20a,8|((-120&65535)<<16),0)
-            call(5,'other.scale/toggle')
+            call(5,'other/toggle')
             u.SendMessageW(h,6,1,0)  # WM_ACTIVATE
             wait(lambda:abs(size()[0]*5-original[0]*4)<=8)
             u.PostMessageW(h,16,0,0)
             wait(lambda:not window())
-            call(5,'other.scale/toggle')
+            call(5,'other/toggle')
             call(5,id+'/settings')
             assert wait(window)==h
             wait(lambda:abs(size()[0]-original[0])<=2)

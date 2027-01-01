@@ -16,8 +16,8 @@ pub struct Job {
     pub repair: bool,
 }
 impl Job {
-    pub fn start(home: &Path, target: &Target, repair: bool) -> io::Result<Self> {
-        let exe = home.join("app").join("sshfs-io.exe");
+    pub fn start(program: &Path, target: &Target, repair: bool) -> io::Result<Self> {
+        let exe = program.join("sshfs-io.exe");
         let mut file = File::options().read(true).share_mode(FILE_SHARE_READ).open(&exe)?;
         let mut hash = Sha256::new();
         io::copy(&mut file, &mut hash)?;

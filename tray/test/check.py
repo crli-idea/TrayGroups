@@ -28,10 +28,13 @@ def wait(test,why,seconds=6):
 def stage(root,core,library):
     for name in ["plughelm.exe","plughelm-runtime.exe"]:
         shutil.copy2(core/name,root)
-    package=root/"plugins"/"tray"/"app"
-    package.mkdir(parents=True)
-    manifest=Path(__file__).resolve().parents[1]/"plugin.yml"
-    shutil.copy2(manifest,package)
+    import yaml
+    manifest=Path(__file__).resolve().parents[1]/'plugin.yml'
+    spec=yaml.safe_load(manifest.read_bytes());spec['path']=manifest.parent.name
+    group=dict(id='crli',name='Tools',children=[spec]);path=Path('crli')/spec['path']
+    package=root/'plugins'/path;package.mkdir(parents=True)
+    home=root/'data'/path;home.mkdir(parents=True)
+    (root/'data/plugin.yml').write_text(json.dumps(dict(children=[group])))
     shutil.copy2(library,package/"tray_manager.dll")
 
 class Manager:
@@ -97,9 +100,9 @@ def select_guid(h,fixture):
     raise AssertionError("GUID fixture not selectable")
 
 def exercise(root,fixture,events,receiver_hwnd):
-    data=root/"plugins"/"tray"/"data"
-    data.mkdir(parents=True)
-    group=data.parent/"config.yml"
+    data=root/'data/crli/tray'
+    data.mkdir(parents=True,exist_ok=True)
+    group=data/"config.yml"
     restore=data/"restore.json"
     path=str(fixture).lower()
     group.write_text(json.dumps(dict(fold=False,groups={"ambiguous":[dict(path=path)]})))

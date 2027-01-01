@@ -87,11 +87,11 @@ fn successful_remount_is_not_yet_readable() {
     let mut d = sample(now);
     let home = std::env::temp_dir().join(format!("sshfs-recheck-{}", std::process::id()));
     fs::create_dir(&home).unwrap();
-    d.finish(&home, Settings::default(), now, true, 0);
+    d.finish(&home, &home, Settings::default(), now, true, 0);
     assert_eq!(d.state, "等待复查");
-    d.finish(&home, Settings::default(), now, false, 64);
+    d.finish(&home, &home, Settings::default(), now, false, 64);
     assert_eq!(d.state, "无法读取");
-    d.finish(&home, Settings::default(), now, false, 0);
+    d.finish(&home, &home, Settings::default(), now, false, 0);
     assert_eq!(d.state, "正常");
     let log = home.join("logs/sshfs.log");
     assert!(!fs::read_to_string(&log).unwrap().contains("person@"));
@@ -119,9 +119,9 @@ fn helper_rejects_a_stale_target_and_wrong_binary() {
     let now = Instant::now();
     let mut d = sample(now);
     d.target.drive = "?:".into();
-    assert!(matches!(Job::start(&home,&d.target,false),Err(e) if e.kind()==std::io::ErrorKind::InvalidData));
+    assert!(matches!(Job::start(&app,&d.target,false),Err(e) if e.kind()==std::io::ErrorKind::InvalidData));
     fs::copy(build.join("sshfs-io.exe"), &helper).unwrap();
-    let mut job = Job::start(&home, &d.target, true).unwrap();
+    let mut job = Job::start(&app, &d.target, true).unwrap();
     let code = loop {
         if let Some(exit) = job.poll(Instant::now()) {
             break exit;

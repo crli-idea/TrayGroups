@@ -1,13 +1,12 @@
-id: crli.wallpaper
+id: wallpaper
 name: 显示器
-version: "0.1.1"
-metadata:
-  distribution.source: github:crli-idea/TrayGroups
+version: "0.2.0"
+asset: crli.wallpaper.zip
 platform: windows
 mode: resident
 abi: 1
 entry: wallpaper.dll
 actions:
-  settings: 壁纸和方向
-  identify: 识别显示器
-  apply: 重新应用显示器配置
+    settings: 壁纸和方向
+    identify: 识别显示器
+    apply: 重新应用显示器配置

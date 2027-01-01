@@ -6,7 +6,7 @@ Windows x64 可信原生插件，通过公开的常驻子集 v1 在共享 Runtim
 
 [业务模块](src/service.rs)持有定时计划、最近结果和生效配置。[设置窗口](src/window.rs)首次打开才创建，关闭后隐藏并停止刷新，插件停止时销毁。隐藏的草稿不阻挡暂停、恢复或重载。重复打开已有窗口保留草稿，关闭后再开读取已保存的值。
 
-插件目录下的 config.yml 和 app/ 同级。相对目录以此插件目录为起点；要沿用旧目录可填绝对路径。默认示例：
+config.yml 位于 data/TrayGroups/desktop/capture/。相对目录以此数据目录为起点；要沿用旧目录可填绝对路径。默认示例：
 
 ~~~yaml
 enabled: true
@@ -19,7 +19,7 @@ file_name_format: HH-mm
 
 ## 独立验证
 
-在仓库根用 Windows x64 Rust 和 windres 或 rc.exe，仅需本目录，首次构建需要 Cargo 下载固定版本的公共 UI 库。运行包只需 app/plugin.yml 和 app/capture.dll；同级个人设置不随程序更新。
+在仓库根用 Windows x64 Rust 和 windres 或 rc.exe，仅需本目录，首次构建需要 Cargo 下载固定版本的公共 UI 库。运行包只需 capture.dll；个人设置不随程序更新。
 
 ~~~powershell
 cargo build --release --locked --manifest-path capture/Cargo.toml

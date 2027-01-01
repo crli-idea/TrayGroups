@@ -12,12 +12,11 @@ TrayGroups 维护桌面功能插件：tray、capture、wallpaper 和 sshfs。每
 
 ## 发行与更新硬性规则
 
-- 运行目录、plugin.yml 和发行配置中不得出现 checksums.json、Ed25519、公钥、私钥、签名文件、签名字段、授权表或审批表。
-- 根 plugin.yml 的 children 递归定义发行树，path 相对父节点；插件自身 plugin.yml 决定 ID、版本和来源。构建计划不重复维护成员、版本和安装位置。
-- 最新正式 Release 提供完整 index.yml 和所有插件的独立 ZIP，单包只含 app/ 下的清单、入口和所需文件。关闭每个 ZIP（含组合包）后按整个文件计算 SHA-256，写在 ZIP 外的索引里。先核对 ZIP，再解压；不记录包内逐文件摘要。
-- metadata.distribution.source 使用 github:owner/repository 描述来源；可选 metadata.distribution.asset 描述资产名。Core 不联网，插件不硬编码其他仓库地址。
-- update 是独立 App，负责查询来源、下载、检查包结构、插件 ID、平台、ABI 和 SHA-256，停止目标插件后替换并回滚。更新 Core 或自身时使用短生命周期辅助进程。
-- 不把更新、安装、回滚、网络下载或发布逻辑塞进插件业务代码或 PlugHelm Core。
+- 仓库和发行包中的 YAML（.yml、.yaml）与 JSON（.json）每层统一缩进 4 个空格。按 Tab 插入 4 个空格，禁止使用制表符缩进。YAML 列表相对父键再缩进一级。此规则覆盖清单、工作流、文档示例及生成的发行清单和 JSON 文件。使用 UTF-8，中文直接写入，文件末尾保留一个换行。进程间通信仍按协议编码。
+- 本地只有 data/plugin.yml 一棵已选应用树。程序放 plugins/<树路径>/，配置和资源放 data/<树路径>/。节点 id 同级唯一，完整 ID 由祖先和本级以点连接；path 默认为 id，只能是安全的单层目录名，同级不能冲突。
+- 发行入口 plugin.yml 支持内联、引用和混合树。组可有组合 ZIP；独立 ZIP 对应独立安装、更新、卸载单元。整组覆盖子树，不重复执行已包含的子操作。每个 ZIP 关闭后计算整个文件的 SHA-256，写入发行清单；先验算再解压，不计算包内逐文件摘要。不引入签名、授权表或第二份索引。
+- 独立 Update 只查询各来源最新正式 Release；版本不等即提示，允许按用户选择替换为较低版本。更新组时同步该组增删，读取失败不能视为删除。原位替换仅涉及程序和已选描述，保留用户数据。失败回退。Core 与自身替换共用一个短时助手。
+- Manager 只校验和提交本地应用树，Runtime 只按公开清单加载、启停、路由；两者均不下载、不安装。公开数据契约 core/contract 不依赖 UI、网络、宿主、SDK 或 App。
 
 ## 测试
 
