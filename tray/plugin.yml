@@ -3,6 +3,7 @@ name: 托盘图标管理
 version: "0.3.0"
 asset: crli.tray-manager.zip
 platform: windows
+arch: x86_64
 mode: resident
 abi: 1
 entry: tray_manager.dll

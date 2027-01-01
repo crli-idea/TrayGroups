@@ -3,6 +3,7 @@ name: 显示器
 version: "0.2.0"
 asset: crli.wallpaper.zip
 platform: windows
+arch: x86_64
 mode: resident
 abi: 1
 entry: wallpaper.dll

@@ -3,6 +3,7 @@ name: SSHFS 网络盘
 version: "0.2.0"
 asset: crli.sshfs.zip
 platform: windows
+arch: x86_64
 mode: resident
 abi: 1
 entry: sshfs.dll

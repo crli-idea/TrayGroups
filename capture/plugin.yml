@@ -3,6 +3,7 @@ name: 定时截图
 version: "0.3.0"
 asset: crli.capture.zip
 platform: windows
+arch: x86_64
 mode: resident
 abi: 1
 entry: capture.dll

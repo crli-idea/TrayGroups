@@ -62,7 +62,8 @@ def tree(root):
             covered = True
         if 'entry' in node:
             folder = (root / node.pop('build', '.')).resolve().relative_to(root).as_posix()
-            if not covered or node.get('platform') != 'windows' or node.get('abi') != 1:
+            if (not covered or node.get('platform') != 'windows' or node.get('arch') != 'x86_64'
+                    or node.get('abi') != 1):
                 raise ValueError(f'Unsupported or unpackaged entry {key}')
             builds[path] = (folder, component(node['entry']))
         if 'children' in node:
