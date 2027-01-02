@@ -1,6 +1,11 @@
+#[cfg(windows)]
 mod layout;
+#[cfg(windows)]
 use sha2::{Digest, Sha256};
+#[cfg(windows)]
 use std::{env, fs, path::PathBuf};
+
+#[cfg(windows)]
 fn main() {
     println!("cargo:rerun-if-changed=build.rs");
     println!("cargo:rerun-if-changed=layout.rs");
@@ -18,3 +23,6 @@ fn main() {
     let bytes = fs::read(io).expect("build worker/Cargo.toml with the same profile and target directory first");
     println!("cargo:rustc-env=IO_HASH={:x}", Sha256::digest(bytes));
 }
+
+#[cfg(not(windows))]
+fn main() {}

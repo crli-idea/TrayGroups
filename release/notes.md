@@ -1,7 +1,7 @@
-# TrayGroups · v4.2.1 · Windows x64
+# TrayGroups · v1.1.5 · Windows x64
 
-发行清单 plugin.yml 描述桌面和网络工具。使用 PlugHelm 的安装与更新选择 TrayGroups.zip 或独立 ZIP。整组替换以组包为准，保留个人数据。包含 data/plugin.yml 的完整示例包只供新目录使用，不覆盖已有环境。
+本版发布四个独立的 PlugHelm v1.0 process 插件 ZIP。每个 ZIP 自带唯一的 plugin.yml、Windows x64 入口程序和必要的只读资源。
 
-本版为四个可运行插件补充显式 `arch: x86_64`，与 PlugHelm 的平台和架构校验保持一致。
+插件通过公开 JSONL 协议启动、调用和停止。标准输出只写协议响应，调试日志写标准错误或插件自己的数据目录。
 
-托盘管理修复系统通知图标的路径核验：展开 `%SystemRoot%`、统一 Windows 路径前缀，并在注册快照路径不同的情况下继续进行通用 Shell 地址核验。没有针对具体程序名的特判。
+每个 ZIP 的完整 SHA-256 由发布脚本在关闭 ZIP 后计算，并由发行检查脚本复核。

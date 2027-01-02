@@ -2,18 +2,21 @@
 
 [package]
 name = "wallpaper"
-version = "0.2.0"
+version = "1.1.5"
 edition = "2021"
 publish = false
 build = "layout.rs"
 
 [lib]
-crate-type = ["cdylib"]
-
-[build-dependencies]
-dialog-layout = { git = "https://github.com/crli-idea/PlugHelm.git", rev = "dbbbf42a089e4aef6bde3097593fb883d764cdec", features = ["win32-rc"] }
+crate-type = ["rlib"]
 
 [dependencies]
+serde_json = "1"
+
+[target.'cfg(windows)'.build-dependencies]
+dialog-layout = { git = "https://github.com/crli-idea/PlugHelm.git", rev = "dbbbf42a089e4aef6bde3097593fb883d764cdec", features = ["win32-rc"] }
+
+[target.'cfg(windows)'.dependencies]
 serde = { version = "1", features = ["derive"] }
 serde_yaml_ng = "0.10"
 yaml-edit = { version = "=0.3.6", default-features = false }

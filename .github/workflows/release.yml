@@ -25,11 +25,12 @@ jobs:
                     rustup update stable --no-self-update
                     if ($LASTEXITCODE) { exit 1 }
                     python release/package.py $env:GITHUB_REF_NAME
+            -   name: Verify release
+                run: python -B release/test_tree.py target/dist
             -   name: Publish
                 env:
                     GH_TOKEN: ${{ github.token }}
                 run: |
-                    if (!(Test-Path target/dist/plugin.yml)) { throw 'target/dist/plugin.yml is required' }
                     if (@(Get-ChildItem target/dist -Filter '*.zip' -File).Count -eq 0) { throw 'at least one ZIP is required' }
                     $assets = (Get-ChildItem target/dist -File).FullName
                     gh release create $env:GITHUB_REF_NAME --verify-tag --latest --notes-file release/notes.md @assets 2>&1 | ForEach-Object { Write-Host "::notice::$_" }

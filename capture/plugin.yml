@@ -1,12 +1,11 @@
 id: capture
 name: 定时截图
-version: "0.3.0"
-asset: crli.capture.zip
+version: 1.1.5
+kind: process
 platform: windows
 arch: x86_64
-mode: resident
-abi: 1
-entry: capture.dll
+protocol: 1
+entry: capture.exe
 actions:
     settings: 截图设置
     now: 立即截图
@@ -14,3 +13,9 @@ actions:
     pause: 暂停定时截图
     resume: 恢复定时截图
     reload: 重新读取配置
+    ui.open: 打开截图设置
+    ui.close: 关闭截图设置
+ui:
+    kind: native
+    open: ui.open
+    close: ui.close

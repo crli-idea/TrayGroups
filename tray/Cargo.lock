@@ -134,7 +134,7 @@ dependencies = [
 
 [[package]]
 name = "tray_manager"
-version = "0.3.0"
+version = "1.1.5"
 dependencies = [
  "dialog-layout",
  "serde",

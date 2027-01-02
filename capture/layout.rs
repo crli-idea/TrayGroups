@@ -1,7 +1,9 @@
+#[cfg(windows)]
 use dialog_layout::{
     column, row, spacer,
     win32::{Widget::*, *},
 };
+#[cfg(windows)]
 fn main() -> Result<(), dialog_layout::Error> {
     let timing = row(
         5,
@@ -49,3 +51,6 @@ fn main() -> Result<(), dialog_layout::Error> {
         .minimize()
         .compile_app(body.padding(9))
 }
+
+#[cfg(not(windows))]
+fn main() {}

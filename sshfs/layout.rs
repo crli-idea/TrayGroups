@@ -1,7 +1,9 @@
+#[cfg(windows)]
 use dialog_layout::{
     column, row, spacer,
     win32::{Widget::*, *},
 };
+#[cfg(windows)]
 pub fn compile() -> Result<(), dialog_layout::Error> {
     let title = row(
         5,
@@ -45,4 +47,9 @@ pub fn compile() -> Result<(), dialog_layout::Error> {
         .font("Microsoft YaHei UI", 9)
         .minimize()
         .compile_app(body.padding(9))
+}
+
+#[cfg(not(windows))]
+pub fn compile() -> Result<(), ()> {
+    Ok(())
 }

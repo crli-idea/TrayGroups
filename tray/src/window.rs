@@ -142,6 +142,13 @@ impl App {
         Ok(())
     }
     fn action(&mut self, name: &str) -> Result<()> {
+        if name == "ui.close" {
+            self.hide();
+            if let Some(editor) = self.editor.as_ref() {
+                editor.dialog.hide();
+            }
+            return Ok(());
+        }
         if name == "groups" {
             return self.show();
         }

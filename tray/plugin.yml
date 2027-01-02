@@ -1,15 +1,20 @@
 id: tray-manager
 name: 托盘图标管理
-version: "0.3.1"
-asset: crli.tray-manager.zip
+version: 1.1.5
+kind: process
 platform: windows
 arch: x86_64
-mode: resident
-abi: 1
-entry: tray_manager.dll
+protocol: 1
+entry: tray_manager.exe
 actions:
     groups: 查看折叠图标
     settings: 设置分组
     refresh: 刷新图标
     restore: 恢复全部并暂停
     resume: 启用折叠
+    ui.open: 打开托盘设置
+    ui.close: 关闭托盘设置
+ui:
+    kind: native
+    open: ui.open
+    close: ui.close

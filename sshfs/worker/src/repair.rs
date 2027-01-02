@@ -1,7 +1,8 @@
 use crate::mapping::{active, endpoint, string, wide, Target};
+#[cfg(windows)]
+use std::os::windows::process::CommandExt;
 use std::{
     mem::size_of,
-    os::windows::process::CommandExt,
     path::PathBuf,
     process::{Command, Stdio},
     ptr::null,
@@ -86,8 +87,10 @@ fn reachable(target: &Target) -> bool {
         return false;
     }
     let exe = PathBuf::from(string(&path)).join("OpenSSH/sftp.exe");
-    let Ok(mut child) = Command::new(exe)
-        .creation_flags(CREATE_NO_WINDOW)
+    let mut command = Command::new(exe);
+    #[cfg(windows)]
+    command.creation_flags(CREATE_NO_WINDOW);
+    let Ok(mut child) = command
         .args([
             "-q",
             "-b",

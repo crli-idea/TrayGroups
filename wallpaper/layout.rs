@@ -1,7 +1,9 @@
+#[cfg(windows)]
 use dialog_layout::{
     column, row,
     win32::{Widget::*, *},
 };
+#[cfg(windows)]
 fn main() -> Result<(), dialog_layout::Error> {
     let screens = row(
         5,
@@ -63,3 +65,6 @@ fn main() -> Result<(), dialog_layout::Error> {
         .minimize()
         .compile_app(body.padding(9))
 }
+
+#[cfg(not(windows))]
+fn main() {}

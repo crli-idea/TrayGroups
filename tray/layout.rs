@@ -1,7 +1,9 @@
+#[cfg(windows)]
 use dialog_layout::{
     column, row, spacer,
     win32::{Widget::*, *},
 };
+#[cfg(windows)]
 fn main() -> Result<(), dialog_layout::Error> {
     let title = row(5, [label(3, "").grow(), button(13, "刷新").width(50)]);
     let edit = row(
@@ -31,3 +33,6 @@ fn main() -> Result<(), dialog_layout::Error> {
         .minimize()
         .compile_app(body.padding(9))
 }
+
+#[cfg(not(windows))]
+fn main() {}

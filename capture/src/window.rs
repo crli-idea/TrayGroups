@@ -40,6 +40,9 @@ impl View {
     pub fn visible(&self) -> bool {
         self.form.visible()
     }
+    pub fn close(&self) {
+        self.form.hide();
+    }
     pub fn show(&self, service: &Capture) {
         if !self.visible() {
             self.fields(service.settings());

@@ -83,9 +83,23 @@ fn dispatch(op: u32, text: &str) -> Result<()> {
 
 /// # Safety
 /// The caller supplies a borrowed UTF-8 buffer for the duration of this call.
-#[no_mangle]
-pub unsafe extern "C" fn plughelm_v1(op: u32, data: *const u8, len: usize) -> i32 {
-    ui::entry(op, data, len, dispatch)
+#[cfg(windows)]
+pub fn process_start(data: &str) -> std::result::Result<(), &'static str> {
+    dispatch(1, data)
+}
+
+#[cfg(windows)]
+pub fn process_call(action: &str) -> std::result::Result<(), &'static str> {
+    match action {
+        "ui.open" => dispatch(2, "settings"),
+        "ui.close" => dispatch(2, "ui.close"),
+        action => dispatch(2, action),
+    }
+}
+
+#[cfg(windows)]
+pub fn process_stop() -> std::result::Result<(), &'static str> {
+    dispatch(3, "")
 }
 
 #[cfg(test)]

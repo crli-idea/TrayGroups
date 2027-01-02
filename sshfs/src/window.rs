@@ -35,6 +35,9 @@ impl View {
     pub fn visible(&self) -> bool {
         self.form.visible()
     }
+    pub fn close(&self) {
+        self.form.hide();
+    }
     pub fn show(&mut self, service: &Watch) {
         if !self.visible() {
             let cfg = service.config.settings;

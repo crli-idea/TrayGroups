@@ -50,6 +50,12 @@ struct App {
 impl App {
     fn action(&mut self, home: &Path, name: &str) -> Result<()> {
         match name {
+            "ui.close" => {
+                if let Some(view) = self.view.as_ref() {
+                    view.dialog.hide();
+                }
+                Ok(())
+            }
             "settings" => match self.view.as_ref().filter(|v| v.dialog.visible()) {
                 Some(v) => {
                     v.dialog.show();

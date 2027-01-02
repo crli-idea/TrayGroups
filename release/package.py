@@ -1,139 +1,108 @@
-"""Build program-only ZIPs and a single resolved application tree."""
-from pathlib import Path, PureWindowsPath
-from zipfile import ZIP_DEFLATED, ZipFile
+"""Build independent v1.0 process-plugin ZIPs."""
+from pathlib import Path
+from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 import hashlib
 import json
 import os
 import re
 import subprocess
 import sys
+
 import yaml
 
 
-class ReleaseDumper(yaml.SafeDumper):
-    """Indent sequence members under the parent key."""
-    def increase_indent(self, flow=False, indentless=False):
-        return super().increase_indent(flow, False)
+def dump(document):
+    return yaml.safe_dump(document, allow_unicode=True, sort_keys=False, indent=4).encode()
 
 
-def dump(doc):
-    return yaml.dump(doc, Dumper=ReleaseDumper, indent=4, allow_unicode=True, sort_keys=False).encode()
+def version_from_tag(value):
+    version = value.removeprefix('v')
+    if not re.fullmatch(r'[0-9]+\.[0-9]+\.[0-9]+', version):
+        raise SystemExit('VERSION must be a semantic version or a v-prefixed tag')
+    return version
 
 
-def component(s):
-    if (not isinstance(s, str) or not s or s != s.rstrip(' .') or PureWindowsPath(s).name != s
-            or any(c in '<>:"/\\|?*' or ord(c) < 32 for c in s) or s.casefold() == 'plugin.yml'
-            or re.fullmatch('con|prn|aux|nul|(?:com|lpt)[0-9]', s.split('.')[0], re.I)):
-        raise ValueError(f'Invalid component {s!r}')
-    return s
+def load_plugin(path, expected_version):
+    manifest_path = path / 'plugin.yml'
+    document = yaml.safe_load(manifest_path.read_bytes())
+    required = ('id', 'name', 'version', 'kind', 'platform', 'arch', 'protocol', 'entry', 'actions')
+    missing = [key for key in required if key not in document]
+    if missing:
+        raise SystemExit(f'{manifest_path}: missing {", ".join(missing)}')
+    if str(document['version']) != expected_version:
+        raise SystemExit(f'{manifest_path}: version does not match the release tag')
+    if document['kind'] != 'process' or document['platform'] != 'windows' or document['arch'] != 'x86_64':
+        raise SystemExit(f'{manifest_path}: unsupported process target')
+    if document['protocol'] != 1:
+        raise SystemExit(f'{manifest_path}: unsupported protocol')
+    entry = Path(document['entry'])
+    if len(entry.parts) != 1 or entry.name != document['entry'] or entry.suffix.lower() != '.exe':
+        raise SystemExit(f'{manifest_path}: entry must be one executable file name')
+    if not isinstance(document['actions'], dict) or not document['actions']:
+        raise SystemExit(f'{manifest_path}: actions must be a non-empty mapping')
+    ui = document.get('ui')
+    if ui:
+        if ui.get('kind') not in {'native', 'web', 'both'}:
+            raise SystemExit(f'{manifest_path}: invalid ui.kind')
+        for key in ('open', 'close', 'url'):
+            if key in ui and ui[key] not in document['actions']:
+                raise SystemExit(f'{manifest_path}: ui.{key} is not declared in actions')
+    return document
 
 
-def tree(root):
-    """Expand source references without reading another checkout; retain declared remote references."""
-    builds, assets, active = {}, set(), set()
-
-    def resolve(spec, parent, depth, covered=False):
-        node = dict(spec)
-        ref = node.pop('manifest', None)
-        if ref and node.get('source'):
-            if covered:
-                raise ValueError('A local group ZIP cannot silently omit an external member')
-            if ref != 'plugin.yml' and not component(ref).endswith('plugin.yml'):
-                raise ValueError(ref)
-            return dict(node, manifest=ref)
-        if ref:
-            file = (root / ref).resolve()
-            if not file.name.endswith('plugin.yml') or not file.is_relative_to(root) or file in active:
-                raise ValueError(f'Invalid reference {ref}')
-            active.add(file)
-            source = yaml.safe_load(file.read_bytes())
-            node = {**source, **node}
-            if 'entry' in node:
-                node.setdefault('build', file.parent.relative_to(root).as_posix())
-        key = node.get('id', '')
-        if not re.fullmatch('[a-z0-9_-]{1,96}', key) or not node.get('name') or depth > 16:
-            raise ValueError(f'Invalid node: {key}')
-        path = parent + component(node.get('path', key)) + '/'
-        if 'asset' in node:
-            asset = component(node['asset']).casefold()
-            if not asset.endswith('.zip') or asset in assets or not node.get('version'):
-                raise ValueError(f'Invalid asset {asset}')
-            assets.add(asset)
-            covered = True
-        if 'entry' in node:
-            folder = (root / node.pop('build', '.')).resolve().relative_to(root).as_posix()
-            if (not covered or node.get('platform') != 'windows' or node.get('arch') != 'x86_64'
-                    or node.get('abi') != 1):
-                raise ValueError(f'Unsupported or unpackaged entry {key}')
-            builds[path] = (folder, component(node['entry']))
-        if 'children' in node:
-            node['children'] = children(node['children'], path, depth + 1, covered)
-        elif 'entry' not in node:
-            raise ValueError(f'Empty branch {key}')
-        if ref:
-            active.remove(file)
-        return node
-
-    def children(items, parent, depth, covered):
-        nodes = [resolve(c, parent, depth, covered) for c in items]
-        if (not nodes or len({n['id'] for n in nodes}) != len(nodes)
-                or len({component(n.get('path', n['id'])).casefold() for n in nodes}) != len(nodes)):
-            raise ValueError(f'ID or path collision under {parent}')
-        return nodes
-
-    doc = yaml.safe_load((root / 'plugin.yml').read_bytes())
-    roots = [resolve(dict(manifest='plugin.yml'), '', 1)] if 'id' in doc else children(doc['children'], '', 1, False)
-    return dict(children=roots), builds
-
-
-def package(out, node, files):
-    """Close a ZIP before hashing its final bytes; the hash only goes in the parent document."""
-    asset = out / component(node['asset'])
-    with ZipFile(asset, 'x', ZIP_DEFLATED) as z:
+def write_zip(path, files):
+    with ZipFile(path, 'x', ZIP_DEFLATED) as archive:
         for name, data in files.items():
-            z.writestr(name, data)
-    with asset.open('rb') as stream:
-        node['sha256'] = hashlib.file_digest(stream, 'sha256').hexdigest()
+            info = ZipInfo(name, (1980, 1, 1, 0, 0, 0))
+            info.compress_type = ZIP_DEFLATED
+            info.external_attr = 0o100644 << 16
+            archive.writestr(info, data)
 
 
-def bundle(archive, plan):
-    doc, builds = tree(Path.cwd())
+def package(root, output, plugin, target, version):
+    directory = root / plugin['path']
+    manifest = load_plugin(directory, version)
+    files = {'plugin.yml': dump(manifest)}
+    files[manifest['entry']] = (target / 'release' / manifest['entry']).read_bytes()
+    for name in plugin.get('extra', []):
+        files[name] = (target / 'release' / name).read_bytes()
+    asset = output / plugin['asset']
+    write_zip(asset, files)
+    digest = hashlib.sha256(asset.read_bytes()).hexdigest()
+    print(f'{asset.name} sha256={digest}')
+
+
+def main(tag):
+    root = Path.cwd()
+    plan = json.loads((root / 'release/plan.json').read_bytes())
+    version = version_from_tag(tag)
+    if str(plan.get('version')) != version:
+        raise SystemExit('Tag and release/plan.json versions must match')
+    output = root / 'target/dist'
+    output.mkdir(parents=True, exist_ok=True)
+    if any(output.iterdir()):
+        raise SystemExit('Use an empty target/dist to avoid publishing stale assets')
     target = Path(os.environ.get('CARGO_TARGET_DIR', 'target')).resolve()
-    for directory in dict.fromkeys([*plan['build'], *(d for d, _ in builds.values())]):
-        subprocess.run(['cargo', 'build', '--release', '--locked', '--target-dir', target,
-                        '--manifest-path', Path(directory) / 'Cargo.toml'], check=True)
-    build = target / 'release'
-    files = {}
-    for path, (directory, entry) in builds.items():
-        for name in [entry, *plan.get('extra', {}).get(directory, [])]:
-            files[path + component(name)] = (build / name).read_bytes()
-
-    def publish(node, parent):
-        prefix = parent + node.get('path', node['id']) + '/'
-        if 'asset' in node:
-            package(archive.parent, node, {k[len(prefix):]: v for k, v in files.items() if k.startswith(prefix)})
-        for child in node.get('children', []):
-            publish(child, prefix)
-
-    for node in doc['children']:
-        publish(node, '')
-    doc.update(platform='windows', arch='x86_64')
-    portable = {'plugins/' + k: v for k, v in files.items()}
-    portable['data/plugin.yml'] = dump(doc)
-    doc['bundle'] = dict(asset=archive.name)
-    package(archive.parent, doc['bundle'], portable)
-    with (archive.parent / 'plugin.yml').open('xb') as output:
-        output.write(dump(doc))
+    plugins = plan.get('plugins', [])
+    if not plugins:
+        raise SystemExit('release/plan.json has no plugins')
+    built = set()
+    for plugin in plugins:
+        for directory in [*plugin.get('build_first', []), plugin['build']]:
+            if directory in built:
+                continue
+            subprocess.run(
+                ['cargo', 'build', '--release', '--locked', '--target-dir', target,
+                 '--manifest-path', Path(directory) / 'Cargo.toml'],
+                check=True,
+            )
+            built.add(directory)
+        package(root, output, plugin, target, version)
+    if not list(output.glob('*.zip')):
+        raise SystemExit('Release must contain at least one ZIP')
 
 
 if __name__ == '__main__':
     if len(sys.argv) != 2:
         raise SystemExit('Usage: python release/package.py VERSION')
-    plan = json.loads(Path('release/plan.json').read_bytes())
-    out = Path('target/dist')
-    out.mkdir(exist_ok=True, parents=True)
-    if any(out.iterdir()):
-        raise SystemExit('Use an empty target/dist to avoid publishing stale assets')
-    bundle(out / f"{plan['repo']}-{sys.argv[1]}-windows-x64.zip", plan)
-    if not (out / 'plugin.yml').is_file() or not any(x.suffix.casefold() == '.zip' for x in out.iterdir()):
-        raise SystemExit('Release must contain plugin.yml and at least one ZIP')
+    main(sys.argv[1])

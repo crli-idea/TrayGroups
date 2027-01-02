@@ -1,10 +1,27 @@
 {
-    "repo": "TrayGroups",
-    "version": "4.2.1",
-    "extra": {
-        "sshfs": ["sshfs-io.exe"]
-    },
-    "build": [
-        "sshfs/worker"
+    "version": "1.1.5",
+    "plugins": [
+        {
+            "path": "capture",
+            "asset": "crli.capture.zip",
+            "build": "capture"
+        },
+        {
+            "path": "tray",
+            "asset": "crli.tray-manager.zip",
+            "build": "tray"
+        },
+        {
+            "path": "wallpaper",
+            "asset": "crli.wallpaper.zip",
+            "build": "wallpaper"
+        },
+        {
+            "path": "sshfs",
+            "asset": "crli.sshfs.zip",
+            "build": "sshfs",
+            "build_first": ["sshfs/worker"],
+            "extra": ["sshfs-io.exe"]
+        }
     ]
 }
