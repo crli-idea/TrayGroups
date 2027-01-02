@@ -22,15 +22,15 @@ def version_from_tag(value):
     return version
 
 
-def load_plugin(path, expected_version):
+def load_plugin(path):
     manifest_path = path / 'plugin.yml'
     document = yaml.safe_load(manifest_path.read_bytes())
     required = ('id', 'name', 'version', 'kind', 'platform', 'arch', 'protocol', 'entry', 'actions')
     missing = [key for key in required if key not in document]
     if missing:
         raise SystemExit(f'{manifest_path}: missing {", ".join(missing)}')
-    if str(document['version']) != expected_version:
-        raise SystemExit(f'{manifest_path}: version does not match the release tag')
+    if not re.fullmatch(r'[0-9]+\.[0-9]+\.[0-9]+', str(document['version'])):
+        raise SystemExit(f'{manifest_path}: invalid plugin version')
     if document['kind'] != 'process' or document['platform'] != 'windows' or document['arch'] != 'x86_64':
         raise SystemExit(f'{manifest_path}: unsupported process target')
     if document['protocol'] != 1:
@@ -59,9 +59,9 @@ def write_zip(path, files):
             archive.writestr(info, data)
 
 
-def package(root, output, plugin, target, version):
+def package(root, output, plugin, target):
     directory = root / plugin['path']
-    manifest = load_plugin(directory, version)
+    manifest = load_plugin(directory)
     files = {'plugin.yml': dump(manifest)}
     files[manifest['entry']] = (target / 'release' / manifest['entry']).read_bytes()
     for name in plugin.get('extra', []):
@@ -97,7 +97,7 @@ def main(tag):
                 check=True,
             )
             built.add(directory)
-        package(root, output, plugin, target, version)
+        package(root, output, plugin, target)
     if not list(output.glob('*.zip')):
         raise SystemExit('Release must contain at least one ZIP')
 

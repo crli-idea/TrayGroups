@@ -1,0 +1,11 @@
+id: lockfinder
+name: 文件占用识别
+version: 1.2.1
+kind: process
+platform: windows
+arch: x86_64
+protocol: 1
+entry: lockfinder.exe
+actions:
+    scan: 扫描目录占用者
+    kill: 结束占用进程
